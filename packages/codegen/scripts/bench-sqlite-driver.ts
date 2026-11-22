@@ -150,6 +150,8 @@ async function runWorker(): Promise<void> {
 
   if (driver === 'node:sqlite') {
     blockBetterSqlite3()
+  } else if (driver === 'better-sqlite3') {
+    blockNodeSqlite()
   }
 
   const ops = {
@@ -236,6 +238,26 @@ function blockBetterSqlite3(): void {
     if (request === 'better-sqlite3') {
       const err = new Error("Cannot find module 'better-sqlite3' (forced by benchmark)") as Error & { code?: string }
       err.code = 'MODULE_NOT_FOUND'
+      throw err
+    }
+    return original.apply(this, [request, ...rest])
+  }
+}
+
+/**
+ * Make `require('node:sqlite')` fail in this process so that
+ * loadSqliteDriver() falls through to `better-sqlite3`. Built-in `node:`
+ * specifiers bypass `_resolveFilename`, so intercept `Module._load`.
+ */
+function blockNodeSqlite(): void {
+  type LoadFn = (request: string, ...rest: unknown[]) => unknown
+  const localRequire = createRequire(__filename)
+  const ModuleCtor = localRequire('node:module') as { _load: LoadFn }
+  const original = ModuleCtor._load
+  ModuleCtor._load = function (this: unknown, request: string, ...rest: unknown[]): unknown {
+    if (request === 'node:sqlite') {
+      const err = new Error("No such built-in module: node:sqlite (forced by benchmark)") as Error & { code?: string }
+      err.code = 'ERR_UNKNOWN_BUILTIN_MODULE'
       throw err
     }
     return original.apply(this, [request, ...rest])

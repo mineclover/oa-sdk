@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
-import { SUBPROCESS_TEST_BUDGET_MS } from './src/__tests__/helpers/subprocess-budget'
-import { BROWSER_STUDIO_PREBUILT_MODULES } from './src/__tests__/helpers/browser-studio'
+import { SUBPROCESS_TEST_BUDGET_MS } from './src/__tests__/helpers/subprocess-budget.ts'
+import { BROWSER_STUDIO_PREBUILT_MODULES } from './src/__tests__/helpers/browser-studio.ts'
 import { workspaceVersionsDefine } from './scripts/workspace-versions.mjs'
 
 export default defineConfig({

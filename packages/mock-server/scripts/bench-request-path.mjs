@@ -89,7 +89,10 @@ async function main(options) {
   const spec = await loadSpec(options.spec)
   const builds = [{ label: 'current', dir: options.dist }]
   if (options.baseline) builds.unshift({ label: 'baseline', dir: options.baseline })
-  for (const build of builds) build.module = await loadBuild(build.dir)
+  for (const build of builds) {
+    build.module = await loadBuild(build.dir)
+    build.mswModule = await loadMswAdapter(build.dir)
+  }
   // A schema-valid POST /worlds body: the package's own minimal generator output.
   const context = { worldBody: builds[0].module.generator.fold(worldRequestSchema(spec)) }
 
@@ -145,7 +148,11 @@ async function main(options) {
 async function openTarget(adapter, build, options, spec) {
   if (adapter === 'node-http') return openNodeHttpServer(build, options)
 
-  const handlers = build.module.createMswHandlers(spec)
+  const mswModule = build.mswModule ?? build.module
+  if (typeof mswModule?.createMswHandlers !== 'function') {
+    throw new Error(`Missing createMswHandlers export in ${build.dir} (checked index.js and adapters/msw.js)`)
+  }
+  const handlers = mswModule.createMswHandlers(spec)
   const origin = `http://bench.example.test${basePathOf(spec)}`
   return {
     send: async request => {
@@ -453,6 +460,14 @@ function loadAverage() {
 
 async function loadBuild(dir) {
   return import(pathToFileURL(resolve(dir, 'index.js')).href)
+}
+
+async function loadMswAdapter(dir) {
+  try {
+    return await import(pathToFileURL(resolve(dir, 'adapters/msw.js')).href)
+  } catch {
+    return undefined
+  }
 }
 
 function parseArgs(args) {
