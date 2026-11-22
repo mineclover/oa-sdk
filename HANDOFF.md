@@ -1,8 +1,8 @@
 # oa-sdk Engineering Handoff
 
-Last updated: 2026-11-20
+Last updated: 2026-11-23
 Repository: `/Users/junwoobang/workflow/oa-sdk`
-Main: `main` at `9bf2d649`, in sync with `origin/main` (use `git log -1 --oneline`)
+Main: `main` (local commits ahead of `origin/main` since `9bf2d649`; inspect with `git log -1 --oneline`)
 Open PRs: #23 (draft, `experiment/effect-tsgo-oa-reference-20261027`)
 
 The 2026-10-21 → 10-23 session record (landed PR table, verification evidence, released and resolved items) is no longer in this file. Read it with `git show c080be1e:HANDOFF.md`.
@@ -34,6 +34,7 @@ Details are in [docs/changelog.md](./docs/changelog.md) and `git log c080be1e..H
 | 2026-11-15 → 11-16 | CI lanes made parallel and cacheable, Ubuntu 24.04 pinned, essential lane moved to Node 26 |
 | 2026-11-16 | Docs cleanup: `docs/internal/todo.md` reduced to open work and backlog, completed history moved to `docs/internal/todo-archive.md` |
 | 2026-11-20 | `@oa-sdk/ast-sync@0.3.0` & `@oa-sdk/codegen@0.11.0`: pure data-model TypeSpec → Draft 2020-12 JSON Schema (`compileTypeSpecToJsonSchemas`), named `alias` preservation, `createTypeSpecFallbackHost`, Zod-free `@oa-sdk/codegen/typespec` & `./guards` subpaths (`zod` removed from `peerDependencies`), and standalone guard `.errors`/`validate*`/`assert*`/`writePackageJson: 'auto'` |
+| 2026-11-22 → 11-23 | Toolchain upgrade (`pnpm 12.21.0`, `TypeScript 6.0.3`, `Vite 8.3.8`, `Vitest 5.1.1`, `Zod 4.6.7`, `better-sqlite3 13.2.0`, `msw ^2.15.0`) + benchmark & Vitest fixes (`bench-request-path.mjs` `dist/adapters/msw.js`, `bench-sqlite-driver.ts` `blockNodeSqlite()`, `packages/codegen/vitest.config.ts` `.ts` helper extensions) |
 
 ## 3. Remaining work
 
@@ -52,8 +53,8 @@ Completed items and the closed 2026-10-23 backlog review are in [docs/internal/t
 
 ## 4. Environment notes / gotchas
 
-- **pnpm:** 11.28.6 required (`engines.pnpm` is `>=11.28.6 <12`). A system `pnpm` outside that range fails the engines check; run `corepack pnpm ...` or `mise exec`.
-- **Node:** development `engines.node` is `>=24.0.0 || >=26.0.0`; local Node is 24.22.1; GitHub CI uses Node 26. Published packages require `>=22`. `oa-gen init` intentionally writes **`@types/node ^22.0.0`** so generated projects do not typecheck Node 24-only APIs. If changing this, derive the major from the target project's `engines.node`/`.nvmrc`/`.node-version` instead of hard-coding it.
+- **pnpm:** 12.21.0 required (`engines.pnpm` is `>=12.21.0 <13`). A system `pnpm` outside that range fails the engines check; run `corepack pnpm ...` or `mise exec`.
+- **Node:** development `engines.node` is `>=24.0.0 || >=26.0.0`; `.nvmrc` pins Node 24 LTS and local Node 26.13.1 is also verified; GitHub CI uses Node 26. Published packages require `>=22`. `oa-gen init` intentionally writes **`@types/node ^22.0.0`** so generated projects do not typecheck Node 24-only APIs. If changing this, derive the major from the target project's `engines.node`/`.nvmrc`/`.node-version` instead of hard-coding it.
 - **CI:** GitHub runs the essential lanes; run `pnpm ci:local` for the full set (log path printed at the end; `LOCAL_CI_KEEP=1` keeps it).
 - **npm credentials (as of 2026-10-23):** trusted publishing is configured, and the publish workflow is OIDC-only and passes no token. See [the OIDC guide](./docs/guides/oidc-trusted-publishing.md).
 - **Release artifacts:** the `archive/chunk-stream-0.2.0-publish` tag (`23afe831`) is the original published release commit; keep it.

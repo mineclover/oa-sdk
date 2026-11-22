@@ -2,6 +2,14 @@
 
 릴리스 단위가 아닌, 굵직한 surface 변경이 떨어졌을 때 한 항목으로 기록한다. 자세한 구현 상태는 [spec.md](./internal/spec.md), API 단일 소스는 [api-index.md](./internal/api-index.md), 기능↔테스트는 [feature-test-matrix.md](./internal/feature-test-matrix.md) 참조.
 
+## 2026-11-23 — 툴체인 최신화(pnpm 12.21.0 · TS 6.0.3 · Vite 8 · Vitest 5.1 · Zod 4.6.7) 및 벤치마크·Vitest 정합성 복구 (checkout 구현, 미배포)
+
+- **모노레포 툴체인 및 핵심 의존성 최신화**: `pnpm 12.21.0`, `TypeScript 6.0.3`, `Vite 8.3.8`, `Vitest 5.1.1`, `Zod 4.6.7`, `better-sqlite3 13.2.0`, `msw ^2.15.0`으로 정렬하고 `pnpm peers check`에서 `0`건의 peer 불일치를 확인했다(`Node v26.13.1` 기준 `check:ts7` 포함 전체 빌드·타입체크 통과).
+- **벤치마크 스크립트 및 Vitest 설정 복구 (`@oa-sdk/mock-server`, `@oa-sdk/codegen`)**:
+  - `packages/mock-server/scripts/bench-request-path.mjs`: `createMswHandlers`가 선택적 peer 경계인 `dist/adapters/msw.js`로 이동한 뒤 발생하던 로딩 오류를 수정해 `node-http`(45.6–64.7 µs)·`msw`(190.7–266.1 µs)·`generator`(26.4 µs)·retained heap(104.6–145.0 KiB) 측정을 복구했다.
+  - `packages/codegen/scripts/bench-sqlite-driver.ts`: `loadSqliteDriver()`가 `node:sqlite`를 우선 선택하는 환경에서 `better-sqlite3` 워커를 정확히 격리하도록 `Module._load` 기반 `blockNodeSqlite()`를 추가했다(`Node v26.13.1` / `darwin/arm64` 실측: `node:sqlite` cold 33.8 ms / warm 9.2 ms, `better-sqlite3` cold 35.0 ms / warm 14.4 ms).
+  - `packages/codegen/vitest.config.ts`: helper import에 `.ts` 확장자를 명시해 Vite 8 `configLoader: 'native'` 경고를 제거했고, `bench:parser`(ring 200 node 147.45 ms / browser 136.03 ms, growth 3.25 / 3.55 < 5.66) 및 workspace index 회귀 테스트(26/26) 통과를 확인했다.
+
 ## 2026-11-20 — 순수 데이터 모델 TypeSpec → JSON Schema 2020-12, Zod-free subpath, Standalone Guard `.errors`·assertion 및 Fallback Host (`@oa-sdk/ast-sync`, `@oa-sdk/codegen`, checkout 구현, 미배포)
 
 - **순수 데이터 모델 TypeSpec → Draft 2020-12 JSON Schema (`@oa-sdk/codegen/typespec`)**: `@service`나 `@route` 없는 데이터 모델 전용 `.tsp`를 `omitUnreachableTypes: false`로 직접 컴파일해 모델별 JSON Schema Draft 2020-12(`$id`, `closedObjects` `additionalProperties: false`, 단일 리터럴 `enum` → `const`, 도달 가능한 `$defs` 프루닝), TypeScript `.d.ts`, 인메모리 standalone guard를 생성하는 `compileTypeSpecToJsonSchemas()`를 추가했다.

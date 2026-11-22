@@ -175,17 +175,14 @@ npx oa-gen --help
 
 ### 소스 기여·검증
 
-안정화 lane은 Node.js 24 LTS와 TypeScript 5.9.3을 사용하며, 기본 CI와 `.nvmrc`도 이 lane을
-기준으로 한다. Node.js 26 Current 호환성 lane은 TypeScript 7.0.2와 `ttsc` 0.26.0으로 Core
-TypeScript source와 생성 선언을 no-emit으로 검사한다. Current 릴리스는 운영
-build/declaration emission을 대체하지 않으며 `.nvmrc.latest`로 선택하는 선행 호환성 검증 lane이다.
+안정화 lane은 Node.js 24 LTS(`.nvmrc` 기준)와 TypeScript 6.0.3을 사용하며, `engines.node`는 `>=24.0.0 || >=26.0.0`입니다. Node.js 26 Current 호환성 lane은 TypeScript 7.0.2와 `ttsc` 0.26.0으로 Core TypeScript source와 생성 선언을 no-emit으로 검사한다(`check:ts7`). Current 릴리스는 운영 build/declaration emission을 대체하지 않으며 `.nvmrc.latest`로 선택하는 선행 호환성 검증 lane이다.
 
 ```bash
 source scripts/use-node-version.sh stable # Node.js 24 LTS
 source scripts/use-node-version.sh node26 # Node.js 26 Current compatibility
 ```
 
-패키지 매니저는 `packageManager`에 고정된 pnpm 11.28.6을 사용합니다.
+패키지 매니저는 `packageManager`에 고정된 pnpm 12.21.0(`engines.pnpm: >=12.21.0 <13`)을 사용합니다.
 
 Root의 `pnpm build`, `pnpm test`, `pnpm typecheck`는 Core Platform만 검증한다. 전체
 monorepo 검증은 각각 `build:all`, `test:all`, `typecheck:all`을 사용하고, 경계별 검증은
