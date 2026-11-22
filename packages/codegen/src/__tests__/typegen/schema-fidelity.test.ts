@@ -220,7 +220,7 @@ void safeWidening
         '--noEmit',
         '--skipLibCheck',
         fixturePath,
-      ], { encoding: 'utf8', stdio: 'pipe' })).not.toThrow()
+      ], { cwd: tempDir, encoding: 'utf8', stdio: 'pipe' })).not.toThrow()
     } finally {
       rmSync(tempDir, { recursive: true })
     }

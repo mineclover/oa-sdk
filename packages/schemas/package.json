@@ -35,7 +35,7 @@
     "build:full": "pnpm validate && pnpm bundle",
     "prepack": "pnpm bundle",
     "upgrade:3.2": "node --import tsx scripts/upgrade-3.2.ts",
-    "dev": "nodemon --watch typespec --watch src --ext tsp,json,yaml,yml --ignore 'src/.merged*' --ignore 'src/.builder/**' --exec 'corepack pnpm bundle'",
+    "dev": "nodemon --watch typespec --watch src --ext tsp,json,yaml,yml --ignore 'src/.merged*' --ignore 'src/.builder/**' --exec 'pnpm bundle'",
     "test": "vitest run",
     "test:ci": "vitest run --maxWorkers 1 --no-file-parallelism",
     "clean": "rm -rf dist src/.merged.yaml src/.merged.3.1.yaml src/.merged.3.1.meta.json"
@@ -43,11 +43,11 @@
   "devDependencies": {
     "@oa-sdk/parser": "workspace:*",
     "@oa-sdk/typespec-decorators": "workspace:*",
-    "@redocly/cli": "^2.67.0",
-    "@stoplight/spectral-cli": "^6.17.0",
-    "nodemon": "^3.1.0",
+    "@redocly/cli": "^2.82.0",
+    "@stoplight/spectral-cli": "^6.17.1",
+    "nodemon": "^3.1.14",
     "tsx": "^4.23.15",
-    "vitest": "^4.1.12",
-    "yaml": "^2.5.0"
+    "vitest": "^5.1.1",
+    "yaml": "^2.9.1"
   }
 }

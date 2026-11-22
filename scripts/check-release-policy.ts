@@ -492,7 +492,7 @@ function validateRootScripts(
   )
 
   for (const task of TRACK_TASKS) {
-    const expectedDefault = `corepack pnpm ${task}:core`
+    const expectedDefault = `pnpm ${task}:core`
     if (scripts[task] !== expectedDefault) {
       issues.push(`package.json: scripts.${task} must be exactly: ${expectedDefault}`)
     }
@@ -521,7 +521,7 @@ function validateRootScripts(
     }
   }
 
-  const expectedRelease = 'corepack pnpm release:export'
+  const expectedRelease = 'pnpm release:export'
   if (scripts.release !== expectedRelease) {
     issues.push(`package.json: scripts.release must be exactly: ${expectedRelease}`)
   }
@@ -538,7 +538,7 @@ function validateRootScripts(
     )
   }
   const expectedReleasePolicyCheck =
-    'node --import tsx scripts/check-release-policy.ts && corepack pnpm test:release-policy && corepack pnpm test:release-preflight'
+    'node --import tsx scripts/check-release-policy.ts && pnpm test:release-policy && pnpm test:release-preflight'
   if (scripts['check:release-policy'] !== expectedReleasePolicyCheck) {
     issues.push(
       `package.json: scripts.check:release-policy must be exactly: ${expectedReleasePolicyCheck}`,

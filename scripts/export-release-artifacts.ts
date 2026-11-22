@@ -170,8 +170,8 @@ function main(): void {
         `DRAFT ONLY — NON-PROMOTABLE: source worktree is ${sourceProvenance.worktree}; ` +
           'package builds run in an isolated temporary source copy and cannot modify this worktree.',
       )
-      run(['corepack', 'pnpm', 'install', '--frozen-lockfile', '--ignore-scripts'], sourceRoot)
-      run(['corepack', 'pnpm', 'build:core'], sourceRoot)
+      run(['pnpm', 'install', '--frozen-lockfile', '--ignore-scripts'], sourceRoot)
+      run(['pnpm', 'build:core'], sourceRoot)
     }
 
     const workspacePackages = readWorkspacePackages(sourceRoot)
@@ -950,7 +950,7 @@ function run(command: string[], cwd: string): string {
 
 /** Official artifact exports must carry the same source evidence as the release guide. */
 function runReleasePreflight(): void {
-  execFileSync('corepack', ['pnpm', 'release:preflight'], { cwd: root, stdio: 'inherit' })
+  execFileSync('pnpm', ['release:preflight'], { cwd: root, stdio: 'inherit' })
 }
 
 function runIsolatedNpm(args: string[], cwd: string): string {

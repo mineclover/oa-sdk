@@ -19,7 +19,7 @@
     "test:watch": "vitest",
     "schema:validate": "pnpm --filter @oa-sdk/schemas run validate",
     "schema:preview": "pnpm --filter @oa-sdk/schemas run preview",
-    "mock:start": "corepack pnpm --dir ../.. mock:start",
+    "mock:start": "pnpm --dir ../.. mock:start",
     "typecheck": "tsc --noEmit",
     "clean": "rm -rf dist coverage"
   },
@@ -33,14 +33,14 @@
     "@oa-sdk/router": "workspace:*",
     "@oa-sdk/schemas": "workspace:*",
     "@oa-sdk/surface-ir": "workspace:*",
-    "yaml": "^2.5.0",
-    "zod": "^4.6.5"
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^22.0.0",
-    "hono": "^4.13.13",
+    "@types/node": "^26.6.6",
+    "hono": "^4.13.20",
     "tsx": "^4.23.15",
-    "typescript": "5.9.3",
-    "vitest": "^4.1.12"
+    "typescript": "6.0.3",
+    "vitest": "^5.1.1"
   }
 }

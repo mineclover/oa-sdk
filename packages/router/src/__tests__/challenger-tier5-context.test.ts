@@ -966,6 +966,7 @@ describe('Tier 5 Adversarial Stress Testing: Generic Context Injection & Framewo
         join(testHarnessDir, 'tsconfig.json'),
         JSON.stringify({
           compilerOptions: {
+            strict: false,
             module: 'ESNext',
             moduleResolution: 'bundler',
             target: 'ES2022',

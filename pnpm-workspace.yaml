@@ -2,9 +2,16 @@ packages:
   - "packages/*"
   - "apps/*"
 
-# package.json#pnpm (pnpm 11은 'pnpm' 필드를 읽지 않음)
+# package.json#pnpm (pnpm 11/12는 'pnpm' 필드를 읽지 않음)
 overrides:
-  "@types/node": "^22.0.0"
+  "@types/node": "^26.6.6"
+  "@typespec/compiler": "1.16.0"
+  "@typespec/http": "1.16.0"
+  "@typespec/openapi": "1.16.0"
+  "@typespec/openapi3": "1.16.0"
+  "@typespec/events": "0.86.0"
+  "@typespec/sse": "0.86.0"
+  "@typespec/streams": "0.86.0"
   # 2026-10-22 security refresh: patch transitive advisories without forcing major upgrades.
   # Parent-scoped entries only apply to the pinned dependency edge that needs the fix.
   "fast-uri@": "3.1.8"
@@ -49,3 +56,22 @@ allowBuilds:
   fsevents: false # install (node-gyp, macOS 선택 의존성)
   msw: false # postinstall (service worker 복사)
   protobufjs: false # postinstall (버전 스킴 안내)
+minimumReleaseAgeExclude:
+  - "@inquirer/ansi@2.1.1"
+  - "@inquirer/checkbox@5.3.1"
+  - "@inquirer/confirm@6.4.1"
+  - "@inquirer/core@12.1.1"
+  - "@inquirer/editor@5.5.0"
+  - "@inquirer/expand@5.2.1"
+  - "@inquirer/external-editor@3.1.1"
+  - "@inquirer/figures@2.1.1"
+  - "@inquirer/input@5.2.1"
+  - "@inquirer/number@4.3.1"
+  - "@inquirer/password@5.3.1"
+  - "@inquirer/prompts@8.8.1"
+  - "@inquirer/rawlist@5.4.1"
+  - "@inquirer/search@4.4.1"
+  - "@inquirer/select@5.3.1"
+  - "@inquirer/type@4.3.1"
+  - hono@4.13.20
+  - i18next@27.2.3

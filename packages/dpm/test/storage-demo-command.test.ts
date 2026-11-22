@@ -19,7 +19,7 @@ describe('DPM storage-backed customer orders demo command', () => {
     expect(source).toContain('applyDpmRegistryStorageSchema')
     expect(source).toContain('createDpmPostgresRegistryStorage')
 
-    const result = spawnSync('corepack', ['pnpm', 'run', 'demo:storage'], {
+    const result = spawnSync('pnpm', ['run', 'demo:storage'], {
       cwd: storageDemoPackageRoot,
       encoding: 'utf8',
       timeout: storageDemoCommandTimeoutMs,

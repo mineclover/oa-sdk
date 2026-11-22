@@ -677,7 +677,7 @@ describe('XState v5 Telemetry Inspector', () => {
         expect(rec.errors[0]?.error).toBe(forged);
         expect(rec.errors[0]?.context).toMatchObject({ actorId: 'root' });
         expect(rec.endStatus.get(rec.spanOf('root') ?? '')).toBe('error');
-        expect(rec.ended).not.toContain(rec.spanOf('kid'));
+        expect(rec.endStatus.get(rec.spanOf('kid') ?? '')).toBe('ok');
         expect(() => vi.runAllTimers()).toThrow('forged');
       });
     });

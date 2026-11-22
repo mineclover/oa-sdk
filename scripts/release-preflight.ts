@@ -35,8 +35,8 @@ export const releasePreflightGates: readonly ReleasePreflightGate[] = [
   rootScriptGate('test:core:ci'),
   {
     label: 'codegen smoke:pack',
-    command: 'corepack',
-    args: ['pnpm', '--filter', '@oa-sdk/codegen', 'run', 'smoke:pack'],
+    command: 'pnpm',
+    args: ['--filter', '@oa-sdk/codegen', 'run', 'smoke:pack'],
   },
 ]
 
@@ -160,8 +160,8 @@ function runGates(gates: readonly ReleasePreflightGate[]): void {
 function rootScriptGate(script: string): ReleasePreflightGate {
   return {
     label: script,
-    command: 'corepack',
-    args: ['pnpm', 'run', script],
+    command: 'pnpm',
+    args: ['run', script],
   }
 }
 

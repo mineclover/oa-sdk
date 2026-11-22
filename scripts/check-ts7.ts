@@ -1,5 +1,5 @@
 /**
- * Run the latest toolchain lane without replacing the stable TypeScript 5
+ * Run the latest toolchain lane without replacing the stable TypeScript 6
  * compiler used by ordinary workspace builds and declaration emission.
  */
 import { spawnSync } from 'node:child_process'
@@ -19,6 +19,11 @@ const ttscBin = ttscPackage.bin?.ttsc
 
 if (!ttscBin) throw new Error('ttsc package does not expose a ttsc executable.')
 
+const { resolveTsgo } = fixtureRequire('ttsc/binary') as {
+  resolveTsgo: (opts: { cwd: string }) => { binary: string }
+}
+const tsgoBinary = resolveTsgo({ cwd: fixtureDir }).binary
+
 const ttscEntrypoint = join(dirname(ttscPackagePath), ttscBin)
 const corePackages = [
   'core',
@@ -37,6 +42,7 @@ for (const packageName of corePackages) {
   console.log(`\n[ts7] ${packageName}`)
   const result = spawnSync(process.execPath, [ttscEntrypoint, '--noEmit', '--project', project], {
     cwd: root,
+    env: { ...process.env, TTSC_TSGO_BINARY: tsgoBinary },
     stdio: 'inherit',
   })
   if (result.error) throw result.error

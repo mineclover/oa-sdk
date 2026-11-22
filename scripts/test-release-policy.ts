@@ -91,7 +91,7 @@ assert.equal(requiresReleasePreflight(true), false)
 
 assert.deepEqual(
   findDirectPublishScripts({
-    artifact: 'corepack pnpm release:export',
+    artifact: 'pnpm release:export',
     changesets: 'pnpm exec changeset publish',
     npm: 'npm publish --provenance',
     filteredPnpm: 'pnpm --filter @oa-sdk/core publish',

@@ -6,7 +6,7 @@ import { demoCommandTimeoutMs, demoPackageRoot } from './support/demo-path-fixtu
 
 describe('DPM customer orders demo command', () => {
   it('runs the documented primary demo command', () => {
-    const result = spawnSync('corepack', ['pnpm', 'run', 'demo'], {
+    const result = spawnSync('pnpm', ['run', 'demo'], {
       cwd: demoPackageRoot,
       encoding: 'utf8',
       timeout: demoCommandTimeoutMs,

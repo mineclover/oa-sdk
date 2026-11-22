@@ -33,13 +33,13 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
-    "@hono/node-server": "^2.1.5",
-    "@hono/swagger-ui": "^0.5.3",
-    "@modelcontextprotocol/sdk": "^1.32.1",
+    "@hono/node-server": "^2.1.11",
+    "@hono/swagger-ui": "^0.6.2",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
-    "commander": "^12.1.0",
-    "hono": "^4.13.13"
+    "commander": "^15.1.0",
+    "hono": "^4.13.20"
   },
   "peerDependencies": {
     "zod": ">=3.0.0"
@@ -53,10 +53,10 @@
     "@oa-sdk/chunk-stream": "workspace:*",
     "@oa-sdk/chunk-stream-ui": "workspace:*",
     "@oa-sdk/peer-transport": "workspace:*",
-    "@types/node": "^22.0.0",
-    "tsup": "^8.5.1",
-    "typescript": "5.9.3",
-    "vitest": "^4.1.12",
-    "zod": "^4.4.3"
+    "@types/node": "^26.6.6",
+    "tsup": "^9.0.0",
+    "typescript": "6.0.3",
+    "vitest": "^5.1.1",
+    "zod": "^4.6.7"
   }
 }

@@ -167,6 +167,7 @@ describe('ProtobufCodecTargetAdapter wire compatibility', () => {
       longs: String,
       enums: Number,
       bytes: Array,
+      defaults: true,
     })
 
     expect(decoded).toMatchObject({

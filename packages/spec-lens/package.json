@@ -20,20 +20,20 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
-    "@hono/node-server": "^2.0.10",
+    "@hono/node-server": "^2.1.11",
     "@oa-sdk/codegen": "workspace:*",
     "@oa-sdk/spec-lens-contract": "workspace:*",
     "@oa-sdk/parser": "workspace:*",
-    "hono": "^4.13.13"
+    "hono": "^4.13.20"
   },
   "optionalDependencies": {
-    "better-sqlite3": "^12.4.1"
+    "better-sqlite3": "^13.2.0"
   },
   "devDependencies": {
-    "@types/better-sqlite3": "^7.6.13",
-    "@types/node": "^22.0.0",
-    "tsup": "^8.5.1",
-    "typescript": "5.9.3",
-    "vitest": "^4.1.12"
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^26.6.6",
+    "tsup": "^9.0.0",
+    "typescript": "6.0.3",
+    "vitest": "^5.1.1"
   }
 }

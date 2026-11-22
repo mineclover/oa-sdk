@@ -14,21 +14,21 @@
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",
     "@oa-sdk/spec-lens-contract": "workspace:*",
-    "@tanstack/react-query": "^5.80.6",
-    "d3": "^7.9.0",
-    "i18next": "^26.0.8",
-    "react": "^19.1.0",
-    "react-dom": "^19.1.0",
-    "react-i18next": "^17.0.4",
-    "yaml": "^2.5.0"
+    "@tanstack/react-query": "^5.108.2",
+    "d3": "^7.9.2",
+    "i18next": "^27.2.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-i18next": "^18.0.3",
+    "yaml": "^2.9.1"
   },
   "devDependencies": {
     "@types/d3": "^7.4.3",
-    "@types/react": "^19.1.5",
-    "@types/react-dom": "^19.1.5",
-    "@vitejs/plugin-react": "^4.5.2",
-    "typescript": "5.9.3",
-    "vite": "^6.4.5",
-    "vitest": "^4.1.12"
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "typescript": "6.0.3",
+    "vite": "^8.3.8",
+    "vitest": "^5.1.1"
   }
 }

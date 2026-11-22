@@ -6,6 +6,7 @@
     "esModuleInterop": true,
     "outDir": "./dist",
     "rootDir": "./src",
+    "types": ["node"],
     "paths": {
       "@oa-sdk/ast-sync": ["./src/index.ts"],
       "@oa-sdk/ast-sync/guards": ["./src/guards/index.ts"]

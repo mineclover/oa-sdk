@@ -48,8 +48,7 @@ try {
     '-C',
     packedPackageDir,
   ])
-  execFileSync('corepack', [
-    'pnpm',
+  execFileSync('pnpm', [
     'deploy',
     '--legacy',
     '--filter',

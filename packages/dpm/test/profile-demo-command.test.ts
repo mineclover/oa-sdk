@@ -9,7 +9,7 @@ import {
 
 describe('DPM Kafka profile demo command', () => {
   it('runs the documented Kafka profile demo command', () => {
-    const result = spawnSync('corepack', ['pnpm', 'run', 'demo:profile'], {
+    const result = spawnSync('pnpm', ['run', 'demo:profile'], {
       cwd: profileDemoPackageRoot,
       encoding: 'utf8',
       timeout: profileDemoCommandTimeoutMs,

@@ -14,12 +14,23 @@ export default defineConfig({
   },
   build: {
     outDir: 'dist',
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        manualChunks: {
-          'monaco': ['@monaco-editor/react'],
-          'd3': ['d3'],
-          'react-vendor': ['react', 'react-dom', '@tanstack/react-query'],
+        manualChunks(id) {
+          if (id.includes('@monaco-editor/react') || id.includes('monaco-editor')) {
+            return 'monaco'
+          }
+          if (id.includes('/node_modules/d3/') || id.includes('/node_modules/d3-')) {
+            return 'd3'
+          }
+          if (
+            id.includes('/node_modules/react/') ||
+            id.includes('/node_modules/react-dom/') ||
+            id.includes('/node_modules/@tanstack/react-query/')
+          ) {
+            return 'react-vendor'
+          }
+          return undefined
         },
       },
     },

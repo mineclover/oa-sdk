@@ -97,10 +97,10 @@ rm -rf "$PUBLIC_CONSUMER"
 run "public-runtime prepare" node scripts/public-runtime-smoke.mjs prepare "$PUBLIC_CONSUMER"
 run_node 22.23.1 "public-runtime verify" node scripts/public-runtime-smoke.mjs verify "$PUBLIC_CONSUMER" 22
 run "public-runtime verify (Node 24, current)" node scripts/public-runtime-smoke.mjs verify "$PUBLIC_CONSUMER" 24
-run_node 26.10.0 "public-runtime verify" node scripts/public-runtime-smoke.mjs verify "$PUBLIC_CONSUMER" 26
+run_node 26.13.1 "public-runtime verify" node scripts/public-runtime-smoke.mjs verify "$PUBLIC_CONSUMER" 26
 
-if command -v mise >/dev/null 2>&1 && mise ls node 2>/dev/null | grep -q "node  26.10.0"; then
-  run "check:ts7 (Node 26)" mise exec node@26.10.0 -- pnpm check:ts7
+if command -v mise >/dev/null 2>&1 && mise ls node 2>/dev/null | grep -q "node  26.13.1"; then
+  run "check:ts7 (Node 26)" mise exec node@26.13.1 -- pnpm check:ts7
 else
   echo "SKIP check:ts7: Node 26 is not installed in mise" | tee -a "$LOG"
 fi

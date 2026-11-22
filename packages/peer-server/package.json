@@ -43,13 +43,13 @@
   },
   "dependencies": {
     "@oa-sdk/peer-transport": "workspace:*",
-    "ws": "^8.22.0"
+    "ws": "^8.23.0"
   },
   "devDependencies": {
-    "@types/node": "^22.0.0",
+    "@types/node": "^26.6.6",
     "@types/ws": "^8.18.2",
-    "tsup": "^8.5.1",
-    "typescript": "5.9.3",
-    "vitest": "^4.1.12"
+    "tsup": "^9.0.0",
+    "typescript": "6.0.3",
+    "vitest": "^5.1.1"
   }
 }
