@@ -20,21 +20,21 @@ if ! git -C "$submodule" merge-base --is-ancestor HEAD origin/main; then
   exit 1
 fi
 
-if ! command -v bun >/dev/null 2>&1; then
-  echo "bun is required for the cross-repo projection gate" >&2
+if ! command -v pnpm >/dev/null 2>&1; then
+  echo "pnpm is required for the cross-repo projection gate" >&2
   exit 1
 fi
 
 echo "==> bun-graph-db typecheck"
 (
   cd "$submodule"
-  bun run typecheck
+  pnpm run typecheck
 )
 
 echo "==> bun-graph-db focused projection tests"
 (
   cd "$submodule"
-  bun test \
+  pnpm exec vitest run \
     tests/unit/mcp-openapi-projection-tool-handler.test.ts \
     tests/integration/mcp-table-projection-tools-list.test.ts \
     tests/integration/projection-graphql-mcp-smoke.test.ts
