@@ -374,9 +374,9 @@ export const scenePlayerMachine = setup({
 
 ---
 
-### 5.7 TypeSpec-Evidence ↔ oa-sdk 무손실 프로비넌스 브리지 및 Evidence v0.8.0 규약 (`ttsc@0.33.1`)
+### 5.7 TypeSpec-Evidence ↔ oa-sdk 무손실 프로비넌스 브리지 및 Evidence v0.8.0 규약 (`ttsc@0.38.4`)
 
-`ttsc@0.33.1`, `@wrtnlabs/evidence@0.8.0`, 그리고 `@samchon/typespec-evidence`의 고도화된 파이프라인은 `@oa-sdk/codegen`의 스펙 추적성(`SpecTraceabilityGraph` / `.oa-trace.json`) 및 타입 합성기와 100% 무손실로 결합됩니다.
+`ttsc@0.38.4`, `@wrtnlabs/evidence@0.8.0`, 그리고 `@samchon/typespec-evidence`의 고도화된 파이프라인은 `@oa-sdk/codegen`의 스펙 추적성(`SpecTraceabilityGraph` / `.oa-trace.json`) 및 타입 합성기와 100% 무손실로 결합됩니다.
 
 ```text
 [Markdown PRD / Spec Docs (#req-...)]
@@ -392,7 +392,7 @@ export const scenePlayerMachine = setup({
                    └─► identity.ts / aspect-storage.ts / tools.ts (@evidence JSDoc 직접 전파)
                                │
                                ▼
-            [@wrtnlabs/evidence@0.8.0 & ttsc@0.33.1 Gate]
+            [@wrtnlabs/evidence@0.8.0 & ttsc@0.38.4 Gate]
             • @evidenceReview <target> #<scope-fingerprint-hash>
             • Heading-Form (## @evidence) & Detached evidenceFiles (evidence/**/*.md)
             • Fast Subtree Check: evidence check --only <unit> --context

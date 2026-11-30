@@ -33,7 +33,7 @@ Contributors who build this repository need Node.js 24 or later and pnpm 11.28.6
 | Lane | Compiler | Contract | Owner command |
 |---|---|---|---|
 | Stable | Node.js 24 LTS + `typescript@5.9.3` | All workspace source, public exports, and emitted declarations compile with the supported compiler. TS 7-only syntax or compiler APIs must not enter this lane. | `pnpm check:ts5` |
-| Node 26 Current compatibility | Node.js 26 + `typescript@7.0.2` + `ttsc@0.26.0` | Each Core TypeScript package and generated code compile without emission. This lane detects forward compatibility drift and does not redefine the SDK source or declaration contract. | `pnpm check:ts7` |
+| Node 26 Current compatibility | Node.js 26 + `typescript@7.0.2` + `ttsc@0.38.4` | Each Core TypeScript package and generated code compile without emission. This lane detects forward compatibility drift and does not redefine the SDK source or declaration contract. | `pnpm check:ts7` |
 
 Use `source scripts/use-node-version.sh stable` for the default lane or
 `source scripts/use-node-version.sh node26` before running the Node 26 lane.

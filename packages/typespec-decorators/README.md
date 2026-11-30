@@ -264,7 +264,7 @@ The `./governance` subpath also exports, for JavaScript only, the Atlas drift ch
 `AtlasSchemaInspectOutputSchema` from `@oa-sdk/typespec-decorators/governance` in a CI script (see `@storageRef` above). The
 package has no separate `storage-drift` subpath.
 
-For complete architecture details and toolchain boundary rules (including `ttsc@0.33.1` AOT Standard Schema compilation for XState v6 and `@wrtnlabs/evidence@0.8.0` provenance), see
+For complete architecture details and toolchain boundary rules (including `ttsc@0.38.4` AOT Standard Schema compilation for XState v6 and `@wrtnlabs/evidence@0.8.0` provenance), see
 the [Schema Architecture and ttsc Guide](../../docs/guides/schema-architecture-and-ttsc-guide.md).
 
 ## Maintainers

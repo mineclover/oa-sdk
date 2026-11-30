@@ -712,7 +712,7 @@ jobs:
 | 레인 (Lane) | Node.js 버전 | TypeScript 버전 | 도구 / 용도 | 설정 파일 기준 |
 |---|---|---|---|---|
 | **안정화 Lane (Stable)** | **Node.js 24 LTS** | **TypeScript 5.9.3** | 기본 CI, 빌드, 릴리스, 프로덕션 배포 | `.nvmrc` (기본값) |
-| **선행 호환성 Lane (Current)** | **Node.js 26 Current** | **TypeScript 7.0.2** | `ttsc` 0.26.0, Core TS no-emit 타입 검증, 생성 선언 검증 | `.nvmrc.latest` |
+| **선행 호환성 Lane (Current)** | **Node.js 26 Current** | **TypeScript 7.0.2** | `ttsc` 0.38.4, Core TS no-emit 타입 검증, 생성 선언 검증 | `.nvmrc.latest` |
 
 > **주의**: Current 릴리스는 운영 build/declaration emission을 대체하지 않으며, 차세대 TS 컴파일러 호환성을 선행 점검하는 검증 lane입니다.
 

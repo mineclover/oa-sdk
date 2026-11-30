@@ -10,7 +10,7 @@
 
 ## 1. 목적 (Purpose)
 
-`oa-sdk`, `ttsc-ex`(`@samchon/typespec-evidence` / `ttsc@0.33.1` / `@wrtnlabs/evidence@0.8.0`), `context-action` 3대 워크스페이스는 하나의 통합 트라이어드(Unified Triad) 생태계를 구성합니다.  
+`oa-sdk`, `ttsc-ex`(`@samchon/typespec-evidence` / `ttsc@0.38.4` / `@wrtnlabs/evidence@0.8.0`), `context-action` 3대 워크스페이스는 하나의 통합 트라이어드(Unified Triad) 생태계를 구성합니다.
 초기 아키텍처 검증 과정에서 일부 도메인 `.tsp` 데코레이터와 비-OpenAPI 상수 생성기가 `ttsc-ex/packages/typespec-evidence` 내부에 프로토타입 및 자기 호스팅 검증용으로 함께 구현되었으나, **장기적인 유지보수성과 단일 책임 원칙(Single Responsibility Principle)을 위해 `.tsp` 도메인 계약 모델링 및 코드 생성 책임은 `oa-sdk`로 일원화하고, `ttsc-ex`는 순수 Evidence 증명 및 컴파일러 그래프 게이트만 전담**합니다.
 
 이 문서는 `oa-sdk` 작업자 및 AI 에이전트가 **`ttsc-ex`에서 정의·검증된 스펙과 `.tsp` 관련 구현을 어떤 기준과 흐름으로 가져와(Pull) `oa-sdk`에 통합·동기화해야 하는지**를 안내합니다.
@@ -23,7 +23,7 @@
 flowchart LR
     subgraph TTSC ["1. ttsc-ex (순수 Evidence 증명 & 컴파일러 게이트)"]
         T1["@samchon/typespec-evidence\n• @evidence / @evidenceExclude / ## @evidence\n• 마크다운·코드·Prisma 앵커 검증\n• 요구사항 커버리지 게이트\n• x-samchon-evidence 브리지 규격"]
-        T2["ttsc@0.33.1 + @wrtnlabs/evidence@0.8.0\n• @ttsc/graph 컴파일러 의존성 그래프\n• @evidenceReview #hash 스코프 잠금"]
+        T2["ttsc@0.38.4 + @wrtnlabs/evidence@0.8.0\n• @ttsc/graph 컴파일러 의존성 그래프\n• @evidenceReview #hash 스코프 잠금"]
     end
 
     subgraph OASDK ["2. oa-sdk (.tsp 도메인 데코레이터 & 코드 생성 SSOT)"]
@@ -55,7 +55,7 @@ flowchart LR
 | 영역 | `oa-sdk` 반영 파일 | 반영 내용 |
 | :--- | :--- | :--- |
 | **`x-samchon-evidence` 추적성 브리지** | [`packages/codegen/src/traceability/spec-traceability.ts`](../../packages/codegen/src/traceability/spec-traceability.ts) | `x-oa-sdk-trace`와 `x-samchon-evidence`를 `.oa-trace.json`으로 병합하고, `contentHash` 계산 시 두 확장을 모두 스트리핑하여 순수 증명 수정 시 해시 드리프트 방지 |
-| **생성 TS JSDoc 증명 합성 (`ttsc@0.33.1` 호환)** | [`packages/codegen/src/typegen/generate-types.ts`](../../packages/codegen/src/typegen/generate-types.ts) | `@oa-source`, `@oa-requirement`와 함께 단일 라인 `@evidence <target> - <reason>`, 멀티라인 Heading-Form `## @evidence <target>`, `@evidenceExclude` 방출. `includeProvenanceAnnotations: true`를 준 `generateTypes` / `generateTypesFromSpec` 호출에서만 붙고, `oa-gen typegen`·`oa-gen generate` 출력에는 없음 |
+| **생성 TS JSDoc 증명 합성 (`ttsc@0.38.4` 호환)** | [`packages/codegen/src/typegen/generate-types.ts`](../../packages/codegen/src/typegen/generate-types.ts) | `@oa-source`, `@oa-requirement`와 함께 단일 라인 `@evidence <target> - <reason>`, 멀티라인 Heading-Form `## @evidence <target>`, `@evidenceExclude` 방출. `includeProvenanceAnnotations: true`를 준 `generateTypes` / `generateTypesFromSpec` 호출에서만 붙고, `oa-gen typegen`·`oa-gen generate` 출력에는 없음 |
 | **중첩 TypeSpec AST 선언 좌표 추출** | [`packages/codegen/src/cli/lib/typespec-ref-provenance.ts`](../../packages/codegen/src/cli/lib/typespec-ref-provenance.ts) | 중괄호 `namespace { ... }` 및 `interface { op ... }` 내부 선언의 AST 소스 좌표를 재귀적으로 수집 |
 | **추적성 데코레이터 (`./governance`)** | [`packages/typespec-decorators/lib/governance.tsp`](../../packages/typespec-decorators/lib/governance.tsp) | `@traceId`, `@replaces`, `@requirement` 데코레이터 제공 및 문서화([`README.md`](../../packages/typespec-decorators/README.md)) |
 

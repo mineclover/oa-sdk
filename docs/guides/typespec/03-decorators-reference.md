@@ -316,7 +316,7 @@ decorator별 인자, 허용 값, 진단 코드는 [패키지 README](../../../pa
 | `@storageRef(target)`, `@storageCatalog(catalog)` | Model / ModelProperty, Namespace | `x-oa-sdk-storage-*` (`./storage`, Ariga Atlas 물리 DB 드리프트 대조) |
 | `@chunkStream(options?)` | Model, Operation, Interface | `x-oa-sdk-chunk-stream` (`./chunk-stream`, 스트리밍 프리셋·메모리 리스 정책) |
 
-`@traceId`, `@replaces`, `@requirement`가 방출하는 `x-oa-sdk-trace`와 `@samchon/typespec-evidence`(`@evidence`, `@evidenceExclude`, Heading-Form `## @evidence`)가 방출하는 `x-samchon-evidence`는 두 경로로만 모입니다(`ttsc@0.33.1` / `@wrtnlabs/evidence@0.8.0` 호환).
+`@traceId`, `@replaces`, `@requirement`가 방출하는 `x-oa-sdk-trace`와 `@samchon/typespec-evidence`(`@evidence`, `@evidenceExclude`, Heading-Form `## @evidence`)가 방출하는 `x-samchon-evidence`는 두 경로로만 모입니다(`ttsc@0.38.4` / `@wrtnlabs/evidence@0.8.0` 호환).
 
 - `.oa-trace.json` 추적성 사이드카: `oa-gen trace --spec <openapi> -o .oa-trace.json`만 이 파일을 씁니다. `oa-gen typegen`과 `oa-gen generate`는 쓰지 않습니다.
 - 생성된 TypeScript 타입의 출처 JSDoc 태그(`@oa-pointer`, `@oa-source`, `@oa-id`, `@oa-trace-id`, `@oa-replaces`, `@oa-requirement`, `@evidence`, `## @evidence`, `@evidenceExclude`): `@oa-sdk/codegen`의 라이브러리 호출 `generateTypes(parsed, { includeProvenanceAnnotations: true })` 또는 `generateTypesFromSpec(document, { includeProvenanceAnnotations: true })`에서만 붙습니다. `oa-gen typegen`과 `oa-gen generate`는 이 옵션을 넘기지 않으므로 출력에 이 태그가 없습니다.

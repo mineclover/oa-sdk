@@ -175,7 +175,7 @@ npx oa-gen --help
 
 ### 소스 기여·검증
 
-안정화 lane은 Node.js 24 LTS(`.nvmrc` 기준)와 TypeScript 6.0.3을 사용하며, `engines.node`는 `>=24.0.0 || >=26.0.0`입니다. Node.js 26 Current 호환성 lane은 TypeScript 7.0.2와 `ttsc` 0.26.0으로 Core TypeScript source와 생성 선언을 no-emit으로 검사한다(`check:ts7`). Current 릴리스는 운영 build/declaration emission을 대체하지 않으며 `.nvmrc.latest`로 선택하는 선행 호환성 검증 lane이다.
+안정화 lane은 Node.js 24 LTS(`.nvmrc` 기준)와 TypeScript 6.0.3을 사용하며, `engines.node`는 `>=24.0.0 || >=26.0.0`입니다. Node.js 26 Current 호환성 lane은 TypeScript 7.0.2와 `ttsc` 0.38.4로 Core TypeScript source와 생성 선언을 no-emit으로 검사한다(`check:ts7`). Current 릴리스는 운영 build/declaration emission을 대체하지 않으며 `.nvmrc.latest`로 선택하는 선행 호환성 검증 lane이다.
 
 ```bash
 source scripts/use-node-version.sh stable # Node.js 24 LTS

@@ -61,7 +61,7 @@ scope-reactivation decision이 필요하다. Markdown editor와 GitLab agent ope
 canonical artifact이자 외부 producer intake·parser·codegen·runtime 소비 경계다.
 
 안정화 lane은 Node.js 24 LTS와 TypeScript 5.9.3을 사용하며, 기본 CI와 `.nvmrc`도 이 lane을
-기준으로 한다. Node.js 26 Current 호환성 lane은 TypeScript 7.0.2와 `ttsc` 0.26.0으로 Core
+기준으로 한다. Node.js 26 Current 호환성 lane은 TypeScript 7.0.2와 `ttsc` 0.38.4로 Core
 TypeScript source와 생성 선언을 no-emit으로 검사한다. Current 릴리스는 운영
 build/declaration emission을 대체하지 않으며 `.nvmrc.latest`로 선택하는 선행 호환성 검증 lane이다.
 `packageManager`는 pnpm 11.28.6으로 고정하고, Corepack으로 실행한다. Node 타입 의존성은 지원
@@ -180,7 +180,7 @@ marker.
 | Zod preflight validation & normalization | `normalizeOpenApiDocument` 사전 정규화, parser lint/validation fail-fast 진단 및 `ZodGenerationPreflightError`, `--validate`, `--no-validate`, `--lint`, `--force`, `--no-normalize` 제어 |
 | Drizzle → Zod → OAS | pgTable/mysqlTable/sqliteTable, select/insert/update |
 | typegen | OAS → 결정적 표준 TS 선언 ($ref 참조, JSDoc, ResponseHeaders, ResponseLinks, Op 묶음 타입, Error 타입, tsc·ttsc 검증) |
-| TypeScript compatibility lanes | 안정화 lane은 Node.js 24 LTS + TS 5.9.3으로 workspace source/공개 선언과 emitted `.d.ts`를 관리한다. Node.js 26 Current 호환성 lane은 TS 7.0.2 + `ttsc` 0.26.0으로 Core TypeScript source와 생성 선언을 no-emit 검증하지만 기본 `tsc` 또는 공개 `.d.ts` surface를 대체하지 않는다. 운영 build/declaration emission은 Node 24 LTS만 사용한다. 두 lane의 계약 정본은 이 문서 하나이며 운영 절차는 [typescript-compatibility.md](../guides/typescript-compatibility.md)에 둔다. |
+| TypeScript compatibility lanes | 안정화 lane은 Node.js 24 LTS + TS 5.9.3으로 workspace source/공개 선언과 emitted `.d.ts`를 관리한다. Node.js 26 Current 호환성 lane은 TS 7.0.2 + `ttsc` 0.38.4으로 Core TypeScript source와 생성 선언을 no-emit 검증하지만 기본 `tsc` 또는 공개 `.d.ts` surface를 대체하지 않는다. 운영 build/declaration emission은 Node 24 LTS만 사용한다. 두 lane의 계약 정본은 이 문서 하나이며 운영 절차는 [typescript-compatibility.md](../guides/typescript-compatibility.md)에 둔다. |
 | typegen 제약 JSDoc | format/min/max/pattern → `@format`/`@minimum` 등 JSDoc 태그 |
 | typegen readOnly | `readOnly: true` → `readonly` 수식어 |
 | typegen deprecated | `deprecated: true` → `@deprecated` JSDoc |
