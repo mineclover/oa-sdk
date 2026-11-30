@@ -77,3 +77,11 @@ minimumReleaseAgeExclude:
   - "@inquirer/type@4.3.1"
   - hono@4.13.20
   - i18next@27.2.3
+  - "@ttsc/darwin-arm64@0.38.4"
+  - "@ttsc/darwin-x64@0.38.4"
+  - "@ttsc/linux-arm64@0.38.4"
+  - "@ttsc/linux-arm@0.38.4"
+  - "@ttsc/linux-x64@0.38.4"
+  - "@ttsc/win32-arm64@0.38.4"
+  - "@ttsc/win32-x64@0.38.4"
+  - ttsc@0.38.4
