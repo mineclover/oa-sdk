@@ -85,6 +85,7 @@
     "check:cli-spec": "node --import tsx scripts/check-cli-spec.ts",
     "check:spec-governance": "node --import tsx scripts/check-spec-governance.ts",
     "check:docs": "node --import tsx scripts/check-docs.ts",
+    "pre-commit": "pnpm run check:docs",
     "test:docs-gates": "node --import tsx scripts/test-validation-gates.ts",
     "check:feature-tests": "node --import tsx scripts/check-feature-test-matrix.ts",
     "check:codegen-boundaries": "node --import tsx scripts/check-codegen-boundaries.ts",

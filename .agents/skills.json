@@ -5,7 +5,9 @@
       "path": ".agents/skills",
       "include_only": [
         "^oa-sdk$",
-        "^oa-governance$"
+        "^oa-governance$",
+        "^readable-spreadsheet-craft$",
+        "^spreadsheet-document-gateway$"
       ]
     }
   ]
