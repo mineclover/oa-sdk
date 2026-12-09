@@ -337,4 +337,6 @@ console.log(describeApi(parseDocument(spec)))
   - [`oa-runtime`](.agents/skills-optional/oa-runtime/SKILL.md): 다운스트림 라우터 스텁, 타입드 클라이언트, 인메모리 목 서버
   - [`oa-governance`](.agents/skills/oa-governance/SKILL.md): API 페르소나 계약, DPM 패턴, Closed-by-Default 4-Tier 검증 체계
   - [`oa-sdk`](.agents/skills/oa-sdk/SKILL.md): 모노레포 루트 오케스트레이터 및 빠른 참조
+  - [`readable-spreadsheet-craft`](.agents/skills/readable-spreadsheet-craft/SKILL.md): 2계층 시트 분리, `hiddenByUser: false` 선행 해제, OOXML 하이퍼링크, 9단계 Verify 품질 게이트
+  - [`spreadsheet-document-gateway`](.agents/skills/spreadsheet-document-gateway/SKILL.md): TypeSpec(`schema.tsp`) ↔ `.xlsx`/Google Sheets ↔ SQLite ↔ 문서(`.md`/Google Docs) 양방향 게이트웨이 운영
 - **검증 게이트**: `@spec-platform/document-gates`의 `createAgentConfigGate`가 `pnpm check:docs`에 통합되어 CI 및 로컬에서 상시 검증됩니다.
