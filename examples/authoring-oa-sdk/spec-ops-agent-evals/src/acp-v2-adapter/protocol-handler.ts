@@ -18,6 +18,7 @@
  */
 
 import { randomUUID } from 'node:crypto'
+import { StringDecoder } from 'node:string_decoder'
 import type { MastraDBMessage } from '@mastra/core/agent'
 import type { AgentControllerEvent } from '@mastra/core/agent-controller'
 import { createSignal } from '@mastra/core/signals'
@@ -218,9 +219,14 @@ export function createAcpV2Adapter(options: CreateAcpV2AdapterOptions): AcpV2Ada
   const ensureStorageInit = async (): Promise<void> => {
     if (storageInitialized) return
     if (!storageInitPromise) {
-      storageInitPromise = Promise.resolve(storage.init()).then(() => {
-        storageInitialized = true
-      })
+      storageInitPromise = Promise.resolve(storage.init())
+        .then(() => {
+          storageInitialized = true
+        })
+        .catch((err) => {
+          storageInitPromise = null
+          throw err
+        })
     }
     await storageInitPromise
   }
@@ -352,6 +358,13 @@ export function createAcpV2Adapter(options: CreateAcpV2AdapterOptions): AcpV2Ada
           workspacePolicy: err.workspacePolicy,
           operation: err.operation,
         })
+      }
+      if (err instanceof AcpJsonRpcError) {
+        throw err
+      }
+      const msg = err instanceof Error ? err.message : String(err)
+      if (/unknown agent|unknown workflow|not found in|no agent|invalid/i.test(msg)) {
+        throw new AcpJsonRpcError(-32602, msg)
       }
       throw err
     }
@@ -524,6 +537,12 @@ export function createAcpV2Adapter(options: CreateAcpV2AdapterOptions): AcpV2Ada
         let messageInsertedAt: string | undefined
 
         try {
+          // Reset cancel flags BEFORE dispatching signal so a cancel arriving
+          // while awaiting `sent.accepted` is never clobbered.
+          managed.cancelRequested = false
+          managed.cancelRequestedAt = undefined
+          managed.terminatedAt = undefined
+
           // Barrier Step 1: Signal acceptance (`requireDelivery: true`)
           const sent = managed.session.sendSignal(signal, { requireDelivery: true })
           const accepted = await sent.accepted
@@ -534,9 +553,6 @@ export function createAcpV2Adapter(options: CreateAcpV2AdapterOptions): AcpV2Ada
           }
           inputAcceptedAt = new Date().toISOString()
           managed.activeRunId = accepted.runId ?? null
-          managed.cancelRequested = false
-          managed.cancelRequestedAt = undefined
-          managed.terminatedAt = undefined
           emitForegroundStateUpdate(managed, 'running', {
             runId: managed.activeRunId,
             inputAcceptedAt,
@@ -732,13 +748,16 @@ export function createAcpV2Adapter(options: CreateAcpV2AdapterOptions): AcpV2Ada
             },
           }
         } catch (err) {
-          // Two-phase failure cleanup: ensure run does not stay orphaned if barrier failed
+          // Two-phase failure cleanup: cancel pending permissions & ensure run does not stay orphaned
+          permissionBridge.cancelSessionPermissions(managed.sessionId)
           if (managed.activeRunId || managed.session.run.isRunning()) {
             managed.session.abortRun()
             await managed.session.abortSettled({ untilIdle: true }).catch(() => undefined)
           }
           managed.activeRunId = null
-          emitForegroundStateUpdate(managed, 'idle')
+          if (!managed.closed) {
+            emitForegroundStateUpdate(managed, 'idle')
+          }
           throw err
         } finally {
           unsubscribe()
@@ -960,17 +979,15 @@ export async function startAcpV2StdioServer(
 
     // 2. Validate JSON-RPC request / notification envelope
     const req = msg as unknown as Partial<JsonRpcRequestMessage>
-    const hasId = req.id !== undefined && req.id !== null
+    const hasId = req.id !== undefined
     const id = req.id ?? null
 
     if (req.jsonrpc !== '2.0' || typeof req.method !== 'string') {
-      if (hasId) {
-        writeMessage({
-          jsonrpc: '2.0',
-          id,
-          error: { code: -32600, message: 'Invalid JSON-RPC 2.0 request envelope' },
-        })
-      }
+      writeMessage({
+        jsonrpc: '2.0',
+        id,
+        error: { code: -32600, message: 'Invalid JSON-RPC 2.0 request envelope' },
+      })
       return
     }
 
@@ -1033,8 +1050,9 @@ export async function startAcpV2StdioServer(
   }
 
   let buffer = ''
+  const decoder = new StringDecoder('utf8')
   const onData = (chunk: Buffer | string): void => {
-    buffer += Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk)
+    buffer += Buffer.isBuffer(chunk) ? decoder.write(chunk) : String(chunk)
     const lines = buffer.split('\n')
     buffer = lines.pop() ?? ''
     for (const line of lines) {
@@ -1043,21 +1061,39 @@ export async function startAcpV2StdioServer(
   }
 
   const onEnd = (): void => {
+    buffer += decoder.end()
     if (buffer.trim()) {
       const trailing = buffer
       buffer = ''
-      dispatchLine(trailing)
+      for (const line of trailing.split('\n')) {
+        dispatchLine(line)
+      }
+    }
+  }
+
+  const onStreamError = (err: Error): void => {
+    const code = (err as { code?: string }).code
+    if (code !== 'EPIPE') {
+      options.logError?.(`[acp-v2 stdio] stream error: ${err.message}`)
     }
   }
 
   input.on('data', onData)
   input.on('end', onEnd)
+  input.on('error', onStreamError)
+  output.on('error', onStreamError)
 
-  const close = async (): Promise<void> => {
+  const close = async (closeOpts?: { readonly drain?: boolean }): Promise<void> => {
     if (closed) return
-    closed = true
     input.off('data', onData)
     input.off('end', onEnd)
+    if (closeOpts?.drain) {
+      onEnd()
+      await Promise.allSettled([...activeInboundDispatches])
+    }
+    closed = true
+    input.off('error', onStreamError)
+    output.off('error', onStreamError)
     if (typeof (input as { pause?: () => void }).pause === 'function') {
       ;(input as { pause: () => void }).pause()
     }

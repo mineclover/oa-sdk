@@ -313,14 +313,26 @@ function validateJsonSchemaNode(
   value: unknown,
   path: string,
   diagnostics: string[],
+  activeRefs: ReadonlySet<string> = new Set(),
+  depth = 0,
 ): void {
+  if (depth > 64) {
+    diagnostics.push(`${path}: JSON Schema validation exceeded maximum recursion depth`)
+    return
+  }
   if (schema.$ref) {
+    const refKey = `${path}::${schema.$ref}`
+    if (activeRefs.has(refKey)) {
+      return
+    }
     const resolved = resolveInternalJsonPointer(rootSchema, schema.$ref)
     if (!resolved) {
       diagnostics.push(`${path}: unresolved JSON Schema $ref '${schema.$ref}'`)
       return
     }
-    validateJsonSchemaNode(rootSchema, resolved, value, path, diagnostics)
+    const nextRefs = new Set(activeRefs)
+    nextRefs.add(refKey)
+    validateJsonSchemaNode(rootSchema, resolved, value, path, diagnostics, nextRefs, depth + 1)
   }
 
   if (schema.const !== undefined && !deepEqualJson(value, schema.const)) {
@@ -404,6 +416,8 @@ function validateJsonSchemaNode(
           value[i],
           `${path}[${i}]`,
           diagnostics,
+          activeRefs,
+          depth + 1,
         )
       }
     }
@@ -411,7 +425,15 @@ function validateJsonSchemaNode(
       const itemSchema = schema.items as JsonSchemaObject
       const startIndex = Array.isArray(schema.prefixItems) ? schema.prefixItems.length : 0
       for (let i = startIndex; i < value.length; i += 1) {
-        validateJsonSchemaNode(rootSchema, itemSchema, value[i], `${path}[${i}]`, diagnostics)
+        validateJsonSchemaNode(
+          rootSchema,
+          itemSchema,
+          value[i],
+          `${path}[${i}]`,
+          diagnostics,
+          activeRefs,
+          depth + 1,
+        )
       }
     } else if (Array.isArray(schema.items)) {
       for (let i = 0; i < Math.min(value.length, schema.items.length); i += 1) {
@@ -421,6 +443,8 @@ function validateJsonSchemaNode(
           value[i],
           `${path}[${i}]`,
           diagnostics,
+          activeRefs,
+          depth + 1,
         )
       }
     }
@@ -454,12 +478,28 @@ function validateJsonSchemaNode(
       let matched = false
       if (Object.prototype.hasOwnProperty.call(declaredProps, key)) {
         matched = true
-        validateJsonSchemaNode(rootSchema, declaredProps[key]!, obj[key], propPath, diagnostics)
+        validateJsonSchemaNode(
+          rootSchema,
+          declaredProps[key]!,
+          obj[key],
+          propPath,
+          diagnostics,
+          activeRefs,
+          depth + 1,
+        )
       }
       for (const [regex, subSchema] of patternEntries) {
         if (regex.test(key)) {
           matched = true
-          validateJsonSchemaNode(rootSchema, subSchema, obj[key], propPath, diagnostics)
+          validateJsonSchemaNode(
+            rootSchema,
+            subSchema,
+            obj[key],
+            propPath,
+            diagnostics,
+            activeRefs,
+            depth + 1,
+          )
         }
       }
       if (!matched && schema.additionalProperties !== undefined) {
@@ -472,6 +512,8 @@ function validateJsonSchemaNode(
             obj[key],
             propPath,
             diagnostics,
+            activeRefs,
+            depth + 1,
           )
         }
       }
@@ -480,13 +522,13 @@ function validateJsonSchemaNode(
 
   if (schema.allOf) {
     for (const sub of schema.allOf) {
-      validateJsonSchemaNode(rootSchema, sub, value, path, diagnostics)
+      validateJsonSchemaNode(rootSchema, sub, value, path, diagnostics, activeRefs, depth + 1)
     }
   }
   if (schema.anyOf) {
     const anyPassed = schema.anyOf.some((sub) => {
       const subDiag: string[] = []
-      validateJsonSchemaNode(rootSchema, sub, value, path, subDiag)
+      validateJsonSchemaNode(rootSchema, sub, value, path, subDiag, activeRefs, depth + 1)
       return subDiag.length === 0
     })
     if (!anyPassed) {
@@ -497,7 +539,7 @@ function validateJsonSchemaNode(
     let matches = 0
     for (const sub of schema.oneOf) {
       const subDiag: string[] = []
-      validateJsonSchemaNode(rootSchema, sub, value, path, subDiag)
+      validateJsonSchemaNode(rootSchema, sub, value, path, subDiag, activeRefs, depth + 1)
       if (subDiag.length === 0) matches += 1
     }
     if (matches !== 1) {
@@ -506,7 +548,7 @@ function validateJsonSchemaNode(
   }
   if (schema.not) {
     const notDiag: string[] = []
-    validateJsonSchemaNode(rootSchema, schema.not, value, path, notDiag)
+    validateJsonSchemaNode(rootSchema, schema.not, value, path, notDiag, activeRefs, depth + 1)
     if (notDiag.length === 0) {
       diagnostics.push(`${path}: value must not match 'not' schema`)
     }
@@ -1403,6 +1445,7 @@ export interface CatalogAgentRuntime {
     readonly threadId?: string
     readonly tags?: Record<string, string>
   }): Promise<Session<CatalogControllerState>>
+  deleteBoundSession(sessionId: string): Promise<void>
   dispose(): Promise<void>
 }
 
@@ -1548,13 +1591,17 @@ export async function createCatalogAgentRuntime(
     return session
   }
 
+  const deleteBoundSession: CatalogAgentRuntime['deleteBoundSession'] = async (sessionId) => {
+    try {
+      await controller.deleteSession({ sessionId })
+    } finally {
+      activeSessionIds.delete(sessionId)
+    }
+  }
+
   const dispose = async (): Promise<void> => {
     for (const sid of [...activeSessionIds]) {
-      try {
-        await controller.deleteSession({ sessionId: sid })
-      } finally {
-        activeSessionIds.delete(sid)
-      }
+      await deleteBoundSession(sid)
     }
     await workspace.destroy()
   }
@@ -1573,6 +1620,7 @@ export async function createCatalogAgentRuntime(
     evaluateToolPermission,
     assertToolAllowed,
     createBoundSession,
+    deleteBoundSession,
     dispose,
   }
 }
@@ -1924,6 +1972,7 @@ export function createMastraLocalDelegationBridge(
   )
   const validateInputMode = options.validateInput ?? 'strip-envelope'
   const managedRuntimes = new Map<string, CatalogAgentRuntime>()
+  const runtimePromises = new Map<string, Promise<CatalogAgentRuntime>>()
   const externalRuntimes = options.runtimes ?? new Map<string, CatalogAgentRuntime>()
   const persistentSessions = new Map<string, Session<CatalogControllerState>>()
 
@@ -1932,16 +1981,25 @@ export function createMastraLocalDelegationBridge(
     if (ext) return ext
     const cached = managedRuntimes.get(agentId)
     if (cached) return cached
+    const inflight = runtimePromises.get(agentId)
+    if (inflight) return inflight
     const model = options.modelByAgentId?.[agentId] ?? options.model
-    const created = await createCatalogAgentRuntime({
+    const creating = createCatalogAgentRuntime({
       catalog: options.catalog,
       agentId,
       ...(options.workspaceBasePath ? { workspaceBasePath: options.workspaceBasePath } : {}),
       ...(model ? { model } : {}),
       ...(options.storage ? { storage: options.storage } : {}),
     })
-    managedRuntimes.set(agentId, created)
-    return created
+      .then((created) => {
+        managedRuntimes.set(agentId, created)
+        return created
+      })
+      .finally(() => {
+        runtimePromises.delete(agentId)
+      })
+    runtimePromises.set(agentId, creating)
+    return creating
   }
 
   const delegate: MastraLocalDelegationBridge['delegate'] = async (
@@ -2108,7 +2166,7 @@ export function createMastraLocalDelegationBridge(
       }
     } finally {
       if (request.sessionMode === 'ephemeral') {
-        await runtime.controller.deleteSession({ sessionId: sessionKey })
+        await runtime.deleteBoundSession(sessionKey)
       }
     }
   }

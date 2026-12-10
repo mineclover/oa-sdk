@@ -370,6 +370,10 @@ export class AcpSessionMapper {
       : []
 
     const now = new Date().toISOString()
+    const createdAt = existing?.createdAt ?? now
+    if (existing && !existing.closed) {
+      await this.closeSession(sessionId)
+    }
     const managed: AcpManagedSession = {
       sessionId,
       agentId: target.agentId,
@@ -382,7 +386,7 @@ export class AcpSessionMapper {
       target,
       runtime,
       session,
-      createdAt: existing?.createdAt ?? now,
+      createdAt,
       updatedAt: now,
       foregroundState: 'idle',
       activeRunId: null,

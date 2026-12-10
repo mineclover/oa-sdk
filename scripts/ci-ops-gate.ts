@@ -101,10 +101,76 @@ const DOMAINS: readonly DomainSpec[] = [
   },
 ]
 
+const VALID_GATE_PHASES = new Set<GatePhase>([
+  'l1-ts',
+  'l1-rust',
+  'domains',
+  'l2-evals',
+  'repo',
+  'negative',
+])
+
+const VALUE_FLAGS = new Set(['--only', '--domain', '--domains-root'])
+const BOOLEAN_FLAGS = new Set([
+  '--json',
+  '--keep-going',
+  '--ci-portable',
+  '--skip-negative-self-test',
+  '--help',
+  '-h',
+])
+
+function formatCiOpsGateUsage(): string {
+  return [
+    'Usage: pnpm run ci:ops-gate -- [options]',
+    '',
+    'Options:',
+    '  --only <phases>           Comma-separated subset of: l1-ts,l1-rust,domains,l2-evals,repo,negative',
+    '  --domain <name>           Restrict domain phase to one domain (spec-ops, evidence-flow-graph, character-bible, agent-catalog)',
+    '  --domains-root <path>     Override examples/authoring-oa-sdk root for domain checks',
+    '  --ci-portable             Self-contained GitHub Actions CI mode (omits sibling-repo gates)',
+    '  --skip-negative-self-test Skip Phase F isolated 1-byte drift negative verification',
+    '  --keep-going              Continue running remaining gates after a failure',
+    '  --json                    Emit machine-readable JSON report instead of table',
+    '  -h, --help                Show this help message',
+  ].join('\n')
+}
+
+function validateArgv(argv: readonly string[]): void {
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i]!
+    if (arg === '--' || BOOLEAN_FLAGS.has(arg)) continue
+    const eqIdx = arg.indexOf('=')
+    if (eqIdx > 0) {
+      const flag = arg.slice(0, eqIdx)
+      const val = arg.slice(eqIdx + 1)
+      if (!VALUE_FLAGS.has(flag)) {
+        throw new Error(`Unknown CLI flag '${flag}'. Run with --help for usage.`)
+      }
+      if (!val.trim()) {
+        throw new Error(`CLI flag '${flag}' requires a non-empty value.`)
+      }
+      continue
+    }
+    if (VALUE_FLAGS.has(arg)) {
+      const next = argv[i + 1]
+      if (!next || next.startsWith('-')) {
+        throw new Error(`CLI flag '${arg}' requires a value.`)
+      }
+      i += 1
+      continue
+    }
+    throw new Error(`Unknown CLI argument '${arg}'. Run with --help for usage.`)
+  }
+}
+
 function getArgValue(argv: readonly string[], flag: string): string | undefined {
   const idx = argv.indexOf(flag)
   if (idx >= 0 && idx + 1 < argv.length) {
-    return argv[idx + 1]
+    const next = argv[idx + 1]
+    if (next && !next.startsWith('-')) {
+      return next
+    }
   }
   const eq = argv.find((a) => a.startsWith(`${flag}=`))
   return eq ? eq.slice(flag.length + 1) : undefined
@@ -612,10 +678,21 @@ async function runNegativeTamperSelfTest(ciPortable = false): Promise<string> {
         )
       }
 
-      const report = JSON.parse(res.stdout) as {
+      let report: {
         ok: boolean
         failedGateId: string | null
         results: GateResult[]
+      }
+      try {
+        report = JSON.parse(res.stdout) as {
+          ok: boolean
+          failedGateId: string | null
+          results: GateResult[]
+        }
+      } catch (parseErr) {
+        throw new Error(
+          `Negative probe '${probe.name}' exited ${res.exitCode} without valid JSON report (${firstErrorLine(res)}): ${parseErr instanceof Error ? parseErr.message : String(parseErr)}`,
+        )
       }
       if (report.ok) {
         throw new Error(`Negative probe '${probe.name}' reported ok=true`)
@@ -645,6 +722,11 @@ async function runNegativeTamperSelfTest(ciPortable = false): Promise<string> {
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2)
+  validateArgv(argv)
+  if (argv.includes('--help') || argv.includes('-h')) {
+    console.log(formatCiOpsGateUsage())
+    return
+  }
   const jsonMode = argv.includes('--json')
   const keepGoing = argv.includes('--keep-going')
   const ciPortable = argv.includes('--ci-portable')
@@ -657,14 +739,29 @@ async function main(): Promise<void> {
   const defaultPhases: GatePhase[] = ciPortable
     ? ['l1-ts', 'l1-rust', 'domains', 'repo', 'negative']
     : ['l1-ts', 'l1-rust', 'domains', 'l2-evals', 'repo', 'negative']
-  const allowedPhases = new Set<GatePhase>(
-    onlyRaw
-      ? (onlyRaw
-          .split(',')
-          .map((s) => s.trim())
-          .filter(Boolean) as GatePhase[])
-      : defaultPhases,
-  )
+  let selectedPhases: GatePhase[]
+  if (onlyRaw !== undefined) {
+    const parsed = onlyRaw
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+    if (parsed.length === 0) {
+      throw new Error(
+        `Flag '--only' requires at least one phase (${[...VALID_GATE_PHASES].join(', ')}).`,
+      )
+    }
+    for (const p of parsed) {
+      if (!VALID_GATE_PHASES.has(p as GatePhase)) {
+        throw new Error(
+          `Unknown phase '${p}' in --only. Expected subset of: ${[...VALID_GATE_PHASES].join(', ')}`,
+        )
+      }
+    }
+    selectedPhases = parsed as GatePhase[]
+  } else {
+    selectedPhases = defaultPhases
+  }
+  const allowedPhases = new Set<GatePhase>(selectedPhases)
   if (skipNegative) {
     allowedPhases.delete('negative')
   }

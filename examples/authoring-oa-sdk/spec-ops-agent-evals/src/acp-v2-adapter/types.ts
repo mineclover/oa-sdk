@@ -421,7 +421,7 @@ export interface RunningAcpV2StdioServer {
   readonly adapter: AcpV2Adapter
   readonly sendClientRequest: <T = unknown>(method: string, params: unknown) => Promise<T>
   readonly sendClientNotification: (method: string, params: unknown) => Promise<void>
-  readonly close: () => Promise<void>
+  readonly close: (options?: { readonly drain?: boolean }) => Promise<void>
 }
 
 export interface JsonRpcRequestMessage {

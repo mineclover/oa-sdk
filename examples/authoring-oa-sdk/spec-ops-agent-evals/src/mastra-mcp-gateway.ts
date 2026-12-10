@@ -20,6 +20,7 @@
 import { randomUUID } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server } from 'node:http'
 import type { Readable, Writable } from 'node:stream'
+import { StringDecoder } from 'node:string_decoder'
 import type { ToolsInput } from '@mastra/core/agent'
 import type { MastraModelConfig } from '@mastra/core/llm'
 import {
@@ -521,14 +522,47 @@ function toInternalCoreTool(def: GatewayToolDefinition): InternalCoreTool {
   }
 }
 
-function readHttpRequestBody(req: IncomingMessage): Promise<string> {
+const MAX_MCP_HTTP_BODY_BYTES = 4 * 1024 * 1024
+
+class McpPayloadTooLargeError extends Error {
+  constructor(limitBytes: number) {
+    super(`MCP HTTP request body exceeds ${limitBytes} bytes limit`)
+    this.name = 'McpPayloadTooLargeError'
+  }
+}
+
+function formatMcpUrlHost(host: string): string {
+  return host.includes(':') && !host.startsWith('[') ? `[${host}]` : host
+}
+
+function readHttpRequestBody(
+  req: IncomingMessage,
+  maxBytes = MAX_MCP_HTTP_BODY_BYTES,
+): Promise<string> {
   return new Promise<string>((resolveBody, rejectBody) => {
     const chunks: Buffer[] = []
+    let total = 0
+    let rejected = false
     req.on('data', (chunk: Buffer | string) => {
-      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, 'utf8'))
+      if (rejected) return
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, 'utf8')
+      total += buf.byteLength
+      if (total > maxBytes) {
+        rejected = true
+        rejectBody(new McpPayloadTooLargeError(maxBytes))
+        return
+      }
+      chunks.push(buf)
     })
-    req.on('end', () => resolveBody(Buffer.concat(chunks).toString('utf8')))
-    req.on('error', rejectBody)
+    req.on('end', () => {
+      if (!rejected) resolveBody(Buffer.concat(chunks).toString('utf8'))
+    })
+    req.on('error', (err) => {
+      if (!rejected) {
+        rejected = true
+        rejectBody(err)
+      }
+    })
   })
 }
 
@@ -545,7 +579,7 @@ export class MastraAgentCatalogMcpServer extends MCPServerBase<string> {
   private readonly ownedBridge?: MastraLocalDelegationBridge
   private readonly delegationProtocol: AgentDelegateProtocol
   private readonly toolDefinitions = new Map<string, GatewayToolDefinition>()
-  private readonly stdioCleanups: Array<() => void> = []
+  private readonly stdioCleanups: Array<() => Promise<void> | void> = []
   private closed = false
 
   constructor(options: CreateMastraMcpGatewayOptions) {
@@ -1059,7 +1093,6 @@ export class MastraAgentCatalogMcpServer extends MCPServerBase<string> {
     const id = msg.id ?? null
 
     if (msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') {
-      if (isNotification) return null
       return {
         jsonrpc: '2.0',
         id,
@@ -1258,7 +1291,23 @@ export class MastraAgentCatalogMcpServer extends MCPServerBase<string> {
       return
     }
 
-    const rawBody = await readHttpRequestBody(req)
+    let rawBody: string
+    try {
+      rawBody = await readHttpRequestBody(req)
+    } catch (err) {
+      if (err instanceof McpPayloadTooLargeError) {
+        res.writeHead(413, { ...commonHeaders, 'content-type': 'application/json' })
+        res.end(
+          JSON.stringify({
+            jsonrpc: '2.0',
+            id: null,
+            error: { code: -32600, message: err.message },
+          }),
+        )
+        return
+      }
+      throw err
+    }
     let parsed: unknown
     try {
       parsed = JSON.parse(rawBody)
@@ -1320,7 +1369,14 @@ export class MastraAgentCatalogMcpServer extends MCPServerBase<string> {
     const output: Writable = options?.output ?? process.stdout
 
     let buffer = ''
+    const decoder = new StringDecoder('utf8')
     let queue = Promise.resolve()
+
+    const safeWrite = (payload: string) => {
+      if (!output.writableEnded && !output.destroyed) {
+        output.write(payload)
+      }
+    }
 
     const handleLine = async (rawLine: string) => {
       const line = rawLine.trim()
@@ -1334,40 +1390,67 @@ export class MastraAgentCatalogMcpServer extends MCPServerBase<string> {
           id: null,
           error: { code: -32700, message: 'Parse error: invalid JSON line' },
         }
-        if (!output.writableEnded) {
-          output.write(`${JSON.stringify(errResp)}\n`)
-        }
+        safeWrite(`${JSON.stringify(errResp)}\n`)
         return
       }
-      const reply = await this.handleJsonRpcMessage(parsed)
-      if (reply !== null && !output.writableEnded) {
-        output.write(`${JSON.stringify(reply)}\n`)
+      try {
+        const reply = await this.handleJsonRpcMessage(parsed)
+        if (reply !== null) {
+          safeWrite(`${JSON.stringify(reply)}\n`)
+        }
+      } catch (err) {
+        const errResp: JsonRpcErrorResponse = {
+          jsonrpc: '2.0',
+          id: null,
+          error: {
+            code: -32603,
+            message: err instanceof Error ? err.message : String(err),
+          },
+        }
+        safeWrite(`${JSON.stringify(errResp)}\n`)
       }
     }
 
+    const enqueue = (line: string) => {
+      queue = queue.then(() => handleLine(line)).catch(() => undefined)
+    }
+
     const onData = (chunk: Buffer | string) => {
-      buffer += Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk)
+      buffer += Buffer.isBuffer(chunk) ? decoder.write(chunk) : String(chunk)
       const lines = buffer.split('\n')
       buffer = lines.pop() ?? ''
       for (const line of lines) {
-        queue = queue.then(() => handleLine(line))
+        enqueue(line)
       }
     }
 
     const onEnd = () => {
+      buffer += decoder.end()
       if (buffer.trim()) {
         const trailing = buffer
         buffer = ''
-        queue = queue.then(() => handleLine(trailing))
+        for (const line of trailing.split('\n')) {
+          enqueue(line)
+        }
       }
+    }
+
+    const onStreamError = () => {
+      // Ignore EPIPE / stream close errors during shutdown
     }
 
     input.on('data', onData)
     input.on('end', onEnd)
+    input.on('error', onStreamError)
+    output.on('error', onStreamError)
 
-    this.stdioCleanups.push(() => {
+    this.stdioCleanups.push(async () => {
       input.off('data', onData)
       input.off('end', onEnd)
+      onEnd()
+      await queue
+      input.off('error', onStreamError)
+      output.off('error', onStreamError)
     })
   }
 
@@ -1376,7 +1459,7 @@ export class MastraAgentCatalogMcpServer extends MCPServerBase<string> {
     this.closed = true
     while (this.stdioCleanups.length > 0) {
       const cleanup = this.stdioCleanups.pop()!
-      cleanup()
+      await cleanup()
     }
     if (this.ownedBridge) {
       await this.ownedBridge.dispose()
@@ -1430,7 +1513,7 @@ export async function startMastraMcpHttpServer(options: {
   const httpPath = options.httpPath ?? '/mcp'
 
   const httpServer = createServer((req, res) => {
-    const reqUrl = new URL(req.url ?? '/', `http://${host}`)
+    const reqUrl = new URL(req.url ?? '/', `http://${formatMcpUrlHost(host)}`)
     void options.gateway
       .startHTTP({
         url: reqUrl,
@@ -1465,7 +1548,7 @@ export async function startMastraMcpHttpServer(options: {
 
   const addr = httpServer.address()
   const actualPort = typeof addr === 'object' && addr ? addr.port : requestedPort
-  const baseUrl = `http://${host}:${actualPort}`
+  const baseUrl = `http://${formatMcpUrlHost(host)}:${actualPort}`
   const endpointUrl = `${baseUrl}${httpPath}`
 
   let closed = false
@@ -1473,6 +1556,7 @@ export async function startMastraMcpHttpServer(options: {
     if (closed) return
     closed = true
     await new Promise<void>((resolveClose) => {
+      httpServer.closeIdleConnections?.()
       httpServer.close(() => resolveClose())
     })
     await options.gateway.close()

@@ -85,10 +85,19 @@ async function allocateFreePort(): Promise<number> {
   })
 }
 
-async function waitForHttpOk(url: string, timeoutMs = 8000): Promise<Response> {
+async function waitForHttpOk(
+  url: string,
+  timeoutMs = 8000,
+  child?: ReturnType<typeof spawn>,
+): Promise<Response> {
   const deadline = Date.now() + timeoutMs
   let lastErr = 'timeout'
   while (Date.now() < deadline) {
+    if (child && (child.exitCode !== null || child.signalCode !== null)) {
+      throw new Error(
+        `Child process exited before ${url} became ready (code=${child.exitCode}, signal=${child.signalCode})`,
+      )
+    }
     try {
       const res = await fetch(url)
       if (res.ok) return res
@@ -99,6 +108,31 @@ async function waitForHttpOk(url: string, timeoutMs = 8000): Promise<Response> {
     await new Promise((r) => setTimeout(r, 150))
   }
   throw new Error(`Service not ready at ${url}: ${lastErr}`)
+}
+
+async function stopChildProcess(child: ReturnType<typeof spawn>): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) return
+  await new Promise<void>((resolveExit) => {
+    const killTimer = setTimeout(() => {
+      if (child.exitCode === null && child.signalCode === null) {
+        try {
+          child.kill('SIGKILL')
+        } catch {
+          // ignore
+        }
+      }
+    }, 3_000)
+    child.once('exit', () => {
+      clearTimeout(killTimer)
+      resolveExit()
+    })
+    try {
+      child.kill('SIGTERM')
+    } catch {
+      clearTimeout(killTimer)
+      resolveExit()
+    }
+  })
 }
 
 async function main(): Promise<void> {
@@ -117,29 +151,34 @@ async function main(): Promise<void> {
       ...(telemetry ? { telemetry } : {}),
       defaultQualityMode: 'cost-first',
     })
-    const studioSrv = await startStudioHttpServer({
-      port: 0,
-      host: '127.0.0.1',
-      runtime: studioRuntime,
-    })
-
-    const remoteVaultDir = join(tempRoot, 'remote-ts-vault')
-    const remoteMgr = await initSpecVault({ workspaceDir: remoteVaultDir })
-    await remoteMgr.close()
-    const remoteStore = new LocalSpecVaultStore(join(remoteVaultDir, '.spec-vault'))
-    const vaultSrv = await createSpecVaultNodeServer(remoteStore, {
-      host: '127.0.0.1',
-      port: 0,
-      authToken: vaultToken,
-    })
+    let studioSrv: Awaited<ReturnType<typeof startStudioHttpServer>> | undefined
+    let remoteStore: LocalSpecVaultStore | undefined
+    let vaultSrv: Awaited<ReturnType<typeof createSpecVaultNodeServer>> | undefined
 
     try {
+      studioSrv = await startStudioHttpServer({
+        port: 0,
+        host: '127.0.0.1',
+        runtime: studioRuntime,
+      })
+
+      const remoteVaultDir = join(tempRoot, 'remote-ts-vault')
+      const remoteMgr = await initSpecVault({ workspaceDir: remoteVaultDir })
+      await remoteMgr.close()
+      remoteStore = new LocalSpecVaultStore(join(remoteVaultDir, '.spec-vault'))
+      vaultSrv = await createSpecVaultNodeServer(remoteStore, {
+        host: '127.0.0.1',
+        port: 0,
+        authToken: vaultToken,
+      })
+      const activeStudioSrv = studioSrv
+      const activeVaultSrv = vaultSrv
       await runCheck('OP-1.1', 'dual-server', async () => {
         const [htmlRes, healthRes, wsRes, vaultHealthRes] = await Promise.all([
-          fetch(`${studioSrv.baseUrl}/`),
-          fetch(`${studioSrv.baseUrl}/api/studio/health`),
-          fetch(`${studioSrv.baseUrl}/api/studio/workspaces`),
-          fetch(`${vaultSrv.url}/v1/vault/health`, {
+          fetch(`${activeStudioSrv.baseUrl}/`),
+          fetch(`${activeStudioSrv.baseUrl}/api/studio/health`),
+          fetch(`${activeStudioSrv.baseUrl}/api/studio/workspaces`),
+          fetch(`${activeVaultSrv.url}/v1/vault/health`, {
             headers: { authorization: `Bearer ${vaultToken}` },
           }),
         ])
@@ -399,9 +438,11 @@ async function main(): Promise<void> {
           ],
           { stdio: ['ignore', 'pipe', 'pipe'] },
         )
+        rustChild.stdout?.resume()
+        rustChild.stderr?.resume()
         try {
           const rustUrl = `http://127.0.0.1:${rustPort}`
-          await waitForHttpOk(`${rustUrl}/v1/vault/health`)
+          await waitForHttpOk(`${rustUrl}/v1/vault/health`, 8000, rustChild)
 
           // Push TS workspace -> Rust axum HTTP server
           execFileSync(
@@ -546,7 +587,7 @@ async function main(): Promise<void> {
 
           return `TS->Rust axum(${rustUrl}) synced, CAS-409 conflict blocked, zstd pack/unpack verified, STDIO MCP vault_scan=OK`
         } finally {
-          if (!rustChild.killed) rustChild.kill('SIGTERM')
+          await stopChildProcess(rustChild)
         }
       })
 
@@ -601,7 +642,7 @@ async function main(): Promise<void> {
       if (liveLlm) {
         await runCheck('OP-5.1', 'live-openai-langfuse-studio', async () => {
           const safeEnv = summarizeEvalEnvironment(env)
-          const streamRes = await fetch(`${studioSrv.baseUrl}/api/studio/author/stream`, {
+          const streamRes = await fetch(`${activeStudioSrv.baseUrl}/api/studio/author/stream`, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({
@@ -630,7 +671,7 @@ async function main(): Promise<void> {
           }
           assert(payload?.passedAllGates === true, 'Live GPT-6 run did not pass 4-gates')
 
-          const resumeRes = await fetch(`${studioSrv.baseUrl}/api/studio/runs/${runId}/resume`, {
+          const resumeRes = await fetch(`${activeStudioSrv.baseUrl}/api/studio/runs/${runId}/resume`, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({
@@ -655,9 +696,9 @@ async function main(): Promise<void> {
         })
       }
     } finally {
-      await studioSrv.close()
-      await vaultSrv.close()
-      remoteStore.close()
+      await studioSrv?.close()
+      await vaultSrv?.close()
+      remoteStore?.close()
     }
   } finally {
     rmSync(tempRoot, { recursive: true, force: true })

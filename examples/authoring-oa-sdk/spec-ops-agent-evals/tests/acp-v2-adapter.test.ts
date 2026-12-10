@@ -1080,22 +1080,45 @@ describe('Milestone S4 (T-08): Isolated ACP v2 Server Adapter', () => {
         child.stdin.write(
           `${JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'session/new', params: {} })}\n`,
         )
-        // Wait for session/new response before prompt
-        await new Promise<void>((resolveNew) => {
+        // Wait for session/new response using line-buffered NDJSON parsing
+        await new Promise<void>((resolveNew, rejectNew) => {
+          let newBuf = ''
+          const newTimer = setTimeout(() => {
+            child.stdout.off('data', onData)
+            rejectNew(new Error('Timed out waiting for session/new reply from cli.ts'))
+          }, 10_000)
           const onData = (chunk: Buffer | string) => {
-            if (String(chunk).includes('"id":2')) {
-              child.stdout.off('data', onData)
-              const match = /"sessionId":"([^"]+)"/.exec(String(chunk))
-              const sessionId = match?.[1] ?? ''
-              child.stdin.write(
-                `${JSON.stringify({
-                  jsonrpc: '2.0',
-                  id: 3,
-                  method: 'session/prompt',
-                  params: { sessionId, prompt: [{ type: 'text', text: 'Run review' }] },
-                })}\n`,
-              )
-              resolveNew()
+            newBuf += Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk)
+            const lines = newBuf.split('\n')
+            newBuf = lines.pop() ?? ''
+            for (const raw of lines) {
+              const line = raw.trim()
+              if (!line) continue
+              try {
+                const msg = JSON.parse(line) as {
+                  id?: number
+                  result?: { sessionId?: string }
+                }
+                if (msg.id === 2 && msg.result?.sessionId) {
+                  clearTimeout(newTimer)
+                  child.stdout.off('data', onData)
+                  child.stdin.write(
+                    `${JSON.stringify({
+                      jsonrpc: '2.0',
+                      id: 3,
+                      method: 'session/prompt',
+                      params: {
+                        sessionId: msg.result.sessionId,
+                        prompt: [{ type: 'text', text: 'Run review' }],
+                      },
+                    })}\n`,
+                  )
+                  resolveNew()
+                  return
+                }
+              } catch {
+                // ignore non-JSON prelude
+              }
             }
           }
           child.stdout.on('data', onData)
@@ -1119,17 +1142,22 @@ describe('Milestone S4 (T-08): Isolated ACP v2 Server Adapter', () => {
           child.stdin.end()
         }
 
-        return await Promise.race([
-          exitPromise,
-          new Promise<never>((_, rejectTimeout) => {
-            setTimeout(() => {
-              child.kill('SIGKILL')
-              rejectTimeout(
-                new Error(`cli.ts did not exit within 3000ms after ${trigger} (orphan handle)`),
-              )
-            }, 3_000)
-          }),
-        ])
+        let exitTimer: ReturnType<typeof setTimeout> | undefined
+        try {
+          return await Promise.race([
+            exitPromise,
+            new Promise<never>((_, rejectTimeout) => {
+              exitTimer = setTimeout(() => {
+                child.kill('SIGKILL')
+                rejectTimeout(
+                  new Error(`cli.ts did not exit within 3000ms after ${trigger} (orphan handle)`),
+                )
+              }, 3_000)
+            }),
+          ])
+        } finally {
+          if (exitTimer) clearTimeout(exitTimer)
+        }
       } finally {
         if (!child.killed && child.exitCode === null) {
           child.kill('SIGKILL')

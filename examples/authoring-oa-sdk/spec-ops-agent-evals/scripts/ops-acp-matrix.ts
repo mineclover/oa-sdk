@@ -15,6 +15,7 @@
 
 import { execFile, spawn } from 'node:child_process'
 import { resolve } from 'node:path'
+import { StringDecoder } from 'node:string_decoder'
 import { promisify } from 'node:util'
 import { createAcpV2DelegationBridge } from '../src/acp-client-bridge.js'
 import { loadAgentCatalog } from '../src/agent-catalog-loader.js'
@@ -70,15 +71,20 @@ async function probeAcpInitializeHandshake(candidate: ExternalAcpCandidate, time
     const initResponse = await new Promise<Record<string, unknown>>((resolveInit, rejectInit) => {
       let stdoutBuf = ''
       let stderrBuf = ''
+      const stdoutDecoder = new StringDecoder('utf8')
+      const stderrDecoder = new StringDecoder('utf8')
       const timer = setTimeout(() => {
         rejectInit(new Error(`initialize timed out after ${timeoutMs}ms (stderr=${stderrBuf.slice(0, 200)})`))
       }, timeoutMs)
 
+      child.stdin.on('error', () => {
+        // Ignore EPIPE if child exits before stdin write completes
+      })
       child.stderr.on('data', (chunk: Buffer | string) => {
-        stderrBuf += Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk)
+        stderrBuf += Buffer.isBuffer(chunk) ? stderrDecoder.write(chunk) : String(chunk)
       })
       child.stdout.on('data', (chunk: Buffer | string) => {
-        stdoutBuf += Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk)
+        stdoutBuf += Buffer.isBuffer(chunk) ? stdoutDecoder.write(chunk) : String(chunk)
         const lines = stdoutBuf.split('\n')
         stdoutBuf = lines.pop() ?? ''
         for (const raw of lines) {
@@ -98,6 +104,7 @@ async function probeAcpInitializeHandshake(candidate: ExternalAcpCandidate, time
       })
       child.once('exit', (code, signal) => {
         clearTimeout(timer)
+        stderrBuf += stderrDecoder.end()
         rejectInit(new Error(`process exited before initialize reply (code=${code}, signal=${signal})`))
       })
       child.once('error', (err) => {
@@ -128,19 +135,23 @@ async function probeAcpInitializeHandshake(candidate: ExternalAcpCandidate, time
     }
 
     const closeStart = Date.now()
-    const cleanExitMs = await new Promise<number>((resolveClose) => {
-      const killTimer = setTimeout(() => {
-        if (child.exitCode === null) child.kill('SIGKILL')
-      }, 2_500)
-      child.once('exit', () => {
-        clearTimeout(killTimer)
-        resolveClose(Date.now() - closeStart)
-      })
-      child.stdin.end()
-      setTimeout(() => {
-        if (child.exitCode === null) child.kill('SIGTERM')
-      }, 300)
-    })
+    const cleanExitMs =
+      child.exitCode !== null || child.signalCode !== null
+        ? 0
+        : await new Promise<number>((resolveClose) => {
+            const termTimer = setTimeout(() => {
+              if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM')
+            }, 300)
+            const killTimer = setTimeout(() => {
+              if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+            }, 2_500)
+            child.once('exit', () => {
+              clearTimeout(termTimer)
+              clearTimeout(killTimer)
+              resolveClose(Date.now() - closeStart)
+            })
+            child.stdin.end()
+          })
 
     return {
       ok: true,

@@ -82,7 +82,9 @@ export function parseMastraMcpCliArgs(argv: readonly string[]): MastraMcpCliArgs
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i] ?? ''
-    if (arg === '--help' || arg === '-h') {
+    if (arg === '--') {
+      continue
+    } else if (arg === '--help' || arg === '-h') {
       help = true
     } else if (arg === '--transport' || arg.startsWith('--transport=')) {
       const { value, nextIndex } = readFlagValue(i, '--transport')
@@ -99,6 +101,9 @@ export function parseMastraMcpCliArgs(argv: readonly string[]): MastraMcpCliArgs
       i = nextIndex
     } else if (arg === '--port' || arg.startsWith('--port=')) {
       const { value, nextIndex } = readFlagValue(i, '--port')
+      if (!value.trim()) {
+        throw new Error(`Invalid --port '${value}'. Expected integer between 0 and 65535.`)
+      }
       const parsedPort = Number(value)
       if (!Number.isInteger(parsedPort) || parsedPort < 0 || parsedPort > 65535) {
         throw new Error(`Invalid --port '${value}'. Expected integer between 0 and 65535.`)
@@ -125,6 +130,8 @@ export function parseMastraMcpCliArgs(argv: readonly string[]): MastraMcpCliArgs
       }
       mockMode = value as MastraMcpMockMode
       i = nextIndex
+    } else {
+      throw new Error(`Unknown CLI argument '${arg}'. Run with --help for usage.`)
     }
   }
 

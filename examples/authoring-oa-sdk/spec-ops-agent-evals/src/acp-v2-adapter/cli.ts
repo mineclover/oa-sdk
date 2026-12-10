@@ -38,6 +38,20 @@ export interface AcpV2CliArgs {
   readonly agentId?: string
   readonly storagePath?: string
   readonly mockMode?: AcpV2MockMode
+  readonly help?: boolean
+}
+
+export function formatAcpV2CliUsage(): string {
+  return [
+    'Usage: acp:serve [options]',
+    '',
+    'Options:',
+    '  --catalog-dir <dir>     Agent catalog directory path',
+    '  --agent-id <id>         Default agent ID (e.g. AGENT-ARCHITECTURE-REVIEWER)',
+    '  --storage-path <file>   LibSQL storage file path or :memory:',
+    '  --mock-mode <mode>      valid-review | permission-then-review | invalid-review | mutate-attempt',
+    '  -h, --help              Show this help message',
+  ].join('\n')
 }
 
 const VALID_MOCK_MODES = new Set<AcpV2MockMode>([
@@ -52,12 +66,17 @@ export function parseAcpV2CliArgs(argv: readonly string[]): AcpV2CliArgs {
   let agentId: string | undefined
   let storagePath: string | undefined
   let mockMode: AcpV2MockMode | undefined
+  let help = false
 
   const readFlagValue = (index: number, flag: string): { value: string; nextIndex: number } => {
     const raw = argv[index] ?? ''
     const eqIdx = raw.indexOf('=')
     if (eqIdx >= 0) {
-      return { value: raw.slice(eqIdx + 1), nextIndex: index }
+      const value = raw.slice(eqIdx + 1)
+      if (!value) {
+        throw new Error(`CLI flag '${flag}' requires a non-empty value.`)
+      }
+      return { value, nextIndex: index }
     }
     const next = argv[index + 1]
     if (!next || next.startsWith('--')) {
@@ -68,7 +87,11 @@ export function parseAcpV2CliArgs(argv: readonly string[]): AcpV2CliArgs {
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i] ?? ''
-    if (arg === '--catalog-dir' || arg.startsWith('--catalog-dir=')) {
+    if (arg === '--') {
+      continue
+    } else if (arg === '-h' || arg === '--help') {
+      help = true
+    } else if (arg === '--catalog-dir' || arg.startsWith('--catalog-dir=')) {
       const { value, nextIndex } = readFlagValue(i, '--catalog-dir')
       catalogDir = value
       i = nextIndex
@@ -89,6 +112,8 @@ export function parseAcpV2CliArgs(argv: readonly string[]): AcpV2CliArgs {
       }
       mockMode = value as AcpV2MockMode
       i = nextIndex
+    } else {
+      throw new Error(`Unknown CLI argument '${arg}'. Run with --help for usage.`)
     }
   }
 
@@ -107,6 +132,7 @@ export function parseAcpV2CliArgs(argv: readonly string[]): AcpV2CliArgs {
     ...(agentId ? { agentId } : {}),
     ...(storagePath ? { storagePath } : {}),
     ...(mockMode ? { mockMode } : {}),
+    ...(help ? { help: true } : {}),
   }
 }
 
@@ -302,6 +328,10 @@ export async function runAcpV2Cli(
   runOptions: RunAcpV2CliOptions = {},
 ): Promise<void> {
   const args = parseAcpV2CliArgs(argv)
+  if (args.help) {
+    process.stdout.write(`${formatAcpV2CliUsage()}\n`)
+    return
+  }
   const catalogDir = resolve(args.catalogDir ?? process.env.AGENT_CATALOG_DIR ?? AGENT_CATALOG_DIR)
   const catalog = await loadAgentCatalog({ catalogDir })
 
@@ -369,11 +399,11 @@ export async function runAcpV2Cli(
   let shuttingDown = false
   let cleanupListeners = (): void => undefined
 
-  const shutdown = async (): Promise<void> => {
+  const shutdown = async (drain = false): Promise<void> => {
     if (shuttingDown) return
     shuttingDown = true
     cleanupListeners()
-    await server.close().catch(() => undefined)
+    await server.close({ drain }).catch(() => undefined)
     if (closeStorage) {
       await closeStorage().catch(() => undefined)
     }
@@ -397,19 +427,22 @@ export async function runAcpV2Cli(
   }
 
   await new Promise<void>((resolveDone) => {
-    const onEnd = () => {
-      void shutdown().finally(resolveDone)
+    const onEof = () => {
+      void shutdown(true).finally(resolveDone)
+    }
+    const onSignal = () => {
+      void shutdown(false).finally(resolveDone)
     }
     cleanupListeners = () => {
-      process.stdin.off('end', onEnd)
-      process.stdin.off('close', onEnd)
-      process.off('SIGINT', onEnd)
-      process.off('SIGTERM', onEnd)
+      process.stdin.off('end', onEof)
+      process.stdin.off('close', onSignal)
+      process.off('SIGINT', onSignal)
+      process.off('SIGTERM', onSignal)
     }
-    process.stdin.once('end', onEnd)
-    process.stdin.once('close', onEnd)
-    process.once('SIGINT', onEnd)
-    process.once('SIGTERM', onEnd)
+    process.stdin.once('end', onEof)
+    process.stdin.once('close', onSignal)
+    process.once('SIGINT', onSignal)
+    process.once('SIGTERM', onSignal)
   })
 }
 
