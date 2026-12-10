@@ -318,6 +318,22 @@ describe('S6 Studio Persistent SQLite Storage & Restart-Safe HITL', () => {
       ).json()) as { status: string }
       expect(afterDetail.status).toBe('completed')
 
+      // Resuming an already-completed DAG runId must return 409 Conflict
+      const duplicateDagResumeRes = await fetch(
+        `${srv2.baseUrl}/api/studio/procedures/runs/${encodeURIComponent(runId)}/resume`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            approved: true,
+            commitToTarget: false,
+          }),
+        },
+      )
+      expect(duplicateDagResumeRes.status).toBe(409)
+      const duplicateDagBody = (await duplicateDagResumeRes.json()) as { error: string }
+      expect(duplicateDagBody.error).toContain("expected 'suspended'")
+
       const postScan = scanWorkspaceOpenSlots({ workspaceDir: wsDir })
       expect(postScan.totalOpenSlots).toBe(0)
       expect(postScan.missingLinkReport?.passed).toBe(true)
@@ -707,6 +723,27 @@ describe('S6 Studio Persistent SQLite Storage & Restart-Safe HITL', () => {
       expect(stageResumed.finalResult?.committedFiles).toContain(
         'docs/flows/support-ticket-edges.md',
       )
+
+      // Resuming already-completed author and stage runIds must return 409 Conflict
+      const duplicateAuthorResumeRes = await fetch(
+        `${srv2.baseUrl}/api/studio/runs/${authorRunId}/resume`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ approved: true, commitToTarget: false }),
+        },
+      )
+      expect(duplicateAuthorResumeRes.status).toBe(409)
+
+      const duplicateStageResumeRes = await fetch(
+        `${srv2.baseUrl}/api/studio/stages/runs/${stageRunId}/resume`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ approved: true, commitToTarget: false }),
+        },
+      )
+      expect(duplicateStageResumeRes.status).toBe(409)
     } finally {
       await srv2.close()
     }

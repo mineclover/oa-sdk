@@ -869,7 +869,10 @@ export function createStudioFetchHandler(
               message.startsWith('Unknown Studio runId') ||
               message.startsWith('Run not found')
             ? 404
-            : 500
+            : message.includes("expected 'suspended'") ||
+                message.includes('is not suspended')
+              ? 409
+              : 500
       return jsonResponse({ error: message }, status)
     }
   }
