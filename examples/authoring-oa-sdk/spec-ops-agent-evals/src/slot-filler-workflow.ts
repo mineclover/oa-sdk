@@ -7,35 +7,14 @@
  */
 
 import { randomUUID } from 'node:crypto'
-import {
-  cpSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs'
-import { tmpdir } from 'node:os'
-import { basename, dirname, join, relative, resolve } from 'node:path'
+import { existsSync, readFileSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
 import { Mastra } from '@mastra/core'
 import { RequestContext } from '@mastra/core/request-context'
-import { InMemoryStore } from '@mastra/core/storage'
+import { InMemoryStore, type MastraCompositeStore } from '@mastra/core/storage'
 import { createStep, createWorkflow } from '@mastra/core/workflows'
-import { generateText, type ModelMessage, Output } from 'ai'
 import { z } from 'zod'
-import { type AuthorAgentUsage, stageIsolatedWorkspace } from '../../spec-ops/authoring-bench.js'
-import {
-  type AuthoringQualityMode,
-  clampReasoningEffortForModel,
-  type ModelRoutingStep,
-  type ReasoningEffortLevel,
-  resolveModelLadder,
-} from './model-routing.js'
-import {
-  createVercelOpenAiModel,
-  extractAiSdkUsage,
-} from './aisdk-runner.js'
+import { type AuthorAgentUsage } from '../../spec-ops/authoring-bench.js'
 import type { EvalEnvironmentConfig } from './env-loader.js'
 import {
   createNoopLangfuseTelemetry,
@@ -44,707 +23,91 @@ import {
 import {
   defaultMetaPlatformAdapter,
   type MetaPlatformAdapter,
-  type MetaWorkspaceScope,
 } from './meta-platform-adapter.js'
 import { formatMissingLinkRemediationFeedback } from './missing-link-gate.js'
 import {
-  type EntitySlotSnapshot,
-  scanWorkspaceOpenSlots,
-  sliceUpstreamContext,
-  type UpstreamContextSlice,
-  type WorkspaceSlotScanReport,
-} from './open-slot-scanner.js'
+  type AuthoringQualityMode,
+  type ModelRoutingStep,
+  resolveModelLadder,
+} from './model-routing.js'
+import { scanWorkspaceOpenSlots, sliceUpstreamContext } from './open-slot-scanner.js'
 import {
   type BlueprintValidationResult,
   discoverWorkspaceBlueprints,
   loadProcedureBlueprint,
-  type OpenSlot,
   type ProcedureBlueprint,
   type ProcedureStageSpec,
-  type SlotFillBatchProposal,
-  SlotFillBatchProposalZodSchema,
   type SlotFillPatchProposal,
-  SlotFillPatchProposalZodSchema,
-  type SlotScalarOrStringArray,
   validateProcedureBlueprint,
 } from './procedure-blueprint.js'
 import {
   createDefaultPromptPackRegistry,
   type PromptPackRegistry,
-  type PromptSetReference,
 } from './prompt-pack.js'
+import { inspectWorkspaceRecipes } from './recipe-studio.js'
 import {
-  DEFAULT_SPEC_OPS_DIR,
-  inspectWorkspaceRecipes,
-  type WorkspaceRecipeCatalog,
-} from './recipe-studio.js'
-import { createWorkspaceDirMap } from './workspace-registry.js'
-import type { StudioWorkspaceId } from './workspace-registry.js'
+  applySlotFillProposal,
+  copySafeProcedureArtifactsToTarget,
+  stageWorkspaceCopy,
+} from './slot-fill-apply.js'
+import {
+  buildSlotFillPromptMessages,
+  invokeVercelAiSdkSlotFill,
+  type MockSlotFillInvoker,
+} from './slot-fill-prompt.js'
+import {
+  type ManagedProcedureRun,
+  type ProcedureFillAttemptRecord,
+  type ProcedureStageResumeInput,
+  type ProcedureStageSuspendPayload,
+  type ProcedureStreamEvent,
+  type SlotFillingRuntimeConfig,
+  StageFillAttemptRecordZodSchema,
+  StageFinalResultSchema,
+  StageLoopStateSchema,
+  type StageRuntimeServices,
+  type StageWorkflowState,
+  StageWorkflowStateSchema,
+  type StartProcedureStageFillRequest,
+} from './slot-fill-schemas.js'
+import type {
+  StudioPersistedRunRecord,
+  StudioStorageBackend,
+} from './studio-storage.js'
+import { createWorkspaceDirMap, type StudioWorkspaceId } from './workspace-registry.js'
 
-export class AxisAOwnershipError extends Error {
-  constructor(
-    public readonly entityId: string,
-    public readonly fieldPath: string,
-    message?: string,
-  ) {
-    super(
-      message ??
-        `Axis A ownership violation for '${entityId}': section field '${fieldPath}' is owned by collectHeadings (to: '${fieldPath}') and must be filled via proseUpdates / meta prose.`,
-    )
-    this.name = 'AxisAOwnershipError'
-  }
-}
-
-export interface ApplySlotFillResult {
-  readonly ok: boolean
-  readonly entityId: string
-  readonly dryRun: boolean
-  readonly appliedSetCount: number
-  readonly appliedProseCount: number
-  readonly touchedFiles: readonly string[]
-  readonly errors: readonly string[]
-}
-
-function serializeCliScalarOrArray(value: SlotScalarOrStringArray): string {
-  if (Array.isArray(value)) {
-    return JSON.stringify(value)
-  }
-  if (typeof value === 'boolean' || typeof value === 'number') {
-    return String(value)
-  }
-  return value
-}
-
-export function extractTouchedFilesFromEnvelope(data: unknown): string[] {
-  if (!data || typeof data !== 'object') return []
-  const record = data as Record<string, unknown>
-  const files = new Set<string>()
-  const arrays = [record.results, record.patches, record.items, record.changes]
-  for (const maybeArr of arrays) {
-    if (!Array.isArray(maybeArr)) continue
-    for (const entry of maybeArr) {
-      if (
-        entry &&
-        typeof entry === 'object' &&
-        typeof (entry as { filePath?: unknown }).filePath === 'string'
-      ) {
-        files.add((entry as { filePath: string }).filePath)
-      }
-    }
-  }
-  if (Array.isArray(record.changedFiles)) {
-    for (const f of record.changedFiles) {
-      if (typeof f === 'string') files.add(f)
-    }
-  }
-  return Array.from(files)
-}
-
-/**
- * Applies a single entity's `SlotFillPatchProposal` non-destructively via
- * `MetaPlatformAdapter` (`set` + `prose`), enforcing Axis A ownership.
- */
-export function applySlotFillProposal(params: {
-  readonly workspaceDir: string
-  readonly blueprint?: ProcedureBlueprint
-  readonly proposal: SlotFillPatchProposal
-  readonly dryRun?: boolean
-  readonly entitySnapshot?: EntitySlotSnapshot
-  readonly headingOwnedPaths?: readonly string[]
-  readonly adapter?: MetaPlatformAdapter
-}): ApplySlotFillResult {
-  const { workspaceDir, blueprint, proposal } = params
-  const adapter = params.adapter ?? defaultMetaPlatformAdapter
-  const dryRun = params.dryRun === true
-
-  const docsSubdir = blueprint?.platform.docsSubdir ?? 'docs'
-  const schemasRelPath = blueprint?.platform.schemasRelPath ?? 'schemas'
-  const profileRelPath = blueprint?.platform.profileRelPath ?? 'config/profile.json'
-  const scope: MetaWorkspaceScope = {
-    workspaceDir,
-    docsSubdir,
-    schemasRelPath,
-    profileRelPath,
-  }
-
-  const headingOwned = new Set<string>(
-    params.headingOwnedPaths ?? params.entitySnapshot?.headingOwnedPaths ?? [],
-  )
-
-  for (const patch of proposal.sectionSets) {
-    if (headingOwned.has(patch.path)) {
-      throw new AxisAOwnershipError(proposal.entityId, patch.path)
-    }
-  }
-
-  const touchedFiles = new Set<string>()
-  if (params.entitySnapshot?.filePath && !dryRun) {
-    touchedFiles.add(
-      params.entitySnapshot.filePath.startsWith(`${docsSubdir}/`)
-        ? params.entitySnapshot.filePath
-        : `${docsSubdir}/${params.entitySnapshot.filePath}`,
-    )
-  }
-
-  const errors: string[] = []
-  let appliedSetCount = 0
-  let appliedProseCount = 0
-
-  const combinedSets = [...proposal.frontmatterSets, ...proposal.sectionSets]
-  if (combinedSets.length > 0) {
-    const res = adapter.set({
-      scope,
-      entityId: proposal.entityId,
-      sets: combinedSets.map((item) => `${item.path}=${serializeCliScalarOrArray(item.value)}`),
-      createMissingKey: true,
-      dryRun,
-      noVerify: true,
-      noRecord: true,
-    })
-    if (!res.ok) {
-      errors.push(
-        `meta set failed for '${proposal.entityId}': ${res.errorMessage ?? res.stderr}`,
-      )
-    } else {
-      appliedSetCount = combinedSets.length
-      for (const file of extractTouchedFilesFromEnvelope(res.data)) {
-        const clean = file.startsWith(`${docsSubdir}/`) ? file : `${docsSubdir}/${file}`
-        touchedFiles.add(clean)
-      }
-    }
-  }
-
-  for (const prose of proposal.proseUpdates) {
-    const res = adapter.prose({
-      scope,
-      entityId: proposal.entityId,
-      headingOrSlotId: prose.headingOrSlotId,
-      content: prose.content,
-      mode: prose.mode,
-      createMissingHeading: true,
-      dryRun,
-      noVerify: true,
-      noRecord: true,
-    })
-    if (!res.ok) {
-      errors.push(
-        `meta prose (${prose.headingOrSlotId}) failed for '${proposal.entityId}': ${res.errorMessage ?? res.stderr}`,
-      )
-    } else {
-      appliedProseCount += 1
-      for (const file of extractTouchedFilesFromEnvelope(res.data)) {
-        const clean = file.startsWith(`${docsSubdir}/`) ? file : `${docsSubdir}/${file}`
-        touchedFiles.add(clean)
-      }
-    }
-  }
-
-  return {
-    ok: errors.length === 0,
-    entityId: proposal.entityId,
-    dryRun,
-    appliedSetCount,
-    appliedProseCount,
-    touchedFiles: Array.from(touchedFiles).sort(),
-    errors,
-  }
-}
-
-export interface CompiledSlotFillPrompt {
-  readonly system: string
-  readonly messages: readonly ModelMessage[]
-  readonly packId: string
-  readonly packVersion: string
-  readonly templateId: string
-  readonly appliedFragmentIds: readonly string[]
-  readonly langfusePromptName?: string
-}
-
-/**
- * Compiles pure AI SDK v7 `system` + `ModelMessage[]` from `PromptPackRegistry`
- * (`stage.promptRef ?? blueprint.defaultPromptRef ?? core-md-meta-pack/slot-fill-patch`).
- */
-export function buildSlotFillPromptMessages(params: {
-  readonly blueprint: ProcedureBlueprint
-  readonly stage: ProcedureStageSpec
-  readonly upstreamContext: UpstreamContextSlice
-  readonly targetEntities: readonly EntitySlotSnapshot[]
-  readonly remediationFeedback?: string
-  readonly attempt: number
-  readonly workspaceDir?: string
-  readonly promptRegistry?: PromptPackRegistry
-}): CompiledSlotFillPrompt {
-  const { blueprint, stage, upstreamContext, targetEntities, remediationFeedback, attempt } = params
-
-  const registry = params.promptRegistry ?? createDefaultPromptPackRegistry(params.workspaceDir)
-  const baseRef: PromptSetReference = stage.promptRef ??
-    blueprint.defaultPromptRef ?? {
-      packId: blueprint.promptPackId ?? 'core-md-meta-pack',
-      templateId: 'slot-fill-patch',
-    }
-
-  const extraInline = [
-    `Blueprint: "${blueprint.id}" (${blueprint.title}) | Stage "${stage.id}" (${stage.title}).`,
-    stage.instructions ? `Stage Instructions: ${stage.instructions}` : undefined,
-    baseRef.inlineAppend,
-  ]
-    .filter(Boolean)
-    .join('\n')
-
-  const schemaBlock = upstreamContext.stageSchemas
-    .map((schema) => {
-      const fieldLines = schema.fields.map(
-        (f) =>
-          `    - [${f.source}] ${f.path}: ${f.valueType}${f.required ? ' (required)' : ''}${
-            f.enumValues ? ` enum=${JSON.stringify(f.enumValues)}` : ''
-          }${f.targetSchemas ? ` refTargets=${JSON.stringify(f.targetSchemas)}` : ''}${
-            f.ownedByHeadingSlot
-              ? ` [OWNED BY PROSE SLOT '${f.ownedByHeadingSlot}' -> USE proseUpdates]`
-              : ''
-          }`,
-      )
-      const proseLines = schema.proseSlots.map(
-        (s) =>
-          `    - [prose] id="${s.id}" labels=${JSON.stringify(s.labels)} format=${s.format ?? 'text'}${
-            s.required ? ' (required)' : ''
-          }${s.to ? ` (to -> ${s.to})` : ''}`,
-      )
-      return [
-        `Recipe '${schema.recipeId}' (${schema.name}): ${schema.description}`,
-        ...(schema.authoringGuidelines.length > 0
-          ? [`  Guidelines: ${schema.authoringGuidelines.join(' | ')}`]
-          : []),
-        ...fieldLines,
-        ...proseLines,
-      ].join('\n')
-    })
-    .join('\n\n')
-
-  const upstreamBlock =
-    upstreamContext.upstreamEntities.length > 0
-      ? upstreamContext.upstreamEntities
-          .map(
-            (e) =>
-              `  - ${e.entityId} (${e.recipeId}, ${e.filePath}): ${JSON.stringify(e.fields)}`,
-          )
-          .join('\n')
-      : '  (none — root stage)'
-
-  const targetsBlock = targetEntities
-    .map((entity) => {
-      const slotLines = entity.openSlots.map(
-        (slot) =>
-          `    * [${slot.kind}] pathOrSlotId="${slot.pathOrSlotId}" valueType=${slot.valueType} required=${slot.required} reason=${slot.reason}` +
-          (slot.labels ? ` labels=${JSON.stringify(slot.labels)}` : '') +
-          (slot.currentValueSummary ? ` current=${slot.currentValueSummary}` : '') +
-          (slot.enumValues ? ` enumValues=${JSON.stringify(slot.enumValues)}` : '') +
-          (slot.candidateTargets
-            ? ` candidateTargets=${JSON.stringify(
-                slot.candidateTargets.map((c) => ({
-                  id: c.id,
-                  recipeId: c.recipeId,
-                  title: c.title,
-                })),
-              )}`
-            : '') +
-          (slot.hint ? ` | hint: ${slot.hint}` : ''),
-      )
-      return [
-        `Entity ${entity.entityId} (recipe=${entity.recipeId}, file=${entity.filePath}):`,
-        `  Current data preview: ${JSON.stringify(entity.data)}`,
-        `  Open slots (${entity.openSlots.length}):`,
-        ...slotLines,
-      ].join('\n')
-    })
-    .join('\n\n')
-
-  const body = [
-    `## Stage Execution Request (Attempt ${attempt})`,
-    `- Stage ID: ${stage.id}`,
-    `- Title: ${stage.title}`,
-    `- Description: ${stage.description}`,
-    ...(stage.instructions ? [`- Stage Instructions: ${stage.instructions}`] : []),
-    '',
-    '## ID Lookup Index (`idsByRecipe`)',
-    JSON.stringify(upstreamContext.idsByRecipe, null, 2),
-    '',
-    '## Target Recipe Contracts',
-    schemaBlock || '(no schema summary requested)',
-    '',
-    `## Upstream Completed Entities (ancestors: ${upstreamContext.ancestorStageIds.join(', ') || 'none'})`,
-    upstreamBlock,
-    '',
-    '## Target Entities Requiring Slot-Filling',
-    targetsBlock,
-  ].join('\n')
-
-  const compiled = registry.compilePromptSet({
-    ref: {
-      ...baseRef,
-      ...(extraInline ? { inlineAppend: extraInline } : {}),
-    },
-    body,
-    variables: {
-      blueprintId: blueprint.id,
-      stageId: stage.id,
-      attempt: String(attempt),
-    },
-    ...(remediationFeedback ? { remediationFeedback } : {}),
-  })
-
-  return {
-    system: compiled.system,
-    messages: compiled.messages,
-    packId: compiled.packId,
-    packVersion: compiled.packVersion,
-    templateId: compiled.templateId,
-    appliedFragmentIds: compiled.appliedFragmentIds,
-    ...(compiled.langfusePromptName ? { langfusePromptName: compiled.langfusePromptName } : {}),
-  }
-}
-
-export interface SlotFillInvocationResult {
-  readonly model: string
-  readonly reasoningEffort?: ReasoningEffortLevel
-  readonly batchProposal: SlotFillBatchProposal
-  readonly usage?: AuthorAgentUsage
-  readonly durationMs: number
-}
-
-export type MockSlotFillInvoker = (params: {
-  readonly blueprintId: string
-  readonly stageId: string
-  readonly attempt: number
-  readonly model: string
-  readonly reasoningEffort?: ReasoningEffortLevel
-  readonly targetEntities: readonly EntitySlotSnapshot[]
-  readonly upstreamContext: UpstreamContextSlice
-  readonly system: string
-  readonly messages: readonly ModelMessage[]
-}) => Promise<SlotFillInvocationResult> | SlotFillInvocationResult
-
-export async function invokeVercelAiSdkSlotFill(params: {
-  readonly apiKey: string
-  readonly baseUrl?: string
-  readonly model: string
-  readonly reasoningEffort?: ReasoningEffortLevel
-  readonly system?: string
-  readonly messages: readonly ModelMessage[]
-  readonly functionId?: string
-}): Promise<SlotFillInvocationResult> {
-  const t0 = Date.now()
-  const chatModel = createVercelOpenAiModel({
-    apiKey: params.apiKey,
-    baseUrl: params.baseUrl ?? 'https://api.openai.com/v1',
-    model: params.model,
-  })
-  const clampedEffort = params.reasoningEffort
-    ? clampReasoningEffortForModel(params.model, params.reasoningEffort)
-    : undefined
-
-  const result = await generateText({
-    model: chatModel,
-    ...(params.system ? { system: params.system } : {}),
-    messages: [...params.messages],
-    output: Output.object({
-      schema: SlotFillBatchProposalZodSchema,
-      name: 'md_meta_slot_fill_batch',
-      description: 'Deterministic slot-filling patch batch across target md-meta entities.',
-    }),
-    providerOptions: {
-      openai: {
-        strictJsonSchema: false,
-        ...(clampedEffort ? { reasoningEffort: clampedEffort } : {}),
-      },
-    },
-    ...(params.functionId
-      ? { experimental_telemetry: { isEnabled: true, functionId: params.functionId } }
-      : {}),
-  })
-
-  return {
-    model: params.model,
-    ...(clampedEffort ? { reasoningEffort: clampedEffort } : {}),
-    batchProposal: result.output,
-    usage: extractAiSdkUsage(result.usage),
-    durationMs: Date.now() - t0,
-  }
-}
-
-export const StageFillAttemptRecordZodSchema = z.object({
-  attempt: z.number(),
-  mode: z.enum(['llm', 'manual']),
-  model: z.string(),
-  reasoningEffort: z.enum(['none', 'low', 'medium', 'high']).optional(),
-  proposedEntitiesCount: z.number(),
-  appliedSetCount: z.number(),
-  appliedProseCount: z.number(),
-  remainingOpenSlots: z.number(),
-  passedMissingLinkGate: z.boolean(),
-  durationMs: z.number(),
-  usage: z
-    .object({
-      promptTokens: z.number().optional(),
-      completionTokens: z.number().optional(),
-      reasoningTokens: z.number().optional(),
-      totalTokens: z.number().optional(),
-    })
-    .optional(),
-  remediationFeedback: z.string().optional(),
-  proposals: z.array(SlotFillPatchProposalZodSchema),
-})
-
-export type ProcedureFillAttemptRecord = z.infer<typeof StageFillAttemptRecordZodSchema>
-
-export interface ProcedureStageSuspendPayload {
-  readonly runKind: 'procedure-stage'
-  readonly runId: string
-  readonly workspace: string
-  readonly blueprintId: string
-  readonly stageId: string
-  readonly passed: boolean
-  readonly remainingOpenSlots: number
-  readonly touchedFiles: readonly string[]
-  readonly attempts: readonly ProcedureFillAttemptRecord[]
-  readonly filePreviews: readonly { readonly path: string; readonly content: string }[]
-  readonly finalModel: string
-  readonly langfuseTraceId?: string
-  readonly promptForReviewer: string
-}
-
-export interface ProcedureStageResumeInput {
-  readonly approved: boolean
-  readonly reviewerNote?: string
-  readonly commitToTarget?: boolean
-}
-
-export type ProcedureStreamEvent =
-  | {
-      readonly type: 'dag-start'
-      readonly runId: string
-      readonly blueprintId: string
-      readonly strata: readonly (readonly string[])[]
-    }
-  | {
-      readonly type: 'stage-skipped'
-      readonly runId: string
-      readonly stageId: string
-      readonly reason: string
-    }
-  | {
-      readonly type: 'slot-scan'
-      readonly runId: string
-      readonly blueprintId: string
-      readonly stageId: string
-      readonly entityCount: number
-      readonly openSlotCount: number
-      readonly openSlots: readonly OpenSlot[]
-    }
-  | {
-      readonly type: 'attempt-start'
-      readonly runId: string
-      readonly stageId: string
-      readonly attempt: number
-      readonly maxAttempts: number
-      readonly mode: 'llm' | 'manual'
-      readonly model: string
-    }
-  | {
-      readonly type: 'proposals-applied'
-      readonly runId: string
-      readonly stageId: string
-      readonly attempt: number
-      readonly entityIds: readonly string[]
-      readonly appliedSetCount: number
-      readonly appliedProseCount: number
-      readonly touchedFiles: readonly string[]
-    }
-  | {
-      readonly type: 'slot-verify'
-      readonly runId: string
-      readonly stageId: string
-      readonly attempt: number
-      readonly remainingOpenSlots: number
-      readonly passedMissingLinkGate: boolean
-      readonly passed: boolean
-      readonly remediationFeedback?: string
-    }
-  | {
-      readonly type: 'hitl-required'
-      readonly payload: ProcedureStageSuspendPayload
-    }
-  | {
-      readonly type: 'run-completed'
-      readonly result: Record<string, unknown>
-    }
-  | {
-      readonly type: 'run-error'
-      readonly runId: string
-      readonly error: string
-    }
-
-export const StageLoopStateSchema = z.object({
-  runId: z.string(),
-  blueprintId: z.string(),
-  stageId: z.string(),
-  attempt: z.number(),
-  maxAttempts: z.number(),
-  passed: z.boolean(),
-  remainingOpenSlots: z.number(),
-  passedMissingLinkGate: z.boolean(),
-  remediationFeedback: z.string().optional(),
-  finalModel: z.string(),
-  touchedFiles: z.array(z.string()),
-})
-
-export type StageLoopState = z.infer<typeof StageLoopStateSchema>
-
-export const StageFinalResultSchema = z.object({
-  runId: z.string(),
-  blueprintId: z.string(),
-  stageId: z.string(),
-  approved: z.boolean(),
-  passed: z.boolean(),
-  remainingOpenSlots: z.number(),
-  committedFiles: z.array(z.string()),
-  touchedFiles: z.array(z.string()),
-  attempts: z.number(),
-  finalModel: z.string(),
-  langfuseTraceId: z.string().optional(),
-  reviewerNote: z.string().optional(),
-})
-
-export type StageFinalResult = z.infer<typeof StageFinalResultSchema>
-
-export const StageWorkflowStateSchema = z.object({
-  runId: z.string(),
-  workspace: z.string(),
-  targetWorkspaceDir: z.string(),
-  stagedDir: z.string(),
-  tempRoot: z.string(),
-  blueprintId: z.string(),
-  stageId: z.string(),
-  mode: z.enum(['llm', 'manual']),
-  entityIdFilter: z.string().optional(),
-  commitToTarget: z.boolean(),
-  deferTargetCommitAndCleanup: z.boolean().default(false),
-  routingSteps: z.array(
-    z.object({
-      model: z.string(),
-      reasoningEffort: z.enum(['none', 'low', 'medium', 'high']),
-    }),
-  ),
-  attempts: z.array(StageFillAttemptRecordZodSchema),
-  touchedFiles: z.array(z.string()),
-  traceId: z.string().optional(),
-})
-
-export type StageWorkflowState = z.infer<typeof StageWorkflowStateSchema>
-
-export interface StageRuntimeServices {
-  readonly adapter: MetaPlatformAdapter
-  readonly promptRegistry: PromptPackRegistry
-  readonly blueprint: ProcedureBlueprint
-  readonly stage: ProcedureStageSpec
-  readonly catalog: WorkspaceRecipeCatalog
-  readonly env?: EvalEnvironmentConfig
-  readonly telemetry: LangfuseTelemetrySession
-  readonly mockSlotFiller?: MockSlotFillInvoker
-  readonly manualProposals?: readonly SlotFillPatchProposal[]
-  readonly onEvent?: (event: ProcedureStreamEvent) => void
-}
-
-export interface ManagedProcedureRun {
-  readonly runId: string
-  readonly workspace: string
-  readonly blueprintId: string
-  readonly stageId: string
-  status: 'running' | 'suspended' | 'completed' | 'failed'
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  mastraRun: any
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  requestContext: RequestContext<any>
-  suspendedStepPath?: string[]
-  suspendPayload?: ProcedureStageSuspendPayload
-  finalResult?: Record<string, unknown>
-  error?: string
-  createdAt: string
-}
-
-export interface SlotFillingRuntimeConfig {
-  readonly env?: EvalEnvironmentConfig
-  readonly telemetry?: LangfuseTelemetrySession
-  readonly defaultQualityMode?: AuthoringQualityMode
-  readonly mockSlotFiller?: MockSlotFillInvoker
-  readonly adapter?: MetaPlatformAdapter
-  readonly promptRegistry?: PromptPackRegistry
-  readonly workspaceDirs?: Readonly<Record<string, string>>
-  readonly storage?: InMemoryStore
-}
-
-export interface StartProcedureStageFillRequest {
-  readonly workspace?: string
-  readonly blueprintId?: string
-  readonly stageId: string
-  readonly entityId?: string
-  readonly mode?: 'llm' | 'manual'
-  readonly qualityMode?: AuthoringQualityMode
-  readonly maxAttempts?: number
-  readonly manualProposals?: readonly SlotFillPatchProposal[]
-  readonly commitToTarget?: boolean
-}
-
-export function stageWorkspaceCopy(
-  workspace: string,
-  targetWorkspaceDir: string,
-): { readonly tempRoot: string; readonly stagedDir: string } {
-  if (workspace === 'spec-ops' && resolve(targetWorkspaceDir) === resolve(DEFAULT_SPEC_OPS_DIR)) {
-    const staged = stageIsolatedWorkspace()
-    return { tempRoot: staged.tempRoot, stagedDir: staged.stagedSpecOpsDir }
-  }
-  const tempRoot = mkdtempSync(join(tmpdir(), 'md-meta-proc-'))
-  const stagedDir = join(tempRoot, basename(targetWorkspaceDir) || 'workspace')
-  cpSync(targetWorkspaceDir, stagedDir, {
-    recursive: true,
-    filter: (src) => {
-      const name = basename(src)
-      return name !== '.env' && !name.startsWith('.env.') && name !== '.change-manager'
-    },
-  })
-  return { tempRoot, stagedDir }
-}
-
-export function copySafeProcedureArtifactsToTarget(
-  stagedDir: string,
-  targetDir: string,
-  relPaths: readonly string[],
-): string[] {
-  const realTargetRoot = resolve(targetDir)
-  const copied: string[] = []
-  for (const rel of relPaths) {
-    const cleanRel = rel.replace(/\\/g, '/').replace(/^\/+/, '')
-    if (
-      !cleanRel.startsWith('docs/') &&
-      !cleanRel.startsWith('config/') &&
-      !cleanRel.startsWith('schemas/') &&
-      !cleanRel.startsWith('blueprints/') &&
-      !cleanRel.startsWith('prompts/')
-    ) {
-      throw new Error(`Refused committing unexpected path outside managed dirs: ${rel}`)
-    }
-    const srcAbs = join(stagedDir, cleanRel)
-    if (!existsSync(srcAbs)) continue
-    const destAbs = resolve(realTargetRoot, cleanRel)
-    const relCheck = relative(realTargetRoot, destAbs)
-    if (relCheck.startsWith('..') || relCheck === '') {
-      throw new Error(`Target commit path traversal blocked: ${rel}`)
-    }
-    mkdirSync(dirname(destAbs), { recursive: true })
-    writeFileSync(destAbs, readFileSync(srcAbs, 'utf8'), 'utf8')
-    copied.push(cleanRel)
-  }
-  return copied
-}
+export {
+  type ApplySlotFillResult,
+  applySlotFillProposal,
+  AxisAOwnershipError,
+  copySafeProcedureArtifactsToTarget,
+  extractTouchedFilesFromEnvelope,
+  stageWorkspaceCopy,
+} from './slot-fill-apply.js'
+export {
+  buildSlotFillPromptMessages,
+  type CompiledSlotFillPrompt,
+  invokeVercelAiSdkSlotFill,
+  type MockSlotFillInvoker,
+  type SlotFillInvocationResult,
+} from './slot-fill-prompt.js'
+export {
+  type ManagedProcedureRun,
+  type ProcedureFillAttemptRecord,
+  type ProcedureStageResumeInput,
+  type ProcedureStageSuspendPayload,
+  type ProcedureStreamEvent,
+  type SlotFillingRuntimeConfig,
+  StageFillAttemptRecordZodSchema,
+  type StageFinalResult,
+  StageFinalResultSchema,
+  type StageLoopState,
+  StageLoopStateSchema,
+  type StageRuntimeServices,
+  type StageWorkflowState,
+  StageWorkflowStateSchema,
+  type StartProcedureStageFillRequest,
+} from './slot-fill-schemas.js'
 
 function getStageServices(
   requestContext: RequestContext<{ services?: StageRuntimeServices; stagesById?: Record<string, StageRuntimeServices> }>,
@@ -1201,7 +564,9 @@ export class SlotFillingProcedureRuntime {
   private readonly adapter: MetaPlatformAdapter
   private readonly promptRegistryOverride?: PromptPackRegistry
   private readonly workspaceDirs: Readonly<Record<string, string>>
-  private readonly mastra: Mastra
+  private readonly hasExplicitStorage: boolean
+  private studioStorage?: StudioStorageBackend
+  private mastra: Mastra
   private readonly runs = new Map<string, ManagedProcedureRun>()
 
   constructor(config: SlotFillingRuntimeConfig = {}) {
@@ -1214,10 +579,29 @@ export class SlotFillingProcedureRuntime {
     this.workspaceDirs = createWorkspaceDirMap({
       workspaceDirs: config.workspaceDirs,
     })
+    this.studioStorage = config.studioStorage
+    this.hasExplicitStorage = Boolean(config.storage || config.studioStorage)
 
     const workflow = buildSingleStageSubWorkflow('fill-procedure-stage')
     this.mastra = new Mastra({
-      storage: config.storage ?? new InMemoryStore(),
+      storage: config.storage ?? config.studioStorage?.mastraStore ?? new InMemoryStore(),
+      workflows: {
+        fillProcedureStage: workflow,
+      },
+    })
+  }
+
+  getStudioStorage(): StudioStorageBackend | undefined {
+    return this.studioStorage
+  }
+
+  configureStudioStorage(studioStorage: StudioStorageBackend): void {
+    if (this.studioStorage === studioStorage) return
+    if (this.hasExplicitStorage && this.studioStorage?.isPersistent) return
+    this.studioStorage = studioStorage
+    const workflow = buildSingleStageSubWorkflow('fill-procedure-stage')
+    this.mastra = new Mastra({
+      storage: studioStorage.mastraStore,
       workflows: {
         fillProcedureStage: workflow,
       },
@@ -1257,7 +641,7 @@ export class SlotFillingProcedureRuntime {
     readonly stageId?: string
     readonly entityId?: string
     readonly includeMissingLinkReport?: boolean
-  }): WorkspaceSlotScanReport & { readonly blueprint?: ProcedureBlueprint } {
+  }) {
     const workspace = params.workspace ?? 'evidence-flow-graph'
     const workspaceDir = this.resolveWorkspaceDir(workspace)
     const catalog = inspectWorkspaceRecipes(workspaceDir)
@@ -1290,6 +674,52 @@ export class SlotFillingProcedureRuntime {
 
   getRunRecord(runId: string): ManagedProcedureRun | undefined {
     return this.runs.get(runId)
+  }
+
+  private persistedToManagedRun(persisted: StudioPersistedRunRecord): ManagedProcedureRun {
+    return {
+      runId: persisted.runId,
+      workspace: persisted.workspace,
+      blueprintId: persisted.blueprintId ?? '',
+      stageId: persisted.stageId ?? '',
+      status: persisted.status === 'rejected' ? 'failed' : persisted.status,
+      mastraRun: undefined,
+      requestContext: new RequestContext(),
+      ...(persisted.suspendedStepPath ? { suspendedStepPath: [...persisted.suspendedStepPath] } : {}),
+      ...(persisted.suspendPayload !== undefined
+        ? { suspendPayload: persisted.suspendPayload as ProcedureStageSuspendPayload }
+        : {}),
+      ...(persisted.finalResult !== undefined
+        ? { finalResult: persisted.finalResult as Record<string, unknown> }
+        : {}),
+      ...(persisted.stagedDir ? { stagedDir: persisted.stagedDir } : {}),
+      ...(persisted.tempRoot ? { tempRoot: persisted.tempRoot } : {}),
+      ...(persisted.error ? { error: persisted.error } : {}),
+      createdAt: persisted.createdAt,
+    }
+  }
+
+  async getRunRecordAsync(runId: string): Promise<ManagedProcedureRun | undefined> {
+    const live = this.runs.get(runId)
+    if (live) return live
+    if (!this.studioStorage) return undefined
+    const persisted = await this.studioStorage.getRun(runId)
+    if (!persisted || persisted.runKind !== 'procedure-stage') return undefined
+    return this.persistedToManagedRun(persisted)
+  }
+
+  async listRunsAsync(): Promise<readonly ManagedProcedureRun[]> {
+    const merged = new Map<string, ManagedProcedureRun>()
+    if (this.studioStorage) {
+      const persisted = await this.studioStorage.listRuns({ runKind: 'procedure-stage' })
+      for (const rec of persisted) {
+        merged.set(rec.runId, this.persistedToManagedRun(rec))
+      }
+    }
+    for (const [runId, rec] of this.runs.entries()) {
+      merged.set(runId, rec)
+    }
+    return [...merged.values()].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
   }
 
   async startStageFill(
@@ -1378,6 +808,8 @@ export class SlotFillingProcedureRuntime {
       status: 'running',
       mastraRun,
       requestContext,
+      stagedDir,
+      tempRoot,
       createdAt: new Date().toISOString(),
     }
     this.runs.set(runId, managed)
@@ -1483,13 +915,51 @@ export class SlotFillingProcedureRuntime {
       } else {
         managed.status = 'failed'
         managed.error = JSON.stringify(execOutput)
+        rmSync(tempRoot, { recursive: true, force: true })
         onEvent?.({ type: 'run-error', runId, error: managed.error })
       }
+      await this.studioStorage?.upsertRun({
+        runId,
+        runKind: 'procedure-stage',
+        status: managed.status,
+        workspace,
+        targetId: `${blueprint.id}:${stage.id}`,
+        blueprintId: blueprint.id,
+        stageId: stage.id,
+        workflowId: 'fillProcedureStage',
+        ...(managed.suspendedStepPath ? { suspendedStepPath: managed.suspendedStepPath } : {}),
+        ...(managed.suspendPayload !== undefined ? { suspendPayload: managed.suspendPayload } : {}),
+        ...(managed.finalResult !== undefined ? { finalResult: managed.finalResult } : {}),
+        ...(managed.error ? { error: managed.error } : {}),
+        ...(managed.status === 'suspended' ? { stagedDir, tempRoot } : {}),
+        contextSnapshot: {
+          targetWorkspaceDir,
+          blueprint,
+          stage,
+          ...(request.manualProposals ? { manualProposals: request.manualProposals } : {}),
+          ...(effectiveTraceId ? { traceId: effectiveTraceId } : {}),
+        },
+        createdAt: managed.createdAt,
+        updatedAt: new Date().toISOString(),
+      })
       return managed
     } catch (err) {
       managed.status = 'failed'
       managed.error = err instanceof Error ? err.message : String(err)
       rmSync(tempRoot, { recursive: true, force: true })
+      await this.studioStorage?.upsertRun({
+        runId,
+        runKind: 'procedure-stage',
+        status: 'failed',
+        workspace,
+        targetId: `${blueprint.id}:${stage.id}`,
+        blueprintId: blueprint.id,
+        stageId: stage.id,
+        workflowId: 'fillProcedureStage',
+        error: managed.error,
+        createdAt: managed.createdAt,
+        updatedAt: new Date().toISOString(),
+      })
       onEvent?.({ type: 'run-error', runId, error: managed.error })
       throw err
     }
@@ -1499,7 +969,71 @@ export class SlotFillingProcedureRuntime {
     runId: string,
     resumeData: ProcedureStageResumeInput,
   ): Promise<ManagedProcedureRun> {
-    const managed = this.runs.get(runId)
+    let managed = this.runs.get(runId)
+    let persistedContext: Record<string, unknown> | undefined
+
+    if (!managed && this.studioStorage) {
+      const persisted = await this.studioStorage.getRun(runId)
+      if (!persisted || persisted.runKind !== 'procedure-stage') {
+        throw new Error(`Unknown procedure runId '${runId}'.`)
+      }
+      if (persisted.status !== 'suspended') {
+        throw new Error(
+          `Run '${runId}' is in status '${persisted.status}', expected 'suspended'.`,
+        )
+      }
+      persistedContext = (persisted.contextSnapshot ?? {}) as Record<string, unknown>
+      const targetWorkspaceDir =
+        (persistedContext.targetWorkspaceDir as string | undefined) ??
+        this.resolveWorkspaceDir(persisted.workspace)
+      const catalog = inspectWorkspaceRecipes(targetWorkspaceDir)
+      const blueprint = persistedContext.blueprint as ProcedureBlueprint | undefined
+      const stage =
+        (persistedContext.stage as ProcedureStageSpec | undefined) ??
+        blueprint?.stages.find((s) => s.id === persisted.stageId)
+      if (!blueprint || !stage) {
+        throw new Error(`Cannot rehydrate stage '${persisted.stageId ?? ''}' for run '${runId}'.`)
+      }
+      const promptRegistry =
+        this.promptRegistryOverride ?? createDefaultPromptPackRegistry(targetWorkspaceDir)
+      const services: StageRuntimeServices = {
+        adapter: this.adapter,
+        promptRegistry,
+        blueprint,
+        stage,
+        catalog,
+        env: this.env,
+        telemetry: this.telemetry,
+        mockSlotFiller: this.mockSlotFiller,
+        manualProposals: persistedContext.manualProposals as
+          | readonly SlotFillPatchProposal[]
+          | undefined,
+      }
+      const requestContext = new RequestContext<{ services: StageRuntimeServices }>()
+      requestContext.set('services', services)
+      const workflow = this.mastra.getWorkflow('fillProcedureStage')
+      const mastraRun = await workflow.createRun({ runId })
+      managed = {
+        runId,
+        workspace: persisted.workspace,
+        blueprintId: persisted.blueprintId ?? blueprint.id,
+        stageId: persisted.stageId ?? stage.id,
+        status: 'suspended',
+        mastraRun,
+        requestContext,
+        ...(persisted.suspendedStepPath
+          ? { suspendedStepPath: [...persisted.suspendedStepPath] }
+          : {}),
+        ...(persisted.suspendPayload !== undefined
+          ? { suspendPayload: persisted.suspendPayload as ProcedureStageSuspendPayload }
+          : {}),
+        ...(persisted.stagedDir ? { stagedDir: persisted.stagedDir } : {}),
+        ...(persisted.tempRoot ? { tempRoot: persisted.tempRoot } : {}),
+        createdAt: persisted.createdAt,
+      }
+      this.runs.set(runId, managed)
+    }
+
     if (!managed) {
       throw new Error(`Unknown procedure runId '${runId}'.`)
     }
@@ -1528,8 +1062,48 @@ export class SlotFillingProcedureRuntime {
     } else {
       managed.status = 'failed'
       managed.error = JSON.stringify(res)
+      if (managed.tempRoot) {
+        rmSync(managed.tempRoot, { recursive: true, force: true })
+      }
     }
+
+    await this.studioStorage?.upsertRun({
+      runId,
+      runKind: 'procedure-stage',
+      status: managed.status,
+      workspace: managed.workspace,
+      targetId: `${managed.blueprintId}:${managed.stageId}`,
+      blueprintId: managed.blueprintId,
+      stageId: managed.stageId,
+      workflowId: 'fillProcedureStage',
+      ...(managed.suspendedStepPath ? { suspendedStepPath: managed.suspendedStepPath } : {}),
+      ...(managed.suspendPayload !== undefined ? { suspendPayload: managed.suspendPayload } : {}),
+      ...(managed.finalResult !== undefined ? { finalResult: managed.finalResult } : {}),
+      ...(managed.error ? { error: managed.error } : {}),
+      ...(managed.status === 'suspended'
+        ? {
+            ...(managed.stagedDir ? { stagedDir: managed.stagedDir } : {}),
+            ...(managed.tempRoot ? { tempRoot: managed.tempRoot } : {}),
+          }
+        : {}),
+      ...(persistedContext ? { contextSnapshot: persistedContext } : {}),
+      createdAt: managed.createdAt,
+      updatedAt: new Date().toISOString(),
+    })
+
     return managed
+  }
+
+  dispose(): void {
+    const keepSuspendedTemp = Boolean(this.studioStorage?.isPersistent)
+    for (const [runId, run] of this.runs) {
+      if (!(keepSuspendedTemp && run.status === 'suspended')) {
+        if (run.tempRoot && existsSync(run.tempRoot)) {
+          rmSync(run.tempRoot, { recursive: true, force: true })
+        }
+      }
+      this.runs.delete(runId)
+    }
   }
 }
 

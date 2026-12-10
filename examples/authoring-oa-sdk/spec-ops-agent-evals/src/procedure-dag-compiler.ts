@@ -15,7 +15,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } fr
 import { join, relative, resolve } from 'node:path'
 import { Mastra } from '@mastra/core'
 import { RequestContext } from '@mastra/core/request-context'
-import { InMemoryStore } from '@mastra/core/storage'
+import { InMemoryStore, type MastraCompositeStore } from '@mastra/core/storage'
 import { createStep, createWorkflow } from '@mastra/core/workflows'
 import { z } from 'zod'
 import type { SpecVaultManager } from '../../../../packages/authoring-kit/src/vault/index.js'
@@ -80,6 +80,10 @@ import {
   stageWorkspaceCopy,
   unwrapSuspendedPayload,
 } from './slot-filler-workflow.js'
+import type {
+  StudioPersistedRunRecord,
+  StudioStorageBackend,
+} from './studio-storage.js'
 import { createWorkspaceDirMap, type StudioWorkspaceId } from './workspace-registry.js'
 import {
   type AgentDelegationBridge,
@@ -158,6 +162,7 @@ export const ProcedureDagStateSchema = z.object({
   touchedFiles: z.array(z.string()),
   stageSummaries: z.record(z.string(), DagStageSummaryZodSchema),
   stageOutputs: z.record(z.string(), z.unknown()),
+  preSuspendByStage: z.record(z.string(), DagStageSummaryZodSchema).optional(),
   correlation: CorrelationEnvelopeZodSchema.optional(),
   traceId: z.string().optional(),
 })
@@ -298,12 +303,13 @@ async function executeNonSlotStage(params: {
   readonly stage: ProcedureStageSpec
   readonly stageKind: Exclude<NonNullable<ProcedureStageSpec['stageKind']>, 'slot-fill'>
   readonly state: ProcedureDagState
+  readonly setState: (state: ProcedureDagState) => Promise<void>
   readonly svc: DagRuntimeServices
   readonly resumeData?: ProcedureStageResumeInput
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   readonly suspend: (payload: any) => any
 }): Promise<DagStageSummary> {
-  const { stage, stageKind, state, svc, resumeData, suspend } = params
+  const { stage, stageKind, state, setState, svc, resumeData, suspend } = params
   const correlation: CorrelationEnvelope = state.correlation ??
     svc.correlation ?? {
       runId: state.runId,
@@ -467,7 +473,7 @@ async function executeNonSlotStage(params: {
     }
 
     if (stage.approvalGate === 'hitl' && resumeData) {
-      const cached = svc.preSuspendByStage[stage.id]
+      const cached = svc.preSuspendByStage[stage.id] ?? state.preSuspendByStage?.[stage.id]
       if (cached) {
         const approved = Boolean(resumeData.approved && cached.passed)
         return {
@@ -527,6 +533,13 @@ async function executeNonSlotStage(params: {
 
     if (stage.approvalGate === 'hitl' && !resumeData) {
       svc.preSuspendByStage[stage.id] = summary
+      await setState({
+        ...state,
+        preSuspendByStage: {
+          ...(state.preSuspendByStage ?? {}),
+          [stage.id]: summary,
+        },
+      })
       await suspend({
         runKind: 'procedure-stage' as const,
         runId: state.runId,
@@ -721,7 +734,7 @@ function buildStageExecutionStep(stage: ProcedureStageSpec, strata: readonly (re
   const stepResumeSchema = z.object({
     approved: z.boolean(),
     reviewerNote: z.string().optional(),
-    commitToTarget: z.boolean().default(true),
+    commitToTarget: z.boolean().optional(),
   })
 
   const stepSuspendSchema = z.object({
@@ -752,15 +765,27 @@ function buildStageExecutionStep(stage: ProcedureStageSpec, strata: readonly (re
     stateSchema: ProcedureDagStateSchema,
     resumeSchema: stepResumeSchema,
     suspendSchema: stepSuspendSchema,
-    execute: async ({ state, requestContext, resumeData, suspend }) => {
+    execute: async ({ state, setState, requestContext, resumeData, suspend }) => {
       const svc = getDagServices(requestContext as never)
       const stageKind = stage.stageKind ?? 'slot-fill'
+
+      const effectiveCommitToTarget = resumeData
+        ? (resumeData.commitToTarget ?? state.commitToTarget)
+        : state.commitToTarget
+      const effectiveState: ProcedureDagState =
+        resumeData && effectiveCommitToTarget !== state.commitToTarget
+          ? { ...state, commitToTarget: effectiveCommitToTarget }
+          : state
+      if (resumeData && effectiveCommitToTarget !== state.commitToTarget) {
+        await setState(effectiveState)
+      }
 
       if (stageKind !== 'slot-fill') {
         return await executeNonSlotStage({
           stage,
           stageKind,
-          state,
+          state: effectiveState,
+          setState,
           svc,
           resumeData,
           suspend,
@@ -774,11 +799,11 @@ function buildStageExecutionStep(stage: ProcedureStageSpec, strata: readonly (re
 
       // Handle HITL resume cleanly using pre-suspend summary or re-scan on disk (no duplicate LLM calls)
       if (stage.approvalGate === 'hitl' && resumeData) {
-        const cached = svc.preSuspendByStage[stage.id]
+        const cached = svc.preSuspendByStage[stage.id] ?? effectiveState.preSuspendByStage?.[stage.id]
         const postScan = cached
           ? undefined
           : scanWorkspaceOpenSlots({
-              workspaceDir: state.stagedDir,
+              workspaceDir: effectiveState.stagedDir,
               blueprint: svc.blueprint,
               stageId: stage.id,
               catalog,
@@ -1104,16 +1129,23 @@ function buildStageExecutionStep(stage: ProcedureStageSpec, strata: readonly (re
 
       if (stage.approvalGate === 'hitl') {
         svc.preSuspendByStage[stage.id] = stageSummary
+        await setState({
+          ...effectiveState,
+          preSuspendByStage: {
+            ...(effectiveState.preSuspendByStage ?? {}),
+            [stage.id]: stageSummary,
+          },
+        })
         const filePreviews = touchedSorted.map((rel) => ({
           path: rel,
-          content: existsSync(join(state.stagedDir, rel))
-            ? readFileSync(join(state.stagedDir, rel), 'utf8')
+          content: existsSync(join(effectiveState.stagedDir, rel))
+            ? readFileSync(join(effectiveState.stagedDir, rel), 'utf8')
             : '',
         }))
         const payload: ProcedureStageSuspendPayload = {
           runKind: 'procedure-stage',
-          runId: state.runId,
-          workspace: state.workspace,
+          runId: effectiveState.runId,
+          workspace: effectiveState.workspace,
           blueprintId: svc.blueprint.id,
           stageId: stage.id,
           passed,
@@ -1122,7 +1154,7 @@ function buildStageExecutionStep(stage: ProcedureStageSpec, strata: readonly (re
           attempts: attemptRecords,
           filePreviews,
           finalModel,
-          ...(state.traceId ? { langfuseTraceId: state.traceId } : {}),
+          ...(effectiveState.traceId ? { langfuseTraceId: effectiveState.traceId } : {}),
           promptForReviewer: passed
             ? `DAG stage '${stage.id}' filled all required slots and passed Missing-Link checks. Approve to continue DAG.`
             : `DAG stage '${stage.id}' ended with ${currentScan.totalOpenSlots} open slot(s) or gate failure.`,
@@ -1570,6 +1602,7 @@ export interface ManagedProcedureDagRun {
   suspendPayload?: ProcedureStageSuspendPayload
   finalResult?: ProcedureDagFinalResult
   stagedDir?: string
+  tempRoot?: string
   vault?: SpecVaultManager
   vaultBranch?: string
   vaultTspEntrypoint?: string
@@ -1587,10 +1620,29 @@ export interface ProcedureDagRuntimeConfig {
   readonly adapter?: MetaPlatformAdapter
   readonly promptRegistry?: PromptPackRegistry
   readonly workspaceDirs?: Readonly<Record<string, string>>
-  readonly storage?: InMemoryStore
+  readonly storage?: MastraCompositeStore
+  readonly studioStorage?: StudioStorageBackend
+  readonly agentBridge?: AgentDelegationBridge
+  readonly cliBinaryPaths?: Readonly<Record<string, string>>
+  readonly mcpServerPaths?: Readonly<Record<string, string>>
+  readonly pmBridge?: PmDomainEngineBridge
+  readonly pmProducer?: DagRuntimeServices['pmProducer']
   readonly vault?: SpecVaultManager
   readonly vaultBranch?: string
   readonly vaultTspEntrypoint?: string
+}
+
+export interface ResumeProcedureDagServiceOverrides {
+  readonly agentBridge?: AgentDelegationBridge
+  readonly cliBinaryPaths?: Readonly<Record<string, string>>
+  readonly mcpServerPaths?: Readonly<Record<string, string>>
+  readonly pmBridge?: PmDomainEngineBridge
+  readonly pmProducer?: DagRuntimeServices['pmProducer']
+  readonly vault?: SpecVaultManager
+  readonly vaultBranch?: string
+  readonly vaultTspEntrypoint?: string
+  readonly manualProposalsByStage?: Readonly<Record<string, readonly SlotFillPatchProposal[]>>
+  readonly onEvent?: (event: ProcedureStreamEvent) => void
 }
 
 export interface StartProcedureDagRequest {
@@ -1621,8 +1673,15 @@ export class ProcedureDagRuntime {
   private readonly adapter: MetaPlatformAdapter
   private readonly promptRegistryOverride?: PromptPackRegistry
   private readonly workspaceDirs: Readonly<Record<string, string>>
-  private readonly storage: InMemoryStore
-  private readonly vault?: SpecVaultManager
+  private readonly hasExplicitStorage: boolean
+  private studioStorage?: StudioStorageBackend
+  private storage: MastraCompositeStore
+  private readonly agentBridge?: AgentDelegationBridge
+  private readonly cliBinaryPaths?: Readonly<Record<string, string>>
+  private readonly mcpServerPaths?: Readonly<Record<string, string>>
+  private readonly pmBridge?: PmDomainEngineBridge
+  private readonly pmProducer?: DagRuntimeServices['pmProducer']
+  private vault?: SpecVaultManager
   private readonly vaultBranch?: string
   private readonly vaultTspEntrypoint?: string
   private readonly runs = new Map<string, ManagedProcedureDagRun>()
@@ -1637,10 +1696,34 @@ export class ProcedureDagRuntime {
     this.workspaceDirs = createWorkspaceDirMap({
       workspaceDirs: config.workspaceDirs,
     })
-    this.storage = config.storage ?? new InMemoryStore()
+    this.studioStorage = config.studioStorage
+    this.hasExplicitStorage = Boolean(config.storage || config.studioStorage)
+    this.storage = config.storage ?? config.studioStorage?.mastraStore ?? new InMemoryStore()
+    this.agentBridge = config.agentBridge
+    this.cliBinaryPaths = config.cliBinaryPaths
+    this.mcpServerPaths = config.mcpServerPaths
+    this.pmBridge = config.pmBridge
+    this.pmProducer = config.pmProducer
     this.vault = config.vault
     this.vaultBranch = config.vaultBranch
     this.vaultTspEntrypoint = config.vaultTspEntrypoint
+  }
+
+  getStudioStorage(): StudioStorageBackend | undefined {
+    return this.studioStorage
+  }
+
+  configureStudioStorage(studioStorage: StudioStorageBackend): void {
+    if (this.studioStorage === studioStorage) return
+    if (this.hasExplicitStorage && this.studioStorage?.isPersistent) return
+    this.studioStorage = studioStorage
+    this.storage = studioStorage.mastraStore
+  }
+
+  setVaultIfUnset(vault: SpecVaultManager): void {
+    if (!this.vault) {
+      this.vault = vault
+    }
   }
 
   resolveWorkspaceDir(workspace: string = 'evidence-flow-graph'): string {
@@ -1663,6 +1746,54 @@ export class ProcedureDagRuntime {
 
   getDagRun(runId: string): ManagedProcedureDagRun | undefined {
     return this.runs.get(runId)
+  }
+
+  private persistedToManagedDagRun(persisted: StudioPersistedRunRecord): ManagedProcedureDagRun {
+    return {
+      runId: persisted.runId,
+      workspace: persisted.workspace,
+      blueprintId: persisted.blueprintId ?? '',
+      strata: persisted.strata ?? [],
+      status: persisted.status === 'rejected' ? 'failed' : persisted.status,
+      mastraRun: undefined,
+      requestContext: new RequestContext(),
+      ...(persisted.suspendedStepPath ? { suspendedStepPath: [...persisted.suspendedStepPath] } : {}),
+      ...(persisted.suspendPayload !== undefined
+        ? { suspendPayload: persisted.suspendPayload as ProcedureStageSuspendPayload }
+        : {}),
+      ...(persisted.finalResult !== undefined
+        ? { finalResult: persisted.finalResult as ProcedureDagFinalResult }
+        : {}),
+      ...(persisted.stagedDir ? { stagedDir: persisted.stagedDir } : {}),
+      ...(persisted.tempRoot ? { tempRoot: persisted.tempRoot } : {}),
+      ...(persisted.vaultDraftCommitId ? { vaultDraftCommitId: persisted.vaultDraftCommitId } : {}),
+      ...(persisted.vaultDraftBranch ? { vaultDraftBranch: persisted.vaultDraftBranch } : {}),
+      ...(persisted.error ? { error: persisted.error } : {}),
+      createdAt: persisted.createdAt,
+    }
+  }
+
+  async getDagRunAsync(runId: string): Promise<ManagedProcedureDagRun | undefined> {
+    const live = this.runs.get(runId)
+    if (live) return live
+    if (!this.studioStorage) return undefined
+    const persisted = await this.studioStorage.getRun(runId)
+    if (!persisted || persisted.runKind !== 'procedure-dag') return undefined
+    return this.persistedToManagedDagRun(persisted)
+  }
+
+  async listDagRunsAsync(): Promise<readonly ManagedProcedureDagRun[]> {
+    const merged = new Map<string, ManagedProcedureDagRun>()
+    if (this.studioStorage) {
+      const persisted = await this.studioStorage.listRuns({ runKind: 'procedure-dag' })
+      for (const rec of persisted) {
+        merged.set(rec.runId, this.persistedToManagedDagRun(rec))
+      }
+    }
+    for (const [runId, rec] of this.runs.entries()) {
+      merged.set(runId, rec)
+    }
+    return [...merged.values()].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
   }
 
   private async publishDagTelemetryScores(params: {
@@ -1792,6 +1923,12 @@ export class ProcedureDagRuntime {
     const effectiveVaultBranch = request.vaultBranch ?? this.vaultBranch
     const effectiveVaultTspEntrypoint = request.vaultTspEntrypoint ?? this.vaultTspEntrypoint
 
+    const effectivePmBridge = request.pmBridge ?? this.pmBridge
+    const effectivePmProducer = request.pmProducer ?? this.pmProducer
+    const effectiveAgentBridge = request.agentBridge ?? this.agentBridge
+    const effectiveCliBinaryPaths = request.cliBinaryPaths ?? this.cliBinaryPaths
+    const effectiveMcpServerPaths = request.mcpServerPaths ?? this.mcpServerPaths
+
     const dagServices: DagRuntimeServices = {
       blueprint: compiled.blueprint,
       catalog,
@@ -1804,11 +1941,11 @@ export class ProcedureDagRuntime {
       ...(effectiveVaultTspEntrypoint ? { vaultTspEntrypoint: effectiveVaultTspEntrypoint } : {}),
       mockSlotFiller: this.mockSlotFiller,
       manualProposalsByStage: request.manualProposalsByStage,
-      pmBridge: request.pmBridge,
-      pmProducer: request.pmProducer,
-      agentBridge: request.agentBridge,
-      cliBinaryPaths: request.cliBinaryPaths,
-      mcpServerPaths: request.mcpServerPaths,
+      pmBridge: effectivePmBridge,
+      pmProducer: effectivePmProducer,
+      agentBridge: effectiveAgentBridge,
+      cliBinaryPaths: effectiveCliBinaryPaths,
+      mcpServerPaths: effectiveMcpServerPaths,
       correlation: request.correlation,
       onEvent,
       preSuspendByStage: {},
@@ -1830,6 +1967,7 @@ export class ProcedureDagRuntime {
       mastraRun,
       requestContext,
       stagedDir,
+      tempRoot,
       ...(effectiveVault ? { vault: effectiveVault } : {}),
       ...(effectiveVaultBranch ? { vaultBranch: effectiveVaultBranch } : {}),
       ...(effectiveVaultTspEntrypoint ? { vaultTspEntrypoint: effectiveVaultTspEntrypoint } : {}),
@@ -1889,8 +2027,8 @@ export class ProcedureDagRuntime {
         },
       )
 
-      const effectiveTraceId =
-        traceId ?? (execOutput.state as ProcedureDagState | undefined)?.traceId
+      const execState = execOutput.state as ProcedureDagState | undefined
+      const effectiveTraceId = traceId ?? execState?.traceId
 
       if (execOutput.status === 'suspended') {
         managed.status = 'suspended'
@@ -1934,11 +2072,60 @@ export class ProcedureDagRuntime {
         rmSync(tempRoot, { recursive: true, force: true })
         onEvent?.({ type: 'run-error', runId, error: managed.error })
       }
+      await this.studioStorage?.upsertRun({
+        runId,
+        runKind: 'procedure-dag',
+        status: managed.status,
+        workspace,
+        targetId: compiled.blueprint.id,
+        blueprintId: compiled.blueprint.id,
+        workflowId: `procedure-dag-${compiled.blueprint.id}`,
+        strata: compiled.strata,
+        ...(managed.suspendedStepPath ? { suspendedStepPath: managed.suspendedStepPath } : {}),
+        ...(managed.suspendPayload !== undefined ? { suspendPayload: managed.suspendPayload } : {}),
+        ...(managed.finalResult !== undefined ? { finalResult: managed.finalResult } : {}),
+        ...(managed.error ? { error: managed.error } : {}),
+        ...(managed.status === 'suspended' ? { stagedDir, tempRoot } : {}),
+        ...(managed.vaultDraftCommitId ? { vaultDraftCommitId: managed.vaultDraftCommitId } : {}),
+        ...(managed.vaultDraftBranch ? { vaultDraftBranch: managed.vaultDraftBranch } : {}),
+        contextSnapshot: {
+          blueprint: compiled.blueprint,
+          targetWorkspaceDir,
+          artifactDir,
+          commitToTarget: execState?.commitToTarget ?? request.commitToTarget ?? false,
+          qualityMode,
+          activeTags: [...(execState?.activeTags ?? request.activeTags ?? [])],
+          ...(execState?.correlation ? { correlation: execState.correlation } : {}),
+          ...(effectiveTraceId ? { traceId: effectiveTraceId } : {}),
+          preSuspendByStage: execState?.preSuspendByStage ?? dagServices.preSuspendByStage,
+          branchDecisionByStage: dagServices.branchDecisionByStage,
+          ...(managed.vaultBranch ? { vaultBranch: managed.vaultBranch } : {}),
+          ...(managed.vaultTspEntrypoint ? { vaultTspEntrypoint: managed.vaultTspEntrypoint } : {}),
+          ...(request.manualProposalsByStage
+            ? { manualProposalsByStage: request.manualProposalsByStage }
+            : {}),
+        },
+        createdAt: managed.createdAt,
+        updatedAt: new Date().toISOString(),
+      })
       return managed
     } catch (err) {
       managed.status = 'failed'
       managed.error = err instanceof Error ? err.message : String(err)
       rmSync(tempRoot, { recursive: true, force: true })
+      await this.studioStorage?.upsertRun({
+        runId,
+        runKind: 'procedure-dag',
+        status: 'failed',
+        workspace,
+        targetId: compiled.blueprint.id,
+        blueprintId: compiled.blueprint.id,
+        workflowId: `procedure-dag-${compiled.blueprint.id}`,
+        strata: compiled.strata,
+        error: managed.error,
+        createdAt: managed.createdAt,
+        updatedAt: new Date().toISOString(),
+      })
       onEvent?.({ type: 'run-error', runId, error: managed.error })
       throw err
     }
@@ -1947,8 +2134,141 @@ export class ProcedureDagRuntime {
   async resumeProcedureDag(
     runId: string,
     resumeData: ProcedureStageResumeInput,
+    serviceOverrides?: ResumeProcedureDagServiceOverrides,
   ): Promise<ManagedProcedureDagRun> {
-    const managed = this.runs.get(runId)
+    let managed = this.runs.get(runId)
+    let persistedContext: Record<string, unknown> | undefined
+
+    if (!managed && this.studioStorage) {
+      const persisted = await this.studioStorage.getRun(runId)
+      if (!persisted || persisted.runKind !== 'procedure-dag') {
+        throw new Error(`Unknown procedure DAG runId '${runId}'.`)
+      }
+      if (persisted.status !== 'suspended') {
+        throw new Error(
+          `DAG run '${runId}' is in status '${persisted.status}', expected 'suspended'.`,
+        )
+      }
+      persistedContext = (persisted.contextSnapshot ?? {}) as Record<string, unknown>
+      const targetWorkspaceDir =
+        (persistedContext.targetWorkspaceDir as string | undefined) ??
+        this.resolveWorkspaceDir(persisted.workspace)
+
+      let blueprint = persistedContext.blueprint as ProcedureBlueprint | undefined
+      if (!blueprint) {
+        const tempCatalog = existsSync(join(targetWorkspaceDir, 'config/profile.json'))
+          ? inspectWorkspaceRecipes(targetWorkspaceDir)
+          : undefined
+        const discovered = discoverWorkspaceBlueprints(targetWorkspaceDir, tempCatalog)
+        const selected = persisted.blueprintId
+          ? discovered.find((d) => d.blueprint.id === persisted.blueprintId)
+          : discovered[0]
+        if (!selected) {
+          throw new Error(
+            `Cannot rehydrate procedure blueprint '${persisted.blueprintId ?? ''}' for run '${runId}'.`,
+          )
+        }
+        blueprint = loadProcedureBlueprint(selected.filePath)
+      }
+
+      const requiresSlotFill = blueprint.stages.some(
+        (s) => (s.stageKind ?? 'slot-fill') === 'slot-fill',
+      )
+      const profileRelPath = blueprint.platform.profileRelPath ?? 'config/profile.json'
+      const catalog =
+        !requiresSlotFill && !existsSync(join(targetWorkspaceDir, profileRelPath))
+          ? undefined
+          : inspectWorkspaceRecipes(
+              targetWorkspaceDir,
+              blueprint.platform.profileRelPath
+                ? { profileRelPath: blueprint.platform.profileRelPath }
+                : undefined,
+            )
+
+      const compiled = compileProcedureToMastraWorkflow({ blueprint, catalog })
+      const mastra = new Mastra({
+        storage: this.storage,
+        workflows: {
+          dagWorkflow: compiled.workflow,
+        },
+      })
+      const workflow = mastra.getWorkflow('dagWorkflow')
+      const mastraRun = await workflow.createRun({ runId })
+
+      const promptRegistry =
+        this.promptRegistryOverride ?? createDefaultPromptPackRegistry(targetWorkspaceDir)
+      const effectiveVault = serviceOverrides?.vault ?? this.vault
+      const effectiveVaultBranch =
+        serviceOverrides?.vaultBranch ??
+        (persistedContext.vaultBranch as string | undefined) ??
+        this.vaultBranch
+      const effectiveVaultTspEntrypoint =
+        serviceOverrides?.vaultTspEntrypoint ??
+        (persistedContext.vaultTspEntrypoint as string | undefined) ??
+        this.vaultTspEntrypoint
+
+      const dagServices: DagRuntimeServices = {
+        blueprint: compiled.blueprint,
+        catalog,
+        adapter: this.adapter,
+        promptRegistry,
+        env: this.env,
+        telemetry: this.telemetry,
+        ...(effectiveVault ? { vault: effectiveVault } : {}),
+        ...(effectiveVaultBranch ? { vaultBranch: effectiveVaultBranch } : {}),
+        ...(effectiveVaultTspEntrypoint ? { vaultTspEntrypoint: effectiveVaultTspEntrypoint } : {}),
+        mockSlotFiller: this.mockSlotFiller,
+        manualProposalsByStage:
+          serviceOverrides?.manualProposalsByStage ??
+          (persistedContext.manualProposalsByStage as
+            | Readonly<Record<string, readonly SlotFillPatchProposal[]>>
+            | undefined),
+        pmBridge: serviceOverrides?.pmBridge ?? this.pmBridge,
+        pmProducer: serviceOverrides?.pmProducer ?? this.pmProducer,
+        agentBridge: serviceOverrides?.agentBridge ?? this.agentBridge,
+        cliBinaryPaths: serviceOverrides?.cliBinaryPaths ?? this.cliBinaryPaths,
+        mcpServerPaths: serviceOverrides?.mcpServerPaths ?? this.mcpServerPaths,
+        correlation: persistedContext.correlation as CorrelationEnvelope | undefined,
+        onEvent: serviceOverrides?.onEvent,
+        preSuspendByStage: {
+          ...((persistedContext.preSuspendByStage as Record<string, DagStageSummary> | undefined) ??
+            {}),
+        },
+        branchDecisionByStage: {
+          ...((persistedContext.branchDecisionByStage as Record<string, boolean> | undefined) ?? {}),
+        },
+      }
+      const requestContext = new RequestContext<{ dagServices: DagRuntimeServices }>()
+      requestContext.set('dagServices', dagServices)
+
+      managed = {
+        runId,
+        workspace: persisted.workspace,
+        blueprintId: compiled.blueprint.id,
+        strata: compiled.strata,
+        status: 'suspended',
+        mastraRun,
+        requestContext,
+        ...(persisted.suspendedStepPath
+          ? { suspendedStepPath: [...persisted.suspendedStepPath] }
+          : {}),
+        ...(persisted.suspendPayload !== undefined
+          ? { suspendPayload: persisted.suspendPayload as ProcedureStageSuspendPayload }
+          : {}),
+        ...(persisted.stagedDir ? { stagedDir: persisted.stagedDir } : {}),
+        ...(persisted.tempRoot ? { tempRoot: persisted.tempRoot } : {}),
+        ...(effectiveVault ? { vault: effectiveVault } : {}),
+        ...(effectiveVaultBranch ? { vaultBranch: effectiveVaultBranch } : {}),
+        ...(effectiveVaultTspEntrypoint ? { vaultTspEntrypoint: effectiveVaultTspEntrypoint } : {}),
+        ...(persisted.vaultDraftCommitId
+          ? { vaultDraftCommitId: persisted.vaultDraftCommitId }
+          : {}),
+        ...(persisted.vaultDraftBranch ? { vaultDraftBranch: persisted.vaultDraftBranch } : {}),
+        createdAt: persisted.createdAt,
+      }
+      this.runs.set(runId, managed)
+    }
+
     if (!managed) {
       throw new Error(`Unknown procedure DAG runId '${runId}'.`)
     }
@@ -1959,23 +2279,58 @@ export class ProcedureDagRuntime {
       throw new Error(`Missing suspendedStepPath on DAG run '${runId}'.`)
     }
 
+    if (serviceOverrides) {
+      const existingSvc = managed.requestContext.get('dagServices') as
+        | DagRuntimeServices
+        | undefined
+      if (existingSvc) {
+        const nextSvc: DagRuntimeServices = {
+          ...existingSvc,
+          ...(serviceOverrides.agentBridge ? { agentBridge: serviceOverrides.agentBridge } : {}),
+          ...(serviceOverrides.cliBinaryPaths
+            ? { cliBinaryPaths: serviceOverrides.cliBinaryPaths }
+            : {}),
+          ...(serviceOverrides.mcpServerPaths
+            ? { mcpServerPaths: serviceOverrides.mcpServerPaths }
+            : {}),
+          ...(serviceOverrides.pmBridge ? { pmBridge: serviceOverrides.pmBridge } : {}),
+          ...(serviceOverrides.pmProducer ? { pmProducer: serviceOverrides.pmProducer } : {}),
+          ...(serviceOverrides.vault ? { vault: serviceOverrides.vault } : {}),
+          ...(serviceOverrides.vaultBranch ? { vaultBranch: serviceOverrides.vaultBranch } : {}),
+          ...(serviceOverrides.vaultTspEntrypoint
+            ? { vaultTspEntrypoint: serviceOverrides.vaultTspEntrypoint }
+            : {}),
+          ...(serviceOverrides.manualProposalsByStage
+            ? { manualProposalsByStage: serviceOverrides.manualProposalsByStage }
+            : {}),
+          ...(serviceOverrides.onEvent ? { onEvent: serviceOverrides.onEvent } : {}),
+        }
+        managed.requestContext.set('dagServices', nextSvc)
+        if (serviceOverrides.vault) managed.vault = serviceOverrides.vault
+      }
+    }
+
     const res = await managed.mastraRun.resume({
       step: managed.suspendedStepPath,
       resumeData: {
         approved: resumeData.approved,
         ...(resumeData.reviewerNote ? { reviewerNote: resumeData.reviewerNote } : {}),
-        commitToTarget: resumeData.commitToTarget ?? true,
+        ...(resumeData.commitToTarget !== undefined
+          ? { commitToTarget: resumeData.commitToTarget }
+          : {}),
       },
       requestContext: managed.requestContext,
       outputOptions: { includeState: true },
     })
+
+    const state = res.state as ProcedureDagState | undefined
+    const dagSvc = managed.requestContext.get('dagServices') as DagRuntimeServices | undefined
 
     if (res.status === 'suspended') {
       managed.status = 'suspended'
       managed.suspendedStepPath = res.suspended?.[0]
       managed.suspendPayload = unwrapSuspendedPayload(res)
       if (managed.vault && managed.stagedDir) {
-        const state = res.state as ProcedureDagState | undefined
         const draftRes = await managed.vault.commitWorkspace({
           workspaceDirOverride: managed.stagedDir,
           branch: `draft/${runId}`,
@@ -1991,18 +2346,84 @@ export class ProcedureDagRuntime {
     } else if (res.status === 'success') {
       managed.status = 'completed'
       managed.finalResult = res.result as ProcedureDagFinalResult
-      const state = res.state as ProcedureDagState | undefined
       await this.publishDagTelemetryScores({
         traceId: managed.finalResult.langfuseTraceId ?? state?.traceId,
         blueprintId: managed.blueprintId,
         qualityMode: state?.qualityMode ?? this.defaultQualityMode,
         result: managed.finalResult,
       })
+      dagSvc?.onEvent?.({
+        type: 'run-completed',
+        result: managed.finalResult as unknown as Record<string, unknown>,
+      })
     } else {
       managed.status = 'failed'
       managed.error = JSON.stringify(res)
+      if (managed.tempRoot && existsSync(managed.tempRoot)) {
+        rmSync(managed.tempRoot, { recursive: true, force: true })
+      }
     }
+
+    if (this.studioStorage) {
+      const existingPersisted = persistedContext
+        ? undefined
+        : await this.studioStorage.getRun(runId)
+      const baseContext =
+        persistedContext ?? existingPersisted?.contextSnapshot ?? {}
+      const updatedContext: Record<string, unknown> = {
+        ...baseContext,
+        ...(state?.commitToTarget !== undefined ? { commitToTarget: state.commitToTarget } : {}),
+        ...(state?.preSuspendByStage || dagSvc?.preSuspendByStage
+          ? {
+              preSuspendByStage:
+                state?.preSuspendByStage ?? dagSvc?.preSuspendByStage,
+            }
+          : {}),
+        ...(dagSvc?.branchDecisionByStage
+          ? { branchDecisionByStage: dagSvc.branchDecisionByStage }
+          : {}),
+      }
+
+      await this.studioStorage.upsertRun({
+        runId,
+        runKind: 'procedure-dag',
+        status: managed.status,
+        workspace: managed.workspace,
+        targetId: managed.blueprintId,
+        blueprintId: managed.blueprintId,
+        workflowId: `procedure-dag-${managed.blueprintId}`,
+        strata: managed.strata,
+        ...(managed.suspendedStepPath ? { suspendedStepPath: managed.suspendedStepPath } : {}),
+        ...(managed.suspendPayload !== undefined ? { suspendPayload: managed.suspendPayload } : {}),
+        ...(managed.finalResult !== undefined ? { finalResult: managed.finalResult } : {}),
+        ...(managed.error ? { error: managed.error } : {}),
+        ...(managed.status === 'suspended'
+          ? {
+              ...(managed.stagedDir ? { stagedDir: managed.stagedDir } : {}),
+              ...(managed.tempRoot ? { tempRoot: managed.tempRoot } : {}),
+            }
+          : {}),
+        ...(managed.vaultDraftCommitId ? { vaultDraftCommitId: managed.vaultDraftCommitId } : {}),
+        ...(managed.vaultDraftBranch ? { vaultDraftBranch: managed.vaultDraftBranch } : {}),
+        contextSnapshot: updatedContext,
+        createdAt: managed.createdAt,
+        updatedAt: new Date().toISOString(),
+      })
+    }
+
     return managed
+  }
+
+  dispose(): void {
+    const keepSuspendedTemp = Boolean(this.studioStorage?.isPersistent)
+    for (const [runId, run] of this.runs) {
+      if (!(keepSuspendedTemp && run.status === 'suspended')) {
+        if (run.tempRoot && existsSync(run.tempRoot)) {
+          rmSync(run.tempRoot, { recursive: true, force: true })
+        }
+      }
+      this.runs.delete(runId)
+    }
   }
 }
 

@@ -3,11 +3,18 @@
  * backed by Mastra (`authorDocument` + `createRecipe`) and OpenAI GPT-6 (`cost-first`).
  */
 
+import { existsSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
-import { join } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import type { MastraCompositeStore } from '@mastra/core/storage'
 import { createUIMessageStream, createUIMessageStreamResponse, type UIMessage } from 'ai'
 import { z } from 'zod'
+import {
+  initSpecVault,
+  openSpecVault,
+  type SpecVaultManager,
+} from '../../../../packages/authoring-kit/src/vault/index.js'
 import {
   DEFAULT_GOOGLE_TOOLS_PIN_PATH,
   DEFAULT_NOVEL_ENGINE_MD_META_DIR,
@@ -27,6 +34,11 @@ import {
   type SlotFillingProcedureRuntime,
 } from './slot-filler-workflow.js'
 import { renderStudioHtml } from './studio-ui.js'
+import {
+  createStudioStorage,
+  type StudioPersistedRunRecord,
+  type StudioStorageBackend,
+} from './studio-storage.js'
 import {
   createSpecOpsStudioRuntime,
   type ManagedStudioRunSummary,
@@ -274,15 +286,86 @@ function forwardProcedureEventToUiWriter(
   }
 }
 
+async function openOrInitVaultFromDir(rawVaultDir: string): Promise<SpecVaultManager> {
+  const resolved = resolve(rawVaultDir)
+  const isDotVault = basename(resolved) === '.spec-vault'
+  const workspaceDir = isDotVault ? dirname(resolved) : resolved
+  const vaultDir = isDotVault ? resolved : join(resolved, '.spec-vault')
+  if (existsSync(join(vaultDir, 'config.json'))) {
+    return await openSpecVault({ workspaceDir, vaultDir })
+  }
+  return await initSpecVault({ workspaceDir, vaultDir })
+}
+
+function formatPersistedRunSummary(record: StudioPersistedRunRecord): Record<string, unknown> {
+  return {
+    runId: record.runId,
+    runKind: record.runKind,
+    status: record.status,
+    workspace: record.workspace,
+    ...(record.targetId ? { targetId: record.targetId } : {}),
+    ...(record.blueprintId ? { blueprintId: record.blueprintId } : {}),
+    ...(record.stageId ? { stageId: record.stageId } : {}),
+    ...(record.strata ? { strata: record.strata } : {}),
+    ...(record.suspendedStepPath ? { suspendedStepPath: record.suspendedStepPath } : {}),
+    ...(record.suspendPayload !== undefined ? { suspendPayload: record.suspendPayload } : {}),
+    ...(record.finalResult !== undefined ? { finalResult: record.finalResult } : {}),
+    ...(record.error ? { error: record.error } : {}),
+    ...(record.vaultDraftCommitId ? { vaultDraftCommitId: record.vaultDraftCommitId } : {}),
+    ...(record.vaultDraftBranch ? { vaultDraftBranch: record.vaultDraftBranch } : {}),
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+  }
+}
+
+export interface StudioHandlerOptions {
+  readonly procedureRuntime?: SlotFillingProcedureRuntime
+  readonly dagRuntime?: ProcedureDagRuntime
+  readonly storagePath?: string
+  readonly storage?: MastraCompositeStore
+  readonly studioStorage?: StudioStorageBackend
+  readonly vaultDir?: string
+  readonly vault?: SpecVaultManager
+}
+
 export function createStudioFetchHandler(
   runtime: SpecOpsStudioRuntime,
-  options?: {
-    readonly procedureRuntime?: SlotFillingProcedureRuntime
-    readonly dagRuntime?: ProcedureDagRuntime
-  },
+  options?: StudioHandlerOptions,
 ) {
   let cachedProcedureRuntime = options?.procedureRuntime
   let cachedDagRuntime = options?.dagRuntime
+  const studioStorage =
+    options?.studioStorage ??
+    runtime.getStudioStorage() ??
+    options?.dagRuntime?.getStudioStorage() ??
+    options?.procedureRuntime?.getStudioStorage() ??
+    (options?.storagePath ? createStudioStorage({ storagePath: options.storagePath }) : undefined)
+  let studioStorageInitPromise: Promise<void> | undefined
+  const ensureStudioStorageInit = async (): Promise<StudioStorageBackend | undefined> => {
+    if (!studioStorage) return undefined
+    if (!studioStorageInitPromise) {
+      studioStorageInitPromise = studioStorage.init()
+    }
+    await studioStorageInitPromise
+    return studioStorage
+  }
+
+  let cachedVault = options?.vault
+  let vaultInitPromise: Promise<SpecVaultManager | undefined> | undefined
+  const ensureVault = async (): Promise<SpecVaultManager | undefined> => {
+    if (cachedVault) return cachedVault
+    if (!options?.vaultDir) return undefined
+    if (!vaultInitPromise) {
+      vaultInitPromise = openOrInitVaultFromDir(options.vaultDir).then((v) => {
+        cachedVault = v
+        return v
+      })
+    }
+    return await vaultInitPromise
+  }
+
+  const effectiveStorage = options?.storage ?? studioStorage?.mastraStore
+
   const getProcedureRuntime = () => {
     if (!cachedProcedureRuntime) {
       const env = loadEvalEnvironment()
@@ -291,6 +374,8 @@ export function createStudioFetchHandler(
         telemetry: initLangfuseTelemetry(env),
         defaultQualityMode: runtime.qualityMode,
         workspaceDirs: runtime.getWorkspaceDirMap(),
+        ...(effectiveStorage ? { storage: effectiveStorage } : {}),
+        ...(studioStorage ? { studioStorage } : {}),
       })
     }
     return cachedProcedureRuntime
@@ -303,6 +388,9 @@ export function createStudioFetchHandler(
         telemetry: initLangfuseTelemetry(env),
         defaultQualityMode: runtime.qualityMode,
         workspaceDirs: runtime.getWorkspaceDirMap(),
+        ...(effectiveStorage ? { storage: effectiveStorage } : {}),
+        ...(studioStorage ? { studioStorage } : {}),
+        ...(cachedVault ? { vault: cachedVault } : {}),
       })
     }
     return cachedDagRuntime
@@ -333,12 +421,15 @@ export function createStudioFetchHandler(
       }
 
       if (req.method === 'GET' && pathname === '/api/studio/health') {
+        const activeStorage = await ensureStudioStorageInit()
+        const studioRuns = await runtime.listRunsAsync()
         return jsonResponse({
           status: 'ok',
           engine: 'mastra+ai-sdk-v7',
           defaultQualityMode: runtime.qualityMode,
           langfuseEnabled: runtime.langfuseEnabled,
-          activeRuns: runtime.listRuns().length,
+          persistentStorage: Boolean(activeStorage?.isPersistent),
+          activeRuns: studioRuns.length,
           workspaces: runtime.listWorkspaces().map((ws) => ws.id),
         })
       }
@@ -440,7 +531,10 @@ export function createStudioFetchHandler(
             422,
           )
         }
+        await ensureStudioStorageInit()
+        const resolvedVault = await ensureVault()
         const dagRt = getDagRuntime()
+        if (resolvedVault) dagRt.setVaultIfUnset(resolvedVault)
         const stream = createUIMessageStream<StudioUIMessage>({
           execute: async ({ writer }) => {
             const textPartId = `txt-dag-${Date.now()}`
@@ -469,7 +563,11 @@ export function createStudioFetchHandler(
             422,
           )
         }
-        const resumed = await getDagRuntime().resumeProcedureDag(
+        await ensureStudioStorageInit()
+        const resolvedVault = await ensureVault()
+        const dagRt = getDagRuntime()
+        if (resolvedVault) dagRt.setVaultIfUnset(resolvedVault)
+        const resumed = await dagRt.resumeProcedureDag(
           decodeURIComponent(dagResumeMatch[1]),
           parsed.data,
         )
@@ -537,6 +635,7 @@ export function createStudioFetchHandler(
             422,
           )
         }
+        await ensureStudioStorageInit()
         const procRuntime = getProcedureRuntime()
         const stream = createUIMessageStream<StudioUIMessage>({
           execute: async ({ writer }) => {
@@ -557,18 +656,77 @@ export function createStudioFetchHandler(
       }
 
       if (req.method === 'GET' && pathname === '/api/studio/runs') {
-        return jsonResponse({ runs: runtime.listRuns() })
+        const activeStorage = await ensureStudioStorageInit()
+        const byId = new Map<string, Record<string, unknown>>()
+
+        if (activeStorage) {
+          const persisted = await activeStorage.listRuns()
+          for (const rec of persisted) {
+            byId.set(rec.runId, formatPersistedRunSummary(rec))
+          }
+        }
+
+        const dagRuns = await getDagRuntime().listDagRunsAsync()
+        for (const d of dagRuns) {
+          byId.set(d.runId, {
+            runId: d.runId,
+            runKind: 'procedure-dag',
+            workspace: d.workspace,
+            blueprintId: d.blueprintId,
+            strata: d.strata,
+            status: d.status,
+            ...(d.suspendedStepPath ? { suspendedStepPath: d.suspendedStepPath } : {}),
+            ...(d.suspendPayload !== undefined ? { suspendPayload: d.suspendPayload } : {}),
+            ...(d.finalResult !== undefined ? { finalResult: d.finalResult } : {}),
+            ...(d.vaultDraftCommitId ? { vaultDraftCommitId: d.vaultDraftCommitId } : {}),
+            ...(d.vaultDraftBranch ? { vaultDraftBranch: d.vaultDraftBranch } : {}),
+            ...(d.error ? { error: d.error } : {}),
+            createdAt: d.createdAt,
+          })
+        }
+
+        const procRuns = await getProcedureRuntime().listRunsAsync()
+        for (const p of procRuns) {
+          byId.set(p.runId, {
+            runId: p.runId,
+            runKind: 'procedure-stage',
+            workspace: p.workspace,
+            blueprintId: p.blueprintId,
+            stageId: p.stageId,
+            status: p.status,
+            ...(p.suspendedStepPath ? { suspendedStepPath: p.suspendedStepPath } : {}),
+            ...(p.suspendPayload !== undefined ? { suspendPayload: p.suspendPayload } : {}),
+            ...(p.finalResult !== undefined ? { finalResult: p.finalResult } : {}),
+            ...(p.error ? { error: p.error } : {}),
+            createdAt: p.createdAt,
+          })
+        }
+
+        const studioRuns = await runtime.listRunsAsync()
+        for (const s of studioRuns) {
+          byId.set(s.runId, s as unknown as Record<string, unknown>)
+        }
+
+        const runs = [...byId.values()].sort((a, b) => {
+          const ca = String(a.createdAt ?? '')
+          const cb = String(b.createdAt ?? '')
+          return ca < cb ? 1 : ca > cb ? -1 : 0
+        })
+        return jsonResponse({ runs })
       }
 
       const runDetailMatch = pathname.match(/^\/api\/studio\/runs\/([^/]+)$/)
       if (req.method === 'GET' && runDetailMatch?.[1]) {
         const runId = decodeURIComponent(runDetailMatch[1])
-        const found = runtime.getRun(runId)
+        const activeStorage = await ensureStudioStorageInit()
+        const found = await runtime.getRunAsync(runId)
         if (found) return jsonResponse(found)
-        const procFound = options?.procedureRuntime?.getRunRecord(runId)
+
+        const procFound = await getProcedureRuntime().getRunRecordAsync(runId)
         if (procFound) {
           return jsonResponse({
             runId: procFound.runId,
+            runKind: 'procedure-stage',
             workspace: procFound.workspace,
             blueprintId: procFound.blueprintId,
             stageId: procFound.stageId,
@@ -577,6 +735,32 @@ export function createStudioFetchHandler(
             finalResult: procFound.finalResult,
             error: procFound.error,
           })
+        }
+
+        const dagFound = await getDagRuntime().getDagRunAsync(runId)
+        if (dagFound) {
+          return jsonResponse({
+            runId: dagFound.runId,
+            runKind: 'procedure-dag',
+            workspace: dagFound.workspace,
+            blueprintId: dagFound.blueprintId,
+            strata: dagFound.strata,
+            status: dagFound.status,
+            suspendedStepPath: dagFound.suspendedStepPath,
+            suspendPayload: dagFound.suspendPayload,
+            finalResult: dagFound.finalResult,
+            vaultDraftCommitId: dagFound.vaultDraftCommitId,
+            vaultDraftBranch: dagFound.vaultDraftBranch,
+            error: dagFound.error,
+            createdAt: dagFound.createdAt,
+          })
+        }
+
+        if (activeStorage) {
+          const persisted = await activeStorage.getRun(runId)
+          if (persisted) {
+            return jsonResponse(formatPersistedRunSummary(persisted))
+          }
         }
         return jsonResponse({ error: 'Run not found' }, 404)
       }
@@ -591,8 +775,9 @@ export function createStudioFetchHandler(
             422,
           )
         }
+        await ensureStudioStorageInit()
         const runId = decodeURIComponent(resumeMatch[1])
-        if (runtime.getRun(runId)) {
+        if (await runtime.getRunAsync(runId)) {
           const summary: ManagedStudioRunSummary = await runtime.resumeRun(runId, parsed.data)
           return jsonResponse(summary)
         }
@@ -617,6 +802,7 @@ export function createStudioFetchHandler(
             422,
           )
         }
+        await ensureStudioStorageInit()
 
         const stream = createUIMessageStream<StudioUIMessage>({
           execute: async ({ writer }) => {
@@ -647,6 +833,7 @@ export function createStudioFetchHandler(
             422,
           )
         }
+        await ensureStudioStorageInit()
 
         const stream = createUIMessageStream<StudioUIMessage>({
           execute: async ({ writer }) => {
@@ -677,7 +864,9 @@ export function createStudioFetchHandler(
         message.startsWith('Either `caseId` or `prompt`')
           ? 400
           : message.startsWith('Unknown procedure DAG runId') ||
+              message.startsWith('Unknown procedure runId') ||
               message.startsWith('Unknown studio runId') ||
+              message.startsWith('Unknown Studio runId') ||
               message.startsWith('Run not found')
             ? 404
             : 500
@@ -695,32 +884,92 @@ async function readNodeRequestBody(req: IncomingMessage): Promise<Buffer | undef
   return Buffer.concat(chunks)
 }
 
-export async function startStudioHttpServer(options: {
+export interface StartStudioHttpServerOptions {
   readonly port?: number
   readonly host?: string
   readonly runtime?: SpecOpsStudioRuntime
   readonly procedureRuntime?: SlotFillingProcedureRuntime
   readonly dagRuntime?: ProcedureDagRuntime
-}): Promise<{
+  readonly storagePath?: string
+  readonly storage?: MastraCompositeStore
+  readonly studioStorage?: StudioStorageBackend
+  readonly vaultDir?: string
+  readonly vault?: SpecVaultManager
+}
+
+export async function startStudioHttpServer(options: StartStudioHttpServerOptions = {}): Promise<{
   readonly server: Server
   readonly baseUrl: string
   readonly runtime: SpecOpsStudioRuntime
   readonly procedureRuntime: SlotFillingProcedureRuntime
   readonly dagRuntime: ProcedureDagRuntime
+  readonly studioStorage?: StudioStorageBackend
+  readonly vault?: SpecVaultManager
   readonly close: () => Promise<void>
 }> {
   const host = options.host ?? '127.0.0.1'
   const port = options.port ?? 8788
-  const runtime = options.runtime ?? createSpecOpsStudioRuntime()
-  const procedureRuntime = options.procedureRuntime ?? createSlotFillingProcedureRuntime({
-    defaultQualityMode: runtime.qualityMode,
-    workspaceDirs: runtime.getWorkspaceDirMap(),
+
+  const studioStorage =
+    options.studioStorage ??
+    options.runtime?.getStudioStorage() ??
+    options.dagRuntime?.getStudioStorage() ??
+    options.procedureRuntime?.getStudioStorage() ??
+    (options.storagePath ? createStudioStorage({ storagePath: options.storagePath }) : undefined)
+  if (studioStorage) {
+    await studioStorage.init()
+  }
+
+  const vault =
+    options.vault ??
+    (options.vaultDir ? await openOrInitVaultFromDir(options.vaultDir) : undefined)
+
+  const effectiveStorage = options.storage ?? studioStorage?.mastraStore
+  const runtime =
+    options.runtime ??
+    createSpecOpsStudioRuntime({
+      ...(effectiveStorage ? { storage: effectiveStorage } : {}),
+      ...(studioStorage ? { studioStorage } : {}),
+    })
+  if (options.runtime && studioStorage) {
+    runtime.configureStudioStorage(studioStorage)
+  }
+
+  const procedureRuntime =
+    options.procedureRuntime ??
+    createSlotFillingProcedureRuntime({
+      defaultQualityMode: runtime.qualityMode,
+      workspaceDirs: runtime.getWorkspaceDirMap(),
+      ...(effectiveStorage ? { storage: effectiveStorage } : {}),
+      ...(studioStorage ? { studioStorage } : {}),
+    })
+  if (options.procedureRuntime && studioStorage) {
+    procedureRuntime.configureStudioStorage(studioStorage)
+  }
+
+  const dagRuntime =
+    options.dagRuntime ??
+    createProcedureDagRuntime({
+      defaultQualityMode: runtime.qualityMode,
+      workspaceDirs: runtime.getWorkspaceDirMap(),
+      ...(effectiveStorage ? { storage: effectiveStorage } : {}),
+      ...(studioStorage ? { studioStorage } : {}),
+      ...(vault ? { vault } : {}),
+    })
+  if (options.dagRuntime && studioStorage) {
+    dagRuntime.configureStudioStorage(studioStorage)
+  }
+  if (options.dagRuntime && vault) {
+    dagRuntime.setVaultIfUnset(vault)
+  }
+
+  const handler = createStudioFetchHandler(runtime, {
+    procedureRuntime,
+    dagRuntime,
+    ...(effectiveStorage ? { storage: effectiveStorage } : {}),
+    ...(studioStorage ? { studioStorage } : {}),
+    ...(vault ? { vault } : {}),
   })
-  const dagRuntime = options.dagRuntime ?? createProcedureDagRuntime({
-    defaultQualityMode: runtime.qualityMode,
-    workspaceDirs: runtime.getWorkspaceDirMap(),
-  })
-  const handler = createStudioFetchHandler(runtime, { procedureRuntime, dagRuntime })
 
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
     try {
@@ -782,12 +1031,65 @@ export async function startStudioHttpServer(options: {
     runtime,
     procedureRuntime,
     dagRuntime,
+    ...(studioStorage ? { studioStorage } : {}),
+    ...(vault ? { vault } : {}),
     close: async () => {
       runtime.dispose()
+      procedureRuntime.dispose()
+      dagRuntime.dispose()
+      await studioStorage?.close()
+      await vault?.close()
       await new Promise<void>((resolveClose, rejectClose) => {
         server.close((err) => (err ? rejectClose(err) : resolveClose()))
       })
     },
+  }
+}
+
+export function parseStudioServerCliArgs(argv: readonly string[]): {
+  readonly port: number
+  readonly host: string
+  readonly storagePath?: string
+  readonly vaultDir?: string
+} {
+  let port = 8788
+  let host = '127.0.0.1'
+  let storagePath: string | undefined
+  let vaultDir: string | undefined
+
+  const readFlag = (name: string): string | undefined => {
+    const eqPrefix = `${name}=`
+    for (let i = 0; i < argv.length; i += 1) {
+      const arg = argv[i]!
+      if (arg === name && argv[i + 1] && !argv[i + 1]!.startsWith('--')) {
+        return argv[i + 1]
+      }
+      if (arg.startsWith(eqPrefix)) {
+        return arg.slice(eqPrefix.length)
+      }
+    }
+    return undefined
+  }
+
+  const rawPort = readFlag('--port')
+  if (rawPort !== undefined) {
+    const parsedPort = Number(rawPort)
+    if (Number.isFinite(parsedPort) && parsedPort >= 0) {
+      port = parsedPort
+    }
+  }
+  const rawHost = readFlag('--host')
+  if (rawHost) host = rawHost
+  const rawStoragePath = readFlag('--storage-path')
+  if (rawStoragePath) storagePath = rawStoragePath
+  const rawVaultDir = readFlag('--vault-dir')
+  if (rawVaultDir) vaultDir = rawVaultDir
+
+  return {
+    port,
+    host,
+    ...(storagePath ? { storagePath } : {}),
+    ...(vaultDir ? { vaultDir } : {}),
   }
 }
 
@@ -797,31 +1099,44 @@ function isExecutedDirectly(): boolean {
 }
 
 if (isExecutedDirectly()) {
-  const portIdx = process.argv.indexOf('--port')
-  const port = portIdx >= 0 ? Number(process.argv[portIdx + 1]) : 8788
+  const cliArgs = parseStudioServerCliArgs(process.argv.slice(2))
   const env = loadEvalEnvironment()
   const telemetry = initLangfuseTelemetry(env)
+  const studioStorage = cliArgs.storagePath
+    ? createStudioStorage({ storagePath: cliArgs.storagePath })
+    : undefined
   const runtime = createSpecOpsStudioRuntime({
     env,
     telemetry,
     defaultQualityMode: 'cost-first',
+    ...(studioStorage ? { studioStorage } : {}),
   })
   const procedureRuntime = createSlotFillingProcedureRuntime({
     env,
     telemetry,
     defaultQualityMode: 'cost-first',
     workspaceDirs: runtime.getWorkspaceDirMap(),
+    ...(studioStorage ? { studioStorage } : {}),
   })
   const dagRuntime = createProcedureDagRuntime({
     env,
     telemetry,
     defaultQualityMode: 'cost-first',
     workspaceDirs: runtime.getWorkspaceDirMap(),
+    ...(studioStorage ? { studioStorage } : {}),
   })
-  startStudioHttpServer({ port, host: '127.0.0.1', runtime, procedureRuntime, dagRuntime })
-    .then(({ baseUrl }) => {
+  startStudioHttpServer({
+    port: cliArgs.port,
+    host: cliArgs.host,
+    runtime,
+    procedureRuntime,
+    dagRuntime,
+    ...(studioStorage ? { studioStorage } : {}),
+    ...(cliArgs.vaultDir ? { vaultDir: cliArgs.vaultDir } : {}),
+  })
+    .then(({ baseUrl, studioStorage: activeStorage, vault }) => {
       console.error(
-        `[studio] Listening on ${baseUrl} (langfuse=${env.langfuse.enabled}, modelPolicy=cost-first)`,
+        `[studio] Listening on ${baseUrl} (langfuse=${env.langfuse.enabled}, persistentStorage=${Boolean(activeStorage?.isPersistent)}, vault=${Boolean(vault)}, modelPolicy=cost-first)`,
       )
     })
     .catch((err) => {
