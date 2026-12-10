@@ -1,5 +1,5 @@
 use crate::hash::blake3_seal_bytes;
-use crate::store::LocalSqliteVaultStore;
+use crate::store::{LocalSqliteVaultStore, VaultStoreError};
 use crate::types::{VaultCommitRecord, VaultRefKind, SPEC_VAULT_SYNC_PROTOCOL};
 use axum::body::Body;
 use axum::extract::State;
@@ -16,6 +16,9 @@ use tokio::net::TcpListener;
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
+const MAX_BODY_BYTES: usize = 128 * 1024 * 1024;
+const MAX_MISSING_DIGESTS: usize = 10_000;
+
 #[derive(Clone)]
 pub struct VaultHttpServerState {
     pub store: Arc<Mutex<LocalSqliteVaultStore>>,
@@ -23,11 +26,51 @@ pub struct VaultHttpServerState {
     pub auth_token: Option<String>,
 }
 
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    let max_len = a.len().max(b.len());
+    let mut diff: usize = a.len() ^ b.len();
+    for i in 0..max_len {
+        let ab = *a.get(i).unwrap_or(&0) as usize;
+        let bb = *b.get(i).unwrap_or(&0) as usize;
+        diff |= ab ^ bb;
+    }
+    diff == 0
+}
+
+fn is_valid_ref_name(name: &str) -> bool {
+    if name.is_empty() || name.len() > 256 {
+        return false;
+    }
+    if name.bytes().any(|b| b < 0x20 || b == 0x7f) || name.contains('\\') {
+        return false;
+    }
+    if name.starts_with('/') || name.ends_with('/') {
+        return false;
+    }
+    name.split('/')
+        .all(|seg| !seg.is_empty() && seg != "." && seg != "..")
+}
+
+fn decode_path_segment(encoded: &str) -> Result<String, Response> {
+    percent_decode_str(encoded)
+        .decode_utf8()
+        .map(|s| s.into_owned())
+        .map_err(|e| {
+            json_resp(
+                StatusCode::BAD_REQUEST,
+                json!({ "error": "INVALID_PATH_ENCODING", "detail": e.to_string() }),
+            )
+        })
+}
+
 fn is_valid_b3(digest: &str) -> bool {
     let Some(hex_part) = digest.strip_prefix("b3:") else {
         return false;
     };
-    hex_part.len() == 64 && hex_part.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    hex_part.len() == 64
+        && hex_part
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 fn json_resp(status: StatusCode, payload: serde_json::Value) -> Response {
@@ -73,8 +116,15 @@ async fn handle_vault_request(
     body: axum::body::Bytes,
 ) -> impl IntoResponse {
     if let Some(expected_token) = &state.auth_token {
-        let auth = headers.get("authorization").and_then(|v| v.to_str().ok());
-        if auth != Some(format!("Bearer {}", expected_token).as_str()) {
+        if expected_token.trim().is_empty() {
+            return json_resp(StatusCode::UNAUTHORIZED, json!({ "error": "UNAUTHORIZED" }));
+        }
+        let auth = headers
+            .get("authorization")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
+        let expected_header = format!("Bearer {}", expected_token);
+        if !constant_time_eq(auth.as_bytes(), expected_header.as_bytes()) {
             return json_resp(StatusCode::UNAUTHORIZED, json!({ "error": "UNAUTHORIZED" }));
         }
     }
@@ -96,7 +146,7 @@ async fn handle_vault_request(
             }
             Err(e) => {
                 return json_resp(
-                    StatusCode::BAD_REQUEST,
+                    StatusCode::INTERNAL_SERVER_ERROR,
                     json!({ "error": "INTERNAL_ERROR", "detail": e.to_string() }),
                 )
             }
@@ -109,7 +159,7 @@ async fn handle_vault_request(
             Ok(refs) => return json_resp(StatusCode::OK, json!(RefsListResponse { refs })),
             Err(e) => {
                 return json_resp(
-                    StatusCode::BAD_REQUEST,
+                    StatusCode::INTERNAL_SERVER_ERROR,
                     json!({ "error": "INTERNAL_ERROR", "detail": e.to_string() }),
                 )
             }
@@ -117,9 +167,15 @@ async fn handle_vault_request(
     }
 
     if let Some(encoded_ref) = pathname.strip_prefix("/v1/vault/refs/") {
-        let ref_name = percent_decode_str(encoded_ref).decode_utf8_lossy().to_string();
-        if ref_name.is_empty() {
-            return json_resp(StatusCode::BAD_REQUEST, json!({ "error": "INVALID_REF_NAME" }));
+        let ref_name = match decode_path_segment(encoded_ref) {
+            Ok(v) => v,
+            Err(resp) => return resp,
+        };
+        if !is_valid_ref_name(&ref_name) {
+            return json_resp(
+                StatusCode::BAD_REQUEST,
+                json!({ "error": "INVALID_REF_NAME" }),
+            );
         }
         if method == Method::GET {
             let guard = state.store.lock().await;
@@ -127,7 +183,7 @@ async fn handle_vault_request(
                 Ok(Some(r)) => json_resp(StatusCode::OK, json!(r)),
                 Ok(None) => json_resp(StatusCode::NOT_FOUND, json!({ "error": "REF_NOT_FOUND" })),
                 Err(e) => json_resp(
-                    StatusCode::BAD_REQUEST,
+                    StatusCode::INTERNAL_SERVER_ERROR,
                     json!({ "error": "INTERNAL_ERROR", "detail": e.to_string() }),
                 ),
             };
@@ -143,7 +199,10 @@ async fn handle_vault_request(
                 }
             };
             if !is_valid_b3(&parsed.commit_id) {
-                return json_resp(StatusCode::BAD_REQUEST, json!({ "error": "INVALID_COMMIT_ID" }));
+                return json_resp(
+                    StatusCode::BAD_REQUEST,
+                    json!({ "error": "INVALID_COMMIT_ID" }),
+                );
             }
             if let Some(exp) = &parsed.expected_commit_id {
                 if !is_valid_b3(exp) {
@@ -169,7 +228,7 @@ async fn handle_vault_request(
                     json_resp(status, json!(cas))
                 }
                 Err(e) => json_resp(
-                    StatusCode::BAD_REQUEST,
+                    StatusCode::INTERNAL_SERVER_ERROR,
                     json!({ "error": "INTERNAL_ERROR", "detail": e.to_string() }),
                 ),
             };
@@ -180,9 +239,21 @@ async fn handle_vault_request(
         let parsed: MissingBlobsBody = match serde_json::from_slice(&body) {
             Ok(v) => v,
             Err(_) => {
-                return json_resp(StatusCode::BAD_REQUEST, json!({ "error": "INVALID_DIGESTS_LIST" }))
+                return json_resp(
+                    StatusCode::BAD_REQUEST,
+                    json!({ "error": "INVALID_DIGESTS_LIST" }),
+                )
             }
         };
+        if parsed.digests.len() > MAX_MISSING_DIGESTS {
+            return json_resp(
+                StatusCode::BAD_REQUEST,
+                json!({
+                    "error": "TOO_MANY_DIGESTS",
+                    "detail": format!("digests length {} exceeds limit {}", parsed.digests.len(), MAX_MISSING_DIGESTS)
+                }),
+            );
+        }
         let guard = state.store.lock().await;
         let mut missing = Vec::new();
         for digest in parsed.digests {
@@ -197,7 +268,7 @@ async fn handle_vault_request(
                 Ok(true) => {}
                 Err(e) => {
                     return json_resp(
-                        StatusCode::BAD_REQUEST,
+                        StatusCode::INTERNAL_SERVER_ERROR,
                         json!({ "error": "INTERNAL_ERROR", "detail": e.to_string() }),
                     )
                 }
@@ -207,9 +278,15 @@ async fn handle_vault_request(
     }
 
     if let Some(encoded_digest) = pathname.strip_prefix("/v1/vault/objects/") {
-        let digest = percent_decode_str(encoded_digest).decode_utf8_lossy().to_string();
+        let digest = match decode_path_segment(encoded_digest) {
+            Ok(v) => v,
+            Err(resp) => return resp,
+        };
         if !is_valid_b3(&digest) {
-            return json_resp(StatusCode::BAD_REQUEST, json!({ "error": "INVALID_DIGEST" }));
+            return json_resp(
+                StatusCode::BAD_REQUEST,
+                json!({ "error": "INVALID_DIGEST" }),
+            );
         }
         if method == Method::GET {
             let hex_part = &digest[3..];
@@ -232,7 +309,7 @@ async fn handle_vault_request(
                     json_resp(StatusCode::NOT_FOUND, json!({ "error": "BLOB_NOT_FOUND" }))
                 }
                 Err(e) => json_resp(
-                    StatusCode::BAD_REQUEST,
+                    StatusCode::INTERNAL_SERVER_ERROR,
                     json!({ "error": "INTERNAL_ERROR", "detail": e.to_string() }),
                 ),
             };
@@ -254,7 +331,7 @@ async fn handle_vault_request(
                 if let Some(parent) = blob_path.parent() {
                     if let Err(e) = tokio::fs::create_dir_all(parent).await {
                         return json_resp(
-                            StatusCode::BAD_REQUEST,
+                            StatusCode::INTERNAL_SERVER_ERROR,
                             json!({ "error": "INTERNAL_ERROR", "detail": e.to_string() }),
                         );
                     }
@@ -262,14 +339,14 @@ async fn handle_vault_request(
                 let tmp_path = blob_path.with_extension(format!("tmp-{}", Uuid::new_v4()));
                 if let Err(e) = tokio::fs::write(&tmp_path, &body).await {
                     return json_resp(
-                        StatusCode::BAD_REQUEST,
+                        StatusCode::INTERNAL_SERVER_ERROR,
                         json!({ "error": "INTERNAL_ERROR", "detail": e.to_string() }),
                     );
                 }
                 if let Err(e) = tokio::fs::rename(&tmp_path, &blob_path).await {
                     let _ = tokio::fs::remove_file(&tmp_path).await;
                     return json_resp(
-                        StatusCode::BAD_REQUEST,
+                        StatusCode::INTERNAL_SERVER_ERROR,
                         json!({ "error": "INTERNAL_ERROR", "detail": e.to_string() }),
                     );
                 }
@@ -294,8 +371,16 @@ async fn handle_vault_request(
                 StatusCode::CREATED,
                 json!({ "ok": true, "commitId": commit.commit_id }),
             ),
-            Err(e) => json_resp(
+            Err(
+                e @ (VaultStoreError::UnsafePath(_)
+                | VaultStoreError::InvalidDigest(_)
+                | VaultStoreError::InvalidPack(_)),
+            ) => json_resp(
                 StatusCode::BAD_REQUEST,
+                json!({ "error": "INVALID_PAYLOAD", "detail": e.to_string() }),
+            ),
+            Err(e) => json_resp(
+                StatusCode::INTERNAL_SERVER_ERROR,
                 json!({ "error": "INTERNAL_ERROR", "detail": e.to_string() }),
             ),
         };
@@ -304,29 +389,44 @@ async fn handle_vault_request(
     if let Some(tail) = pathname.strip_prefix("/v1/vault/commits/") {
         if method == Method::GET {
             if let Some(encoded_id) = tail.strip_suffix("/ancestors") {
-                let commit_id = percent_decode_str(encoded_id).decode_utf8_lossy().to_string();
+                let commit_id = match decode_path_segment(encoded_id) {
+                    Ok(v) => v,
+                    Err(resp) => return resp,
+                };
                 if !is_valid_b3(&commit_id) {
-                    return json_resp(StatusCode::BAD_REQUEST, json!({ "error": "INVALID_COMMIT_ID" }));
+                    return json_resp(
+                        StatusCode::BAD_REQUEST,
+                        json!({ "error": "INVALID_COMMIT_ID" }),
+                    );
                 }
                 let guard = state.store.lock().await;
                 return match guard.get_ancestors(&commit_id) {
                     Ok(ancestors) => json_resp(StatusCode::OK, json!({ "ancestors": ancestors })),
                     Err(e) => json_resp(
-                        StatusCode::BAD_REQUEST,
+                        StatusCode::INTERNAL_SERVER_ERROR,
                         json!({ "error": "INTERNAL_ERROR", "detail": e.to_string() }),
                     ),
                 };
             }
-            let commit_id = percent_decode_str(tail).decode_utf8_lossy().to_string();
+            let commit_id = match decode_path_segment(tail) {
+                Ok(v) => v,
+                Err(resp) => return resp,
+            };
             if !is_valid_b3(&commit_id) {
-                return json_resp(StatusCode::BAD_REQUEST, json!({ "error": "INVALID_COMMIT_ID" }));
+                return json_resp(
+                    StatusCode::BAD_REQUEST,
+                    json!({ "error": "INVALID_COMMIT_ID" }),
+                );
             }
             let guard = state.store.lock().await;
             return match guard.get_commit(&commit_id) {
                 Ok(Some(c)) => json_resp(StatusCode::OK, json!(c)),
-                Ok(None) => json_resp(StatusCode::NOT_FOUND, json!({ "error": "COMMIT_NOT_FOUND" })),
+                Ok(None) => json_resp(
+                    StatusCode::NOT_FOUND,
+                    json!({ "error": "COMMIT_NOT_FOUND" }),
+                ),
                 Err(e) => json_resp(
-                    StatusCode::BAD_REQUEST,
+                    StatusCode::INTERNAL_SERVER_ERROR,
                     json!({ "error": "INTERNAL_ERROR", "detail": e.to_string() }),
                 ),
             };
@@ -341,18 +441,21 @@ pub fn build_vault_router(state: VaultHttpServerState) -> Router {
         .fallback(
             |State(st): State<VaultHttpServerState>, req: Request<Body>| async move {
                 let (parts, body) = req.into_parts();
-                let bytes = axum::body::to_bytes(body, 128 * 1024 * 1024)
+                let bytes = match axum::body::to_bytes(body, MAX_BODY_BYTES).await {
+                    Ok(b) => b,
+                    Err(e) => {
+                        return json_resp(
+                            StatusCode::PAYLOAD_TOO_LARGE,
+                            json!({
+                                "error": "PAYLOAD_TOO_LARGE",
+                                "detail": e.to_string(),
+                            }),
+                        );
+                    }
+                };
+                handle_vault_request(State(st), parts.method, parts.uri, parts.headers, bytes)
                     .await
-                    .unwrap_or_default();
-                handle_vault_request(
-                    State(st),
-                    parts.method,
-                    parts.uri,
-                    parts.headers,
-                    bytes,
-                )
-                .await
-                .into_response()
+                    .into_response()
             },
         )
         .with_state(state)

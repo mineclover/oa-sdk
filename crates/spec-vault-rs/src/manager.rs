@@ -6,10 +6,10 @@ use crate::hash::{
 use crate::scanner::{scan_workspace, WorkspaceScanOptions};
 use crate::store::{LocalSqliteVaultStore, VaultStoreError};
 use crate::types::{
-    AuthoringSpecIr, VaultCommitDiffReport, VaultCommitRecord, VaultConfig,
-    VaultProvenance, VaultProvenanceSource, VaultRefKind, VaultRefRecord, VaultRemoteConfig,
-    VaultRemoteKind, VaultRemoteSyncMode, VaultRemoteSyncOutcome, VaultStatusReport,
-    SPEC_VAULT_COMMIT_FORMAT, SPEC_VAULT_CONFIG_FORMAT, SPEC_VAULT_SYNC_PROTOCOL,
+    AuthoringSpecIr, VaultCommitDiffReport, VaultCommitRecord, VaultConfig, VaultProvenance,
+    VaultProvenanceSource, VaultRefKind, VaultRefRecord, VaultRemoteConfig, VaultRemoteKind,
+    VaultRemoteSyncMode, VaultRemoteSyncOutcome, VaultStatusReport, SPEC_VAULT_COMMIT_FORMAT,
+    SPEC_VAULT_CONFIG_FORMAT, SPEC_VAULT_SYNC_PROTOCOL,
 };
 use chrono::Utc;
 use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
@@ -128,7 +128,10 @@ impl SpecVaultManager {
                 workspace_root_hint: Some(ws.to_string_lossy().to_string()),
                 remotes: Vec::new(),
             };
-            fs::write(&config_path, format!("{}\n", serde_json::to_string_pretty(&cfg)?))?;
+            fs::write(
+                &config_path,
+                format!("{}\n", serde_json::to_string_pretty(&cfg)?),
+            )?;
             cfg
         };
 
@@ -184,7 +187,10 @@ impl SpecVaultManager {
             .unwrap_or_else(|| self.config.default_branch.clone()))
     }
 
-    pub fn add_remote(&mut self, remote: VaultRemoteConfig) -> Result<&VaultConfig, VaultManagerError> {
+    pub fn add_remote(
+        &mut self,
+        remote: VaultRemoteConfig,
+    ) -> Result<&VaultConfig, VaultManagerError> {
         self.config.remotes.retain(|r| r.name != remote.name);
         self.config.remotes.push(remote);
         self.save_config()?;
@@ -200,11 +206,9 @@ impl SpecVaultManager {
                 .cloned()
                 .ok_or_else(|| VaultManagerError::Invalid(format!("Unknown vault remote '{}'.", n)))
         } else {
-            self.config
-                .remotes
-                .first()
-                .cloned()
-                .ok_or_else(|| VaultManagerError::Invalid("No remotes configured in Spec Vault.".to_string()))
+            self.config.remotes.first().cloned().ok_or_else(|| {
+                VaultManagerError::Invalid("No remotes configured in Spec Vault.".to_string())
+            })
         }
     }
 
@@ -214,7 +218,10 @@ impl SpecVaultManager {
         }
         if ref_or_id == "HEAD" {
             let b = self.active_branch()?;
-            return Ok(self.store.get_ref(&branch_ref_name(&b))?.map(|r| r.commit_id));
+            return Ok(self
+                .store
+                .get_ref(&branch_ref_name(&b))?
+                .map(|r| r.commit_id));
         }
         if let Some(r) = self.store.get_ref(ref_or_id)? {
             return Ok(Some(r.commit_id));
@@ -228,17 +235,24 @@ impl SpecVaultManager {
         Ok(None)
     }
 
-    pub fn resolve_commit(&self, ref_or_id: &str) -> Result<Option<VaultCommitRecord>, VaultManagerError> {
+    pub fn resolve_commit(
+        &self,
+        ref_or_id: &str,
+    ) -> Result<Option<VaultCommitRecord>, VaultManagerError> {
         let Some(cid) = self.resolve_commit_id(ref_or_id)? else {
             return Ok(None);
         };
         Ok(self.store.get_commit(&cid)?)
     }
 
-    pub fn create_branch(&mut self, branch: &str, from_ref: &str) -> Result<VaultRefRecord, VaultManagerError> {
-        let cid = self
-            .resolve_commit_id(from_ref)?
-            .ok_or_else(|| VaultManagerError::Invalid(format!("Source ref '{}' has no commit.", from_ref)))?;
+    pub fn create_branch(
+        &mut self,
+        branch: &str,
+        from_ref: &str,
+    ) -> Result<VaultRefRecord, VaultManagerError> {
+        let cid = self.resolve_commit_id(from_ref)?.ok_or_else(|| {
+            VaultManagerError::Invalid(format!("Source ref '{}' has no commit.", from_ref))
+        })?;
         let rname = branch_ref_name(branch);
         let cas = self
             .store
@@ -253,10 +267,14 @@ impl SpecVaultManager {
         Ok(self.store.get_ref(&rname)?.unwrap())
     }
 
-    pub fn create_tag(&mut self, tag: &str, target_ref: &str) -> Result<VaultRefRecord, VaultManagerError> {
-        let cid = self
-            .resolve_commit_id(target_ref)?
-            .ok_or_else(|| VaultManagerError::Invalid(format!("Target ref '{}' has no commit.", target_ref)))?;
+    pub fn create_tag(
+        &mut self,
+        tag: &str,
+        target_ref: &str,
+    ) -> Result<VaultRefRecord, VaultManagerError> {
+        let cid = self.resolve_commit_id(target_ref)?.ok_or_else(|| {
+            VaultManagerError::Invalid(format!("Target ref '{}' has no commit.", target_ref))
+        })?;
         let rname = tag_ref_name(tag);
         let cas = self
             .store
@@ -391,9 +409,12 @@ impl SpecVaultManager {
         for tag in &input.tags {
             let tname = tag_ref_name(tag);
             let existing = self.store.get_ref(&tname)?.map(|r| r.commit_id);
-            let _ = self
-                .store
-                .update_ref_cas(&tname, VaultRefKind::Tag, &commit_id, existing.as_deref())?;
+            let _ = self.store.update_ref_cas(
+                &tname,
+                VaultRefKind::Tag,
+                &commit_id,
+                existing.as_deref(),
+            )?;
         }
 
         let mut remote_outcomes = Vec::new();
@@ -405,7 +426,9 @@ impl SpecVaultManager {
                 }
                 match self.push(Some(&remote.name), Some(&branch)) {
                     Ok(outcome) => {
-                        if remote.sync_mode == VaultRemoteSyncMode::Mirror && outcome.status == "conflict" {
+                        if remote.sync_mode == VaultRemoteSyncMode::Mirror
+                            && outcome.status == "conflict"
+                        {
                             return Err(VaultManagerError::Invalid(format!(
                                 "Mirror remote '{}' conflict on '{}'",
                                 remote.name, branch
@@ -452,7 +475,12 @@ impl SpecVaultManager {
         };
         let tracked: BTreeMap<String, String> = head_commit
             .as_ref()
-            .map(|c| c.files.iter().map(|f| (f.path.clone(), f.digest.clone())).collect())
+            .map(|c| {
+                c.files
+                    .iter()
+                    .map(|f| (f.path.clone(), f.digest.clone()))
+                    .collect()
+            })
             .unwrap_or_default();
         let scan_out = scan_workspace(
             &self.workspace_dir,
@@ -495,7 +523,11 @@ impl SpecVaultManager {
         })
     }
 
-    pub fn log(&self, branch: Option<&str>, limit: usize) -> Result<Vec<VaultCommitRecord>, VaultManagerError> {
+    pub fn log(
+        &self,
+        branch: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<VaultCommitRecord>, VaultManagerError> {
         Ok(self.store.list_commits(branch, limit)?)
     }
 
@@ -505,9 +537,9 @@ impl SpecVaultManager {
         target_ref: &str,
     ) -> Result<VaultCommitDiffReport, VaultManagerError> {
         let base_commit = self.resolve_commit(base_ref)?;
-        let target_commit = self
-            .resolve_commit(target_ref)?
-            .ok_or_else(|| VaultManagerError::Invalid(format!("Target ref '{}' not found.", target_ref)))?;
+        let target_commit = self.resolve_commit(target_ref)?.ok_or_else(|| {
+            VaultManagerError::Invalid(format!("Target ref '{}' not found.", target_ref))
+        })?;
         let base_ir = match &base_commit {
             Some(c) => self.store.load_ir_from_commit(c)?,
             None => None,
@@ -530,9 +562,9 @@ impl SpecVaultManager {
         section_id: Option<&str>,
         clean_extra_files: bool,
     ) -> Result<RestoreSnapshotOutput, VaultManagerError> {
-        let commit = self
-            .resolve_commit(ref_or_id)?
-            .ok_or_else(|| VaultManagerError::Invalid(format!("Snapshot '{}' not found.", ref_or_id)))?;
+        let commit = self.resolve_commit(ref_or_id)?.ok_or_else(|| {
+            VaultManagerError::Invalid(format!("Snapshot '{}' not found.", ref_or_id))
+        })?;
 
         let resolve_safe_dest = |rel: &str| -> Result<PathBuf, VaultManagerError> {
             validate_safe_rel_path(rel).map_err(VaultManagerError::Invalid)?;
@@ -548,21 +580,17 @@ impl SpecVaultManager {
 
         if let (Some(fp), Some(sec_id)) = (file_path, section_id) {
             let dest = resolve_safe_dest(fp)?;
-            let fentry = commit
-                .files
-                .iter()
-                .find(|f| f.path == fp)
-                .ok_or_else(|| VaultManagerError::Invalid(format!("File '{}' missing in snapshot.", fp)))?;
-            let blob = self
-                .store
-                .get_blob(&fentry.digest)?
-                .ok_or_else(|| VaultManagerError::Invalid(format!("Blob '{}' missing.", fentry.digest)))?;
+            let fentry = commit.files.iter().find(|f| f.path == fp).ok_or_else(|| {
+                VaultManagerError::Invalid(format!("File '{}' missing in snapshot.", fp))
+            })?;
+            let blob = self.store.get_blob(&fentry.digest)?.ok_or_else(|| {
+                VaultManagerError::Invalid(format!("Blob '{}' missing.", fentry.digest))
+            })?;
             let hist_text = String::from_utf8_lossy(&blob).replace("\r\n", "\n");
             let hist_spans = parse_markdown_sections_with_spans(&hist_text);
-            let hist_span = hist_spans
-                .iter()
-                .find(|s| s.id == sec_id)
-                .ok_or_else(|| VaultManagerError::Invalid(format!("Section '{}' not found.", sec_id)))?;
+            let hist_span = hist_spans.iter().find(|s| s.id == sec_id).ok_or_else(|| {
+                VaultManagerError::Invalid(format!("Section '{}' not found.", sec_id))
+            })?;
             let hist_lines: Vec<&str> = hist_text.split('\n').collect();
             let historical_section_text =
                 hist_lines[(hist_span.start_line - 1)..hist_span.end_line].join("\n");
@@ -587,7 +615,11 @@ impl SpecVaultManager {
                     combined.extend_from_slice(&current_lines[cs.end_line..]);
                     combined.join("\n")
                 } else {
-                    format!("{}\n\n{}\n", current_text.trim_end(), historical_section_text)
+                    format!(
+                        "{}\n\n{}\n",
+                        current_text.trim_end(),
+                        historical_section_text
+                    )
                 };
                 fs::write(&dest, updated)?;
             }
@@ -644,7 +676,10 @@ impl SpecVaultManager {
         })
     }
 
-    fn build_http_client(&self, remote: &VaultRemoteConfig) -> Result<(HttpClient, Option<String>), VaultManagerError> {
+    fn build_http_client(
+        &self,
+        remote: &VaultRemoteConfig,
+    ) -> Result<(HttpClient, Option<String>), VaultManagerError> {
         let timeout = Duration::from_millis(remote.timeout_ms.unwrap_or(15_000));
         let client = HttpClient::builder()
             .timeout(timeout)
@@ -664,19 +699,124 @@ impl SpecVaultManager {
         token: Option<&str>,
         ref_name: &str,
     ) -> Result<Option<VaultRefRecord>, VaultManagerError> {
-        let url = format!("{}/v1/vault/refs/{}", endpoint.trim_end_matches('/'), encode_uri_component(ref_name));
-        let mut req = client.get(&url).header("x-spec-vault-protocol", SPEC_VAULT_SYNC_PROTOCOL);
+        let url = format!(
+            "{}/v1/vault/refs/{}",
+            endpoint.trim_end_matches('/'),
+            encode_uri_component(ref_name)
+        );
+        let mut req = client
+            .get(&url)
+            .header("x-spec-vault-protocol", SPEC_VAULT_SYNC_PROTOCOL);
         if let Some(t) = token {
             req = req.bearer_auth(t);
         }
-        let resp = req.send().map_err(|e| VaultManagerError::RemoteUnavailable(e.to_string()))?;
+        let resp = req
+            .send()
+            .map_err(|e| VaultManagerError::RemoteUnavailable(e.to_string()))?;
         if resp.status().as_u16() == 404 {
             return Ok(None);
         }
         if !resp.status().is_success() {
-            return Err(VaultManagerError::Invalid(format!("HTTP {} getting ref", resp.status())));
+            return Err(VaultManagerError::Invalid(format!(
+                "HTTP {} getting ref",
+                resp.status()
+            )));
         }
-        Ok(Some(resp.json().map_err(|e| VaultManagerError::Invalid(e.to_string()))?))
+        Ok(Some(
+            resp.json()
+                .map_err(|e| VaultManagerError::Invalid(e.to_string()))?,
+        ))
+    }
+
+    fn http_get_ancestors(
+        &self,
+        client: &HttpClient,
+        endpoint: &str,
+        token: Option<&str>,
+        commit_id: &str,
+    ) -> Result<Vec<String>, VaultManagerError> {
+        let anc_url = format!(
+            "{}/v1/vault/commits/{}/ancestors",
+            endpoint.trim_end_matches('/'),
+            encode_uri_component(commit_id)
+        );
+        let mut areq = client
+            .get(&anc_url)
+            .header("x-spec-vault-protocol", SPEC_VAULT_SYNC_PROTOCOL);
+        if let Some(t) = token {
+            areq = areq.bearer_auth(t);
+        }
+        let aresp = areq
+            .send()
+            .map_err(|e| VaultManagerError::RemoteUnavailable(e.to_string()))?;
+        if aresp.status().as_u16() == 404 {
+            return Ok(Vec::new());
+        }
+        if !aresp.status().is_success() {
+            let status = aresp.status();
+            let detail = aresp.text().unwrap_or_default();
+            return Err(VaultManagerError::Invalid(format!(
+                "HTTP {} getting ancestors for {}: {}",
+                status,
+                commit_id,
+                detail.chars().take(256).collect::<String>()
+            )));
+        }
+        let anc_val: Value = aresp
+            .json()
+            .map_err(|e| VaultManagerError::Invalid(e.to_string()))?;
+        let arr = anc_val
+            .get("ancestors")
+            .and_then(|v| v.as_array())
+            .ok_or_else(|| {
+                VaultManagerError::Invalid(format!(
+                    "Malformed ancestors response for {}",
+                    commit_id
+                ))
+            })?;
+        let mut out = Vec::with_capacity(arr.len());
+        for item in arr {
+            let s = item.as_str().ok_or_else(|| {
+                VaultManagerError::Invalid(format!("Non-string ancestor entry for {}", commit_id))
+            })?;
+            out.push(s.to_string());
+        }
+        Ok(out)
+    }
+
+    fn topo_order_commits(missing: BTreeMap<String, VaultCommitRecord>) -> Vec<VaultCommitRecord> {
+        fn visit(
+            cid: &str,
+            missing: &BTreeMap<String, VaultCommitRecord>,
+            emitted: &mut BTreeSet<String>,
+            visiting: &mut BTreeSet<String>,
+            out: &mut Vec<VaultCommitRecord>,
+        ) {
+            if emitted.contains(cid) || visiting.contains(cid) {
+                return;
+            }
+            let Some(rec) = missing.get(cid) else {
+                return;
+            };
+            visiting.insert(cid.to_string());
+            for parent in &rec.parents {
+                if missing.contains_key(parent) {
+                    visit(parent, missing, emitted, visiting, out);
+                }
+            }
+            visiting.remove(cid);
+            emitted.insert(cid.to_string());
+            out.push(rec.clone());
+        }
+
+        let mut emitted = BTreeSet::new();
+        let mut visiting = BTreeSet::new();
+        let mut out = Vec::with_capacity(missing.len());
+        let keys: Vec<String> = missing.keys().cloned().collect();
+        for cid in keys {
+            visit(&cid, &missing, &mut emitted, &mut visiting, &mut out);
+        }
+        out
     }
 
     pub fn push(
@@ -690,10 +830,9 @@ impl SpecVaultManager {
             None => self.active_branch()?,
         };
         let ref_name = branch_ref_name(&branch_name);
-        let local_ref = self
-            .store
-            .get_ref(&ref_name)?
-            .ok_or_else(|| VaultManagerError::Invalid(format!("Branch '{}' has no commits.", branch_name)))?;
+        let local_ref = self.store.get_ref(&ref_name)?.ok_or_else(|| {
+            VaultManagerError::Invalid(format!("Branch '{}' has no commits.", branch_name))
+        })?;
         let local_tip = local_ref.commit_id;
 
         if remote.kind == VaultRemoteKind::LocalDir {
@@ -730,39 +869,58 @@ impl SpecVaultManager {
                     });
                 }
             }
-            let mut to_push = Vec::new();
+            let mut remote_known: BTreeSet<String> = match &remote_tip {
+                Some(rtip) => rstore.get_ancestors(rtip)?.into_iter().collect(),
+                None => BTreeSet::new(),
+            };
+            let mut missing_map: BTreeMap<String, VaultCommitRecord> = BTreeMap::new();
             for cid in ancestors {
-                if remote_tip.as_deref() == Some(&cid) {
-                    break;
+                if remote_known.contains(&cid) {
+                    continue;
                 }
-                if rstore.get_commit(&cid)?.is_none() {
-                    if let Some(c) = self.store.get_commit(&cid)? {
-                        to_push.push(c);
-                    }
+                if rstore.get_commit(&cid)?.is_some() {
+                    remote_known.insert(cid);
+                    continue;
+                }
+                if let Some(c) = self.store.get_commit(&cid)? {
+                    missing_map.insert(cid, c);
                 }
             }
-            to_push.reverse();
+            let to_push = Self::topo_order_commits(missing_map);
             let mut uploaded_blobs = 0usize;
             for c in &to_push {
                 for f in &c.files {
                     if !rstore.has_blob(&f.digest)? {
-                        if let Some(bytes) = self.store.get_blob(&f.digest)? {
-                            rstore.put_blob(&bytes, Some(&f.digest))?;
-                            uploaded_blobs += 1;
-                        }
+                        let bytes = self.store.get_blob(&f.digest)?.ok_or_else(|| {
+                            VaultManagerError::Invalid(format!(
+                                "Missing local blob {} during local-dir push",
+                                f.digest
+                            ))
+                        })?;
+                        rstore.put_blob(&bytes, Some(&f.digest))?;
+                        uploaded_blobs += 1;
                     }
                 }
                 if let Some(ir) = &c.ir_digest {
                     if !rstore.has_blob(ir)? {
-                        if let Some(bytes) = self.store.get_blob(ir)? {
-                            rstore.put_blob(&bytes, Some(ir))?;
-                            uploaded_blobs += 1;
-                        }
+                        let bytes = self.store.get_blob(ir)?.ok_or_else(|| {
+                            VaultManagerError::Invalid(format!(
+                                "Missing local IR blob {} during local-dir push",
+                                ir
+                            ))
+                        })?;
+                        rstore.put_blob(&bytes, Some(ir))?;
+                        uploaded_blobs += 1;
                     }
                 }
                 rstore.put_commit(c)?;
             }
-            let cas = rstore.update_ref_cas(&ref_name, VaultRefKind::Branch, &local_tip, remote_tip.as_deref())?;
+            let cas = rstore.update_ref_cas(
+                &ref_name,
+                VaultRefKind::Branch,
+                &local_tip,
+                remote_tip.as_deref(),
+            )?;
             if !cas.ok {
                 return Ok(VaultRemoteSyncOutcome {
                     remote: remote.name,
@@ -830,24 +988,50 @@ impl SpecVaultManager {
             }
         }
 
-        let mut commits_to_push = Vec::new();
+        let mut remote_known: BTreeSet<String> = match &remote_tip {
+            Some(rtip) => self
+                .http_get_ancestors(&client, &endpoint, token.as_deref(), rtip)?
+                .into_iter()
+                .collect(),
+            None => BTreeSet::new(),
+        };
+        let mut missing_map: BTreeMap<String, VaultCommitRecord> = BTreeMap::new();
         for cid in &ancestors {
-            if remote_tip.as_deref() == Some(cid.as_str()) {
-                break;
+            if remote_known.contains(cid) {
+                continue;
             }
-            let commit_url = format!("{}/v1/vault/commits/{}", endpoint, encode_uri_component(cid));
-            let mut req = client.get(&commit_url).header("x-spec-vault-protocol", SPEC_VAULT_SYNC_PROTOCOL);
+            let commit_url = format!(
+                "{}/v1/vault/commits/{}",
+                endpoint,
+                encode_uri_component(cid)
+            );
+            let mut req = client
+                .get(&commit_url)
+                .header("x-spec-vault-protocol", SPEC_VAULT_SYNC_PROTOCOL);
             if let Some(t) = &token {
                 req = req.bearer_auth(t);
             }
-            let resp = req.send().map_err(|e| VaultManagerError::RemoteUnavailable(e.to_string()))?;
+            let resp = req
+                .send()
+                .map_err(|e| VaultManagerError::RemoteUnavailable(e.to_string()))?;
             if resp.status().as_u16() == 404 {
                 if let Some(c) = self.store.get_commit(cid)? {
-                    commits_to_push.push(c);
+                    missing_map.insert(cid.clone(), c);
                 }
+            } else if resp.status().is_success() {
+                remote_known.insert(cid.clone());
+            } else {
+                let status = resp.status();
+                let detail = resp.text().unwrap_or_default();
+                return Err(VaultManagerError::Invalid(format!(
+                    "HTTP {} checking remote commit {}: {}",
+                    status,
+                    cid,
+                    detail.chars().take(256).collect::<String>()
+                )));
             }
         }
-        commits_to_push.reverse();
+        let commits_to_push = Self::topo_order_commits(missing_map);
 
         let mut digests = BTreeSet::new();
         for c in &commits_to_push {
@@ -869,31 +1053,58 @@ impl SpecVaultManager {
             if let Some(t) = &token {
                 req = req.bearer_auth(t);
             }
-            let resp = req.send().map_err(|e| VaultManagerError::RemoteUnavailable(e.to_string()))?;
-            let missing_body: Value = resp.json().map_err(|e| VaultManagerError::Invalid(e.to_string()))?;
-            if let Some(arr) = missing_body.get("missing").and_then(|v| v.as_array()) {
-                for item in arr {
-                    if let Some(d) = item.as_str() {
-                        let bytes = self
-                            .store
-                            .get_blob(d)?
-                            .ok_or_else(|| VaultManagerError::Invalid(format!("Missing local blob {}", d)))?;
-                        let put_url = format!("{}/v1/vault/objects/{}", endpoint, encode_uri_component(d));
-                        let mut preq = client
-                            .put(&put_url)
-                            .header("content-type", "application/octet-stream")
-                            .header("x-spec-vault-protocol", SPEC_VAULT_SYNC_PROTOCOL)
-                            .body(bytes);
-                        if let Some(t) = &token {
-                            preq = preq.bearer_auth(t);
-                        }
-                        let presp = preq.send().map_err(|e| VaultManagerError::RemoteUnavailable(e.to_string()))?;
-                        if !presp.status().is_success() {
-                            return Err(VaultManagerError::Invalid(format!("HTTP {} putting blob {}", presp.status(), d)));
-                        }
-                        uploaded_blobs += 1;
-                    }
+            let resp = req
+                .send()
+                .map_err(|e| VaultManagerError::RemoteUnavailable(e.to_string()))?;
+            if !resp.status().is_success() {
+                let status = resp.status();
+                let detail = resp.text().unwrap_or_default();
+                return Err(VaultManagerError::Invalid(format!(
+                    "HTTP {} negotiating missing blobs: {}",
+                    status,
+                    detail.chars().take(256).collect::<String>()
+                )));
+            }
+            let missing_body: Value = resp
+                .json()
+                .map_err(|e| VaultManagerError::Invalid(e.to_string()))?;
+            let arr = missing_body
+                .get("missing")
+                .and_then(|v| v.as_array())
+                .ok_or_else(|| {
+                    VaultManagerError::Invalid(
+                        "Malformed missing blobs response from remote".to_string(),
+                    )
+                })?;
+            for item in arr {
+                let d = item.as_str().ok_or_else(|| {
+                    VaultManagerError::Invalid(
+                        "Non-string digest in missing blobs response".to_string(),
+                    )
+                })?;
+                let bytes = self.store.get_blob(d)?.ok_or_else(|| {
+                    VaultManagerError::Invalid(format!("Missing local blob {}", d))
+                })?;
+                let put_url = format!("{}/v1/vault/objects/{}", endpoint, encode_uri_component(d));
+                let mut preq = client
+                    .put(&put_url)
+                    .header("content-type", "application/octet-stream")
+                    .header("x-spec-vault-protocol", SPEC_VAULT_SYNC_PROTOCOL)
+                    .body(bytes);
+                if let Some(t) = &token {
+                    preq = preq.bearer_auth(t);
                 }
+                let presp = preq
+                    .send()
+                    .map_err(|e| VaultManagerError::RemoteUnavailable(e.to_string()))?;
+                if !presp.status().is_success() {
+                    return Err(VaultManagerError::Invalid(format!(
+                        "HTTP {} putting blob {}",
+                        presp.status(),
+                        d
+                    )));
+                }
+                uploaded_blobs += 1;
             }
         }
 
@@ -906,13 +1117,22 @@ impl SpecVaultManager {
             if let Some(t) = &token {
                 req = req.bearer_auth(t);
             }
-            let resp = req.send().map_err(|e| VaultManagerError::RemoteUnavailable(e.to_string()))?;
+            let resp = req
+                .send()
+                .map_err(|e| VaultManagerError::RemoteUnavailable(e.to_string()))?;
             if !resp.status().is_success() {
-                return Err(VaultManagerError::Invalid(format!("HTTP {} putting commit", resp.status())));
+                return Err(VaultManagerError::Invalid(format!(
+                    "HTTP {} putting commit",
+                    resp.status()
+                )));
             }
         }
 
-        let cas_url = format!("{}/v1/vault/refs/{}", endpoint, encode_uri_component(&ref_name));
+        let cas_url = format!(
+            "{}/v1/vault/refs/{}",
+            endpoint,
+            encode_uri_component(&ref_name)
+        );
         let mut creq = client
             .post(&cas_url)
             .header("x-spec-vault-protocol", SPEC_VAULT_SYNC_PROTOCOL)
@@ -924,23 +1144,49 @@ impl SpecVaultManager {
         if let Some(t) = &token {
             creq = creq.bearer_auth(t);
         }
-        let cresp = creq.send().map_err(|e| VaultManagerError::RemoteUnavailable(e.to_string()))?;
-        let status_code = cresp.status().as_u16();
-        let cas_val: Value = cresp.json().map_err(|e| VaultManagerError::Invalid(e.to_string()))?;
-        let cas_ok = cas_val.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
-        if status_code == 409 || !cas_ok {
+        let cresp = creq
+            .send()
+            .map_err(|e| VaultManagerError::RemoteUnavailable(e.to_string()))?;
+        let status = cresp.status();
+        let status_code = status.as_u16();
+        if status_code == 409 {
+            let cas_val: Value = cresp
+                .json()
+                .map_err(|e| VaultManagerError::Invalid(e.to_string()))?;
             return Ok(VaultRemoteSyncOutcome {
                 remote: remote.name,
                 action: "push".to_string(),
                 status: "conflict".to_string(),
                 local_commit_id: Some(local_tip),
-                remote_commit_id: cas_val.get("previousCommitId").and_then(|v| v.as_str()).map(String::from),
+                remote_commit_id: cas_val
+                    .get("previousCommitId")
+                    .and_then(|v| v.as_str())
+                    .map(String::from),
                 uploaded_blobs,
                 downloaded_blobs: 0,
                 uploaded_commits: commits_to_push.len(),
                 downloaded_commits: 0,
                 detail: Some("CONFLICT_DIVERGED_REF: HTTP 409 CAS mismatch".to_string()),
             });
+        }
+        if !status.is_success() {
+            let detail = cresp.text().unwrap_or_default();
+            return Err(VaultManagerError::Invalid(format!(
+                "HTTP {} updating ref {}: {}",
+                status,
+                ref_name,
+                detail.chars().take(256).collect::<String>()
+            )));
+        }
+        let cas_val: Value = cresp
+            .json()
+            .map_err(|e| VaultManagerError::Invalid(e.to_string()))?;
+        let cas_ok = cas_val.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
+        if !cas_ok {
+            return Err(VaultManagerError::Invalid(format!(
+                "Unexpected non-ok CAS response with HTTP {} for ref {}",
+                status_code, ref_name
+            )));
         }
 
         let tname = remote_tracking_ref_name(&remote.name, &branch_name);
@@ -1009,18 +1255,26 @@ impl SpecVaultManager {
             for c in &missing_commits {
                 for f in &c.files {
                     if !self.store.has_blob(&f.digest)? {
-                        if let Some(bytes) = rstore.get_blob(&f.digest)? {
-                            self.store.put_blob(&bytes, Some(&f.digest))?;
-                            downloaded_blobs += 1;
-                        }
+                        let bytes = rstore.get_blob(&f.digest)?.ok_or_else(|| {
+                            VaultManagerError::Invalid(format!(
+                                "Missing remote blob {} during local-dir fetch",
+                                f.digest
+                            ))
+                        })?;
+                        self.store.put_blob(&bytes, Some(&f.digest))?;
+                        downloaded_blobs += 1;
                     }
                 }
                 if let Some(ir) = &c.ir_digest {
                     if !self.store.has_blob(ir)? {
-                        if let Some(bytes) = rstore.get_blob(ir)? {
-                            self.store.put_blob(&bytes, Some(ir))?;
-                            downloaded_blobs += 1;
-                        }
+                        let bytes = rstore.get_blob(ir)?.ok_or_else(|| {
+                            VaultManagerError::Invalid(format!(
+                                "Missing remote IR blob {} during local-dir fetch",
+                                ir
+                            ))
+                        })?;
+                        self.store.put_blob(&bytes, Some(ir))?;
+                        downloaded_blobs += 1;
                     }
                 }
                 self.store.put_commit(c)?;
@@ -1036,7 +1290,12 @@ impl SpecVaultManager {
             return Ok(VaultRemoteSyncOutcome {
                 remote: remote.name,
                 action: "fetch".to_string(),
-                status: if missing_commits.is_empty() { "up-to-date" } else { "synced" }.to_string(),
+                status: if missing_commits.is_empty() {
+                    "up-to-date"
+                } else {
+                    "synced"
+                }
+                .to_string(),
                 local_commit_id: local_tip,
                 remote_commit_id: Some(rref.commit_id),
                 uploaded_blobs: 0,
@@ -1064,36 +1323,50 @@ impl SpecVaultManager {
             });
         };
 
-        let anc_url = format!("{}/v1/vault/commits/{}/ancestors", endpoint, encode_uri_component(&rref.commit_id));
-        let mut areq = client.get(&anc_url).header("x-spec-vault-protocol", SPEC_VAULT_SYNC_PROTOCOL);
-        if let Some(t) = &token {
-            areq = areq.bearer_auth(t);
+        let ancestors =
+            self.http_get_ancestors(&client, &endpoint, token.as_deref(), &rref.commit_id)?;
+        if ancestors.is_empty() {
+            return Err(VaultManagerError::Invalid(format!(
+                "Remote returned empty ancestor chain for ref tip {}",
+                rref.commit_id
+            )));
         }
-        let aresp = areq.send().map_err(|e| VaultManagerError::RemoteUnavailable(e.to_string()))?;
-        let anc_val: Value = aresp.json().map_err(|e| VaultManagerError::Invalid(e.to_string()))?;
-        let ancestors: Vec<String> = anc_val
-            .get("ancestors")
-            .and_then(|v| v.as_array())
-            .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
-            .unwrap_or_default();
 
-        let mut missing_commits = Vec::new();
+        let mut missing_map: BTreeMap<String, VaultCommitRecord> = BTreeMap::new();
         for cid in &ancestors {
             if self.store.get_commit(cid)?.is_some() {
                 continue;
             }
-            let curl = format!("{}/v1/vault/commits/{}", endpoint, encode_uri_component(cid));
-            let mut creq = client.get(&curl).header("x-spec-vault-protocol", SPEC_VAULT_SYNC_PROTOCOL);
+            let curl = format!(
+                "{}/v1/vault/commits/{}",
+                endpoint,
+                encode_uri_component(cid)
+            );
+            let mut creq = client
+                .get(&curl)
+                .header("x-spec-vault-protocol", SPEC_VAULT_SYNC_PROTOCOL);
             if let Some(t) = &token {
                 creq = creq.bearer_auth(t);
             }
-            let cresp = creq.send().map_err(|e| VaultManagerError::RemoteUnavailable(e.to_string()))?;
-            if cresp.status().is_success() {
-                let c: VaultCommitRecord = cresp.json().map_err(|e| VaultManagerError::Invalid(e.to_string()))?;
-                missing_commits.push(c);
+            let cresp = creq
+                .send()
+                .map_err(|e| VaultManagerError::RemoteUnavailable(e.to_string()))?;
+            if !cresp.status().is_success() {
+                let status = cresp.status();
+                let detail = cresp.text().unwrap_or_default();
+                return Err(VaultManagerError::Invalid(format!(
+                    "HTTP {} fetching commit {}: {}",
+                    status,
+                    cid,
+                    detail.chars().take(256).collect::<String>()
+                )));
             }
+            let c: VaultCommitRecord = cresp
+                .json()
+                .map_err(|e| VaultManagerError::Invalid(e.to_string()))?;
+            missing_map.insert(cid.clone(), c);
         }
-        missing_commits.reverse();
+        let missing_commits = Self::topo_order_commits(missing_map);
 
         let mut downloaded_blobs = 0usize;
         for c in &missing_commits {
@@ -1109,16 +1382,30 @@ impl SpecVaultManager {
                     continue;
                 }
                 let burl = format!("{}/v1/vault/objects/{}", endpoint, encode_uri_component(&d));
-                let mut breq = client.get(&burl).header("x-spec-vault-protocol", SPEC_VAULT_SYNC_PROTOCOL);
+                let mut breq = client
+                    .get(&burl)
+                    .header("x-spec-vault-protocol", SPEC_VAULT_SYNC_PROTOCOL);
                 if let Some(t) = &token {
                     breq = breq.bearer_auth(t);
                 }
-                let bresp = breq.send().map_err(|e| VaultManagerError::RemoteUnavailable(e.to_string()))?;
-                if bresp.status().is_success() {
-                    let bytes = bresp.bytes().map_err(|e| VaultManagerError::Invalid(e.to_string()))?;
-                    self.store.put_blob(&bytes, Some(&d))?;
-                    downloaded_blobs += 1;
+                let bresp = breq
+                    .send()
+                    .map_err(|e| VaultManagerError::RemoteUnavailable(e.to_string()))?;
+                if !bresp.status().is_success() {
+                    let status = bresp.status();
+                    let detail = bresp.text().unwrap_or_default();
+                    return Err(VaultManagerError::Invalid(format!(
+                        "HTTP {} fetching blob {}: {}",
+                        status,
+                        d,
+                        detail.chars().take(256).collect::<String>()
+                    )));
                 }
+                let bytes = bresp
+                    .bytes()
+                    .map_err(|e| VaultManagerError::Invalid(e.to_string()))?;
+                self.store.put_blob(&bytes, Some(&d))?;
+                downloaded_blobs += 1;
             }
             self.store.put_commit(c)?;
         }
@@ -1135,7 +1422,12 @@ impl SpecVaultManager {
         Ok(VaultRemoteSyncOutcome {
             remote: remote.name,
             action: "fetch".to_string(),
-            status: if missing_commits.is_empty() { "up-to-date" } else { "synced" }.to_string(),
+            status: if missing_commits.is_empty() {
+                "up-to-date"
+            } else {
+                "synced"
+            }
+            .to_string(),
             local_commit_id: local_tip,
             remote_commit_id: Some(rref.commit_id),
             uploaded_blobs: 0,

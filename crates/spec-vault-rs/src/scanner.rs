@@ -530,7 +530,11 @@ pub fn scan_workspace(
             return Ok(());
         }
         let mut entries: Vec<_> = fs::read_dir(dir)?.filter_map(|e| e.ok()).collect();
-        entries.sort_by(|a, b| a.file_name().to_string_lossy().cmp(&b.file_name().to_string_lossy()));
+        entries.sort_by(|a, b| {
+            a.file_name()
+                .to_string_lossy()
+                .cmp(&b.file_name().to_string_lossy())
+        });
         for entry in entries {
             let name_os = entry.file_name();
             let name = name_os.to_string_lossy();
@@ -927,8 +931,11 @@ pub fn verify_workspace_against_manifest(
     let actual = actual_output.manifest;
     let diff = diff_workspace_scans(Some(baseline), &actual);
 
-    let base_map: BTreeMap<&str, &VaultFileEntry> =
-        baseline.files.iter().map(|f| (f.path.as_str(), f)).collect();
+    let base_map: BTreeMap<&str, &VaultFileEntry> = baseline
+        .files
+        .iter()
+        .map(|f| (f.path.as_str(), f))
+        .collect();
     let actual_map: BTreeMap<&str, &VaultFileEntry> =
         actual.files.iter().map(|f| (f.path.as_str(), f)).collect();
     let mut issues = Vec::new();
@@ -941,7 +948,10 @@ pub fn verify_workspace_against_manifest(
             section_id: None,
             expected: Some(base_file.digest.clone()),
             actual: None,
-            detail: format!("Baseline file '{}' is missing from workspace.", removed_path),
+            detail: format!(
+                "Baseline file '{}' is missing from workspace.",
+                removed_path
+            ),
         });
     }
 
@@ -955,7 +965,10 @@ pub fn verify_workspace_against_manifest(
                 section_id: None,
                 expected: None,
                 actual: Some(actual_file.digest.clone()),
-                detail: format!("Unexpected untracked file '{}' present in workspace.", added_path),
+                detail: format!(
+                    "Unexpected untracked file '{}' present in workspace.",
+                    added_path
+                ),
             });
         }
     }

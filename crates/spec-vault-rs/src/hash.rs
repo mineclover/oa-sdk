@@ -86,13 +86,34 @@ pub fn rapid_hash_v3(bytes: &[u8], seed: u64) -> u64 {
             let mut see5 = s;
             let mut see6 = s;
             while i > 112 {
-                s = rapid_mix(read_u64_le(bytes, p) ^ RAPID_SECRET[0], read_u64_le(bytes, p + 8) ^ s);
-                see1 = rapid_mix(read_u64_le(bytes, p + 16) ^ RAPID_SECRET[1], read_u64_le(bytes, p + 24) ^ see1);
-                see2 = rapid_mix(read_u64_le(bytes, p + 32) ^ RAPID_SECRET[2], read_u64_le(bytes, p + 40) ^ see2);
-                see3 = rapid_mix(read_u64_le(bytes, p + 48) ^ RAPID_SECRET[3], read_u64_le(bytes, p + 56) ^ see3);
-                see4 = rapid_mix(read_u64_le(bytes, p + 64) ^ RAPID_SECRET[4], read_u64_le(bytes, p + 72) ^ see4);
-                see5 = rapid_mix(read_u64_le(bytes, p + 80) ^ RAPID_SECRET[5], read_u64_le(bytes, p + 88) ^ see5);
-                see6 = rapid_mix(read_u64_le(bytes, p + 96) ^ RAPID_SECRET[6], read_u64_le(bytes, p + 104) ^ see6);
+                s = rapid_mix(
+                    read_u64_le(bytes, p) ^ RAPID_SECRET[0],
+                    read_u64_le(bytes, p + 8) ^ s,
+                );
+                see1 = rapid_mix(
+                    read_u64_le(bytes, p + 16) ^ RAPID_SECRET[1],
+                    read_u64_le(bytes, p + 24) ^ see1,
+                );
+                see2 = rapid_mix(
+                    read_u64_le(bytes, p + 32) ^ RAPID_SECRET[2],
+                    read_u64_le(bytes, p + 40) ^ see2,
+                );
+                see3 = rapid_mix(
+                    read_u64_le(bytes, p + 48) ^ RAPID_SECRET[3],
+                    read_u64_le(bytes, p + 56) ^ see3,
+                );
+                see4 = rapid_mix(
+                    read_u64_le(bytes, p + 64) ^ RAPID_SECRET[4],
+                    read_u64_le(bytes, p + 72) ^ see4,
+                );
+                see5 = rapid_mix(
+                    read_u64_le(bytes, p + 80) ^ RAPID_SECRET[5],
+                    read_u64_le(bytes, p + 88) ^ see5,
+                );
+                see6 = rapid_mix(
+                    read_u64_le(bytes, p + 96) ^ RAPID_SECRET[6],
+                    read_u64_le(bytes, p + 104) ^ see6,
+                );
                 p += 112;
                 i -= 112;
             }
@@ -105,17 +126,35 @@ pub fn rapid_hash_v3(bytes: &[u8], seed: u64) -> u64 {
         }
 
         if i > 16 {
-            s = rapid_mix(read_u64_le(bytes, p) ^ RAPID_SECRET[2], read_u64_le(bytes, p + 8) ^ s);
+            s = rapid_mix(
+                read_u64_le(bytes, p) ^ RAPID_SECRET[2],
+                read_u64_le(bytes, p + 8) ^ s,
+            );
             if i > 32 {
-                s = rapid_mix(read_u64_le(bytes, p + 16) ^ RAPID_SECRET[2], read_u64_le(bytes, p + 24) ^ s);
+                s = rapid_mix(
+                    read_u64_le(bytes, p + 16) ^ RAPID_SECRET[2],
+                    read_u64_le(bytes, p + 24) ^ s,
+                );
                 if i > 48 {
-                    s = rapid_mix(read_u64_le(bytes, p + 32) ^ RAPID_SECRET[1], read_u64_le(bytes, p + 40) ^ s);
+                    s = rapid_mix(
+                        read_u64_le(bytes, p + 32) ^ RAPID_SECRET[1],
+                        read_u64_le(bytes, p + 40) ^ s,
+                    );
                     if i > 64 {
-                        s = rapid_mix(read_u64_le(bytes, p + 48) ^ RAPID_SECRET[1], read_u64_le(bytes, p + 56) ^ s);
+                        s = rapid_mix(
+                            read_u64_le(bytes, p + 48) ^ RAPID_SECRET[1],
+                            read_u64_le(bytes, p + 56) ^ s,
+                        );
                         if i > 80 {
-                            s = rapid_mix(read_u64_le(bytes, p + 64) ^ RAPID_SECRET[2], read_u64_le(bytes, p + 72) ^ s);
+                            s = rapid_mix(
+                                read_u64_le(bytes, p + 64) ^ RAPID_SECRET[2],
+                                read_u64_le(bytes, p + 72) ^ s,
+                            );
                             if i > 96 {
-                                s = rapid_mix(read_u64_le(bytes, p + 80) ^ RAPID_SECRET[1], read_u64_le(bytes, p + 88) ^ s);
+                                s = rapid_mix(
+                                    read_u64_le(bytes, p + 80) ^ RAPID_SECRET[1],
+                                    read_u64_le(bytes, p + 88) ^ s,
+                                );
                             }
                         }
                     }
@@ -356,7 +395,10 @@ pub fn seal_markdown_document(markdown: &str) -> SealedMdMetaDoc {
 
 pub fn validate_safe_rel_path(rel_path: &str) -> Result<(), String> {
     if rel_path.is_empty() || rel_path.contains('\0') {
-        return Err(format!("UNSAFE_FILE_PATH: empty or NUL path '{}'", rel_path));
+        return Err(format!(
+            "UNSAFE_FILE_PATH: empty or NUL path '{}'",
+            rel_path
+        ));
     }
     if rel_path.contains('\\') {
         return Err(format!(

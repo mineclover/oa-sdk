@@ -1,9 +1,11 @@
 use crate::hash::{
-    blake3_seal_bytes, compute_vault_tree_digest, seal_markdown_document, validate_safe_rel_path,
+    blake3_seal_bytes, compute_vault_commit_id, compute_vault_tree_digest, seal_markdown_document,
+    validate_safe_rel_path,
 };
 use crate::types::{
     AuthoringSpecIr, VaultCasRefResult, VaultCommitRecord, VaultGcReport, VaultIntegrityIssue,
     VaultIntegrityReport, VaultRefKind, VaultRefRecord, VaultSectionEntry, VaultSectionMatch,
+    SPEC_VAULT_COMMIT_FORMAT,
 };
 use chrono::Utc;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
@@ -16,6 +18,10 @@ use thiserror::Error;
 use uuid::Uuid;
 
 const PACK_MAGIC_V1: &[u8; 8] = b"SVPK01\0\0";
+const MAX_PACK_META_BYTES: usize = 64 * 1024 * 1024;
+const MAX_PACK_BLOBS: usize = 1_000_000;
+const MAX_PACK_DIGEST_BYTES: usize = 128;
+const MAX_PACK_BLOB_BYTES: usize = 128 * 1024 * 1024;
 
 #[derive(Debug, Error)]
 pub enum VaultStoreError {
@@ -55,7 +61,11 @@ fn split_b3_digest(digest: &str) -> Result<(&str, &str), VaultStoreError> {
     let Some(hex_part) = digest.strip_prefix("b3:") else {
         return Err(VaultStoreError::InvalidDigest(digest.to_string()));
     };
-    if hex_part.len() != 64 || !hex_part.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+    if hex_part.len() != 64
+        || !hex_part
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    {
         return Err(VaultStoreError::InvalidDigest(digest.to_string()));
     }
     Ok((hex_part, &hex_part[0..2]))
@@ -97,7 +107,8 @@ pub struct VaultUnpackResult {
 
 impl LocalSqliteVaultStore {
     pub fn open<P: AsRef<Path>>(vault_dir: P) -> Result<Self, VaultStoreError> {
-        let vault_dir = fs::canonicalize(vault_dir.as_ref()).unwrap_or_else(|_| vault_dir.as_ref().to_path_buf());
+        let vault_dir = fs::canonicalize(vault_dir.as_ref())
+            .unwrap_or_else(|_| vault_dir.as_ref().to_path_buf());
         let objects_dir = vault_dir.join("objects").join("b3");
         let db_path = vault_dir.join("vault.sqlite");
         fs::create_dir_all(&objects_dir)?;
@@ -105,6 +116,7 @@ impl LocalSqliteVaultStore {
         let conn = Connection::open(&db_path)?;
         conn.execute_batch(
             r#"
+            PRAGMA busy_timeout = 5000;
             PRAGMA journal_mode = WAL;
             PRAGMA synchronous = NORMAL;
             PRAGMA foreign_keys = ON;
@@ -183,7 +195,11 @@ impl LocalSqliteVaultStore {
         Ok(self.blob_path(digest)?.is_file())
     }
 
-    pub fn put_blob(&self, bytes: &[u8], expected_digest: Option<&str>) -> Result<String, VaultStoreError> {
+    pub fn put_blob(
+        &self,
+        bytes: &[u8],
+        expected_digest: Option<&str>,
+    ) -> Result<String, VaultStoreError> {
         let computed = blake3_seal_bytes(bytes);
         if let Some(expected) = expected_digest {
             if expected != computed {
@@ -243,7 +259,11 @@ impl LocalSqliteVaultStore {
             }
             let shard_name = shard_entry.file_name();
             let shard_str = shard_name.to_string_lossy();
-            if shard_str.len() != 2 || !shard_str.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+            if shard_str.len() != 2
+                || !shard_str
+                    .bytes()
+                    .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+            {
                 continue;
             }
             for file_entry in fs::read_dir(shard_entry.path())? {
@@ -253,7 +273,8 @@ impl LocalSqliteVaultStore {
                 }
                 let fname = file_entry.file_name();
                 let fstr = fname.to_string_lossy();
-                if fstr.len() == 64 && fstr.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+                if fstr.len() == 64 && fstr.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+                {
                     digests.push(format!("b3:{}", fstr));
                 }
             }
@@ -263,12 +284,37 @@ impl LocalSqliteVaultStore {
     }
 
     pub fn put_commit(&mut self, commit: &VaultCommitRecord) -> Result<(), VaultStoreError> {
+        if commit.format != SPEC_VAULT_COMMIT_FORMAT {
+            return Err(VaultStoreError::InvalidPack(format!(
+                "Invalid commit format '{}' (expected '{}')",
+                commit.format, SPEC_VAULT_COMMIT_FORMAT
+            )));
+        }
+        if commit.branch.trim().is_empty() || commit.message.trim().is_empty() {
+            return Err(VaultStoreError::InvalidPack(
+                "Commit branch and message must be non-empty".to_string(),
+            ));
+        }
+        split_b3_digest(&commit.commit_id)?;
+        split_b3_digest(&commit.tree_digest)?;
+        for parent in &commit.parents {
+            split_b3_digest(parent)?;
+        }
+        if let Some(ir) = &commit.ir_digest {
+            split_b3_digest(ir)?;
+        }
         for f in &commit.files {
             validate_safe_rel_path(&f.path).map_err(VaultStoreError::UnsafePath)?;
+            split_b3_digest(&f.digest)?;
+            if let Some(doc_seal) = &f.doc_seal {
+                split_b3_digest(doc_seal)?;
+            }
         }
         let parents_json = serde_json::to_string(&commit.parents)?;
         let record_json = serde_json::to_string(commit)?;
-        let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.execute(
             r#"INSERT OR IGNORE INTO commits (
                  commit_id, branch, parents_json, message, created_at, tree_digest, ir_digest, record_json
@@ -328,7 +374,10 @@ impl LocalSqliteVaultStore {
         Ok(())
     }
 
-    pub fn get_commit(&self, commit_id: &str) -> Result<Option<VaultCommitRecord>, VaultStoreError> {
+    pub fn get_commit(
+        &self,
+        commit_id: &str,
+    ) -> Result<Option<VaultCommitRecord>, VaultStoreError> {
         let row: Option<String> = self
             .conn
             .query_row(
@@ -347,7 +396,9 @@ impl LocalSqliteVaultStore {
         if commit_ids.is_empty() {
             return Ok(0);
         }
-        let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let mut removed = 0;
         {
             let mut del_sec = tx.prepare("DELETE FROM section_index WHERE commit_id = ?1")?;
@@ -373,7 +424,9 @@ impl LocalSqliteVaultStore {
             let mut stmt = self.conn.prepare(
                 "SELECT record_json FROM commits WHERE branch = ?1 ORDER BY created_at DESC LIMIT ?2",
             )?;
-            let rows = stmt.query_map(params![branch_name, limit as i64], |r| r.get::<_, String>(0))?;
+            let rows = stmt.query_map(params![branch_name, limit as i64], |r| {
+                r.get::<_, String>(0)
+            })?;
             for r in rows {
                 out.push(serde_json::from_str(&r?)?);
             }
@@ -402,9 +455,7 @@ impl LocalSqliteVaultStore {
             if visited.contains(&current) {
                 continue;
             }
-            let row: Option<String> = stmt
-                .query_row(params![&current], |r| r.get(0))
-                .optional()?;
+            let row: Option<String> = stmt.query_row(params![&current], |r| r.get(0)).optional()?;
             let Some(parents_json) = row else {
                 continue;
             };
@@ -429,15 +480,20 @@ impl LocalSqliteVaultStore {
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
             .optional()?;
-        Ok(row.map(|(name, kind, commit_id, updated_at)| VaultRefRecord {
-            name,
-            kind: str_to_ref_kind(&kind),
-            commit_id,
-            updated_at,
-        }))
+        Ok(
+            row.map(|(name, kind, commit_id, updated_at)| VaultRefRecord {
+                name,
+                kind: str_to_ref_kind(&kind),
+                commit_id,
+                updated_at,
+            }),
+        )
     }
 
-    pub fn list_refs(&self, kind: Option<&VaultRefKind>) -> Result<Vec<VaultRefRecord>, VaultStoreError> {
+    pub fn list_refs(
+        &self,
+        kind: Option<&VaultRefKind>,
+    ) -> Result<Vec<VaultRefRecord>, VaultStoreError> {
         let mut out = Vec::new();
         if let Some(k) = kind {
             let mut stmt = self.conn.prepare(
@@ -493,7 +549,9 @@ impl LocalSqliteVaultStore {
         expected_commit_id: Option<&str>,
     ) -> Result<VaultCasRefResult, VaultStoreError> {
         let now = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-        let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let existing: Option<(String, String)> = tx
             .query_row(
                 "SELECT commit_id, kind FROM refs WHERE name = ?1",
@@ -542,11 +600,16 @@ impl LocalSqliteVaultStore {
     }
 
     pub fn delete_ref(&mut self, name: &str) -> Result<bool, VaultStoreError> {
-        let changes = self.conn.execute("DELETE FROM refs WHERE name = ?1", params![name])?;
+        let changes = self
+            .conn
+            .execute("DELETE FROM refs WHERE name = ?1", params![name])?;
         Ok(changes > 0)
     }
 
-    pub fn find_sections_by_hash(&self, hash: &str) -> Result<Vec<VaultSectionMatch>, VaultStoreError> {
+    pub fn find_sections_by_hash(
+        &self,
+        hash: &str,
+    ) -> Result<Vec<VaultSectionMatch>, VaultStoreError> {
         let mut stmt = self.conn.prepare(
             r#"SELECT s.commit_id, c.branch, c.created_at, s.file_path,
                       s.section_id, s.section_title, s.section_hash, s.level, s.start_line, s.end_line, s.byte_length
@@ -581,7 +644,9 @@ impl LocalSqliteVaultStore {
 
     pub fn get_meta(&self, key: &str) -> Result<Option<String>, VaultStoreError> {
         self.conn
-            .query_row("SELECT value FROM meta WHERE key = ?1", params![key], |r| r.get(0))
+            .query_row("SELECT value FROM meta WHERE key = ?1", params![key], |r| {
+                r.get(0)
+            })
             .optional()
             .map_err(Into::into)
     }
@@ -725,6 +790,28 @@ impl LocalSqliteVaultStore {
                     ),
                 });
             }
+
+            let expected_commit_id = compute_vault_commit_id(
+                &commit.format,
+                &commit.branch,
+                &commit.parents,
+                &commit.message,
+                &commit.created_at,
+                &commit.tree_digest,
+                commit.ir_digest.as_deref(),
+                &commit.provenance,
+                &commit.tags,
+            );
+            if expected_commit_id != commit.commit_id {
+                issues.push(VaultIntegrityIssue {
+                    code: "COMMIT_ID_MISMATCH".to_string(),
+                    target: commit.commit_id.clone(),
+                    detail: format!(
+                        "Commit {} header seal mismatch: computed {}.",
+                        commit.commit_id, expected_commit_id
+                    ),
+                });
+            }
         }
 
         Ok(VaultIntegrityReport {
@@ -791,7 +878,10 @@ impl LocalSqliteVaultStore {
         })
     }
 
-    pub fn export_pack<P: AsRef<Path>>(&self, out_path: P) -> Result<VaultPackResult, VaultStoreError> {
+    pub fn export_pack<P: AsRef<Path>>(
+        &self,
+        out_path: P,
+    ) -> Result<VaultPackResult, VaultStoreError> {
         let commits = self.list_commits(None, 100_000)?;
         let refs = self.list_refs(None)?;
         let mut blob_digests = BTreeSet::new();
@@ -848,7 +938,10 @@ impl LocalSqliteVaultStore {
         })
     }
 
-    pub fn import_pack<P: AsRef<Path>>(&mut self, pack_path: P) -> Result<VaultUnpackResult, VaultStoreError> {
+    pub fn import_pack<P: AsRef<Path>>(
+        &mut self,
+        pack_path: P,
+    ) -> Result<VaultUnpackResult, VaultStoreError> {
         let file = fs::File::open(pack_path.as_ref())?;
         let mut decoder = zstd::stream::Decoder::new(file)?;
         let mut magic = [0u8; 8];
@@ -862,6 +955,12 @@ impl LocalSqliteVaultStore {
         let mut len4 = [0u8; 4];
         decoder.read_exact(&mut len4)?;
         let meta_len = u32::from_le_bytes(len4) as usize;
+        if meta_len > MAX_PACK_META_BYTES {
+            return Err(VaultStoreError::InvalidPack(format!(
+                "Pack metadata size {} exceeds limit {}",
+                meta_len, MAX_PACK_META_BYTES
+            )));
+        }
         let mut meta_json = vec![0u8; meta_len];
         decoder.read_exact(&mut meta_json)?;
         let meta: VaultPackManifestMeta = serde_json::from_slice(&meta_json)?;
@@ -874,11 +973,23 @@ impl LocalSqliteVaultStore {
 
         decoder.read_exact(&mut len4)?;
         let blob_count = u32::from_le_bytes(len4) as usize;
+        if blob_count > MAX_PACK_BLOBS {
+            return Err(VaultStoreError::InvalidPack(format!(
+                "Pack blob count {} exceeds limit {}",
+                blob_count, MAX_PACK_BLOBS
+            )));
+        }
         let mut imported_blobs = 0usize;
         for _ in 0..blob_count {
             let mut len2 = [0u8; 2];
             decoder.read_exact(&mut len2)?;
             let dlen = u16::from_le_bytes(len2) as usize;
+            if dlen == 0 || dlen > MAX_PACK_DIGEST_BYTES {
+                return Err(VaultStoreError::InvalidPack(format!(
+                    "Pack digest length {} out of bounds (1..={})",
+                    dlen, MAX_PACK_DIGEST_BYTES
+                )));
+            }
             let mut dbytes = vec![0u8; dlen];
             decoder.read_exact(&mut dbytes)?;
             let digest = String::from_utf8(dbytes)
@@ -886,7 +997,19 @@ impl LocalSqliteVaultStore {
 
             let mut len8 = [0u8; 8];
             decoder.read_exact(&mut len8)?;
-            let blen = u64::from_le_bytes(len8) as usize;
+            let blen_u64 = u64::from_le_bytes(len8);
+            let blen = usize::try_from(blen_u64).map_err(|_| {
+                VaultStoreError::InvalidPack(format!(
+                    "Pack blob length {} overflows usize",
+                    blen_u64
+                ))
+            })?;
+            if blen > MAX_PACK_BLOB_BYTES {
+                return Err(VaultStoreError::InvalidPack(format!(
+                    "Pack blob length {} exceeds limit {}",
+                    blen, MAX_PACK_BLOB_BYTES
+                )));
+            }
             let mut bytes = vec![0u8; blen];
             decoder.read_exact(&mut bytes)?;
 

@@ -132,7 +132,10 @@ fn diff_fields(
                     code: "REF_TARGET_REMOVED".to_string(),
                     severity: "breaking".to_string(),
                     target: target.clone(),
-                    detail: format!("Reference target '{}' was removed from '{}'.", schema_id, target),
+                    detail: format!(
+                        "Reference target '{}' was removed from '{}'.",
+                        schema_id, target
+                    ),
                 });
             }
         }
@@ -142,7 +145,10 @@ fn diff_fields(
                     code: "REF_TARGET_ADDED".to_string(),
                     severity: "additive".to_string(),
                     target: target.clone(),
-                    detail: format!("Reference target '{}' was added to '{}'.", schema_id, target),
+                    detail: format!(
+                        "Reference target '{}' was added to '{}'.",
+                        schema_id, target
+                    ),
                 });
             }
         }
@@ -195,7 +201,10 @@ fn diff_prose_slots(
                 code: "PROSE_SLOT_REMOVED".to_string(),
                 severity: "breaking".to_string(),
                 target,
-                detail: format!("Prose slot '{}' was removed from recipe '{}'.", slot_id, recipe_id),
+                detail: format!(
+                    "Prose slot '{}' was removed from recipe '{}'.",
+                    slot_id, recipe_id
+                ),
             });
             continue;
         };
@@ -228,7 +237,10 @@ fn diff_prose_slots(
                 code: "PROSE_SLOT_ADDED".to_string(),
                 severity: "additive".to_string(),
                 target: format!("recipe:{}#{}", recipe_id, slot_id),
-                detail: format!("Prose slot '{}' was added to recipe '{}'.", slot_id, recipe_id),
+                detail: format!(
+                    "Prose slot '{}' was added to recipe '{}'.",
+                    slot_id, recipe_id
+                ),
             });
         }
     }
@@ -274,7 +286,12 @@ pub fn diff_authoring_spec_ir(
             });
             continue;
         };
-        diff_fields(&format!("model:{}", name), &base_model.fields, &next_model.fields, &mut changes);
+        diff_fields(
+            &format!("model:{}", name),
+            &base_model.fields,
+            &next_model.fields,
+            &mut changes,
+        );
     }
     for name in next_models_map.keys() {
         if !base_models_map.contains_key(name) {
@@ -325,7 +342,12 @@ pub fn diff_authoring_spec_ir(
             &next_recipe.section_fields,
             &mut changes,
         );
-        diff_prose_slots(id, &base_recipe.prose_slots, &next_recipe.prose_slots, &mut changes);
+        diff_prose_slots(
+            id,
+            &base_recipe.prose_slots,
+            &next_recipe.prose_slots,
+            &mut changes,
+        );
     }
     for id in next_recipes_map.keys() {
         if !base_recipes_map.contains_key(id) {
@@ -340,7 +362,10 @@ pub fn diff_authoring_spec_ir(
 
     let breaking_count = changes.iter().filter(|c| c.severity == "breaking").count();
     let additive_count = changes.iter().filter(|c| c.severity == "additive").count();
-    let non_breaking_count = changes.iter().filter(|c| c.severity == "non-breaking").count();
+    let non_breaking_count = changes
+        .iter()
+        .filter(|c| c.severity == "non-breaking")
+        .count();
     let has_changes = !changes.is_empty() || base_ir_hash != next_ir_hash;
     let recommended_bump = if breaking_count > 0 {
         "major"
@@ -423,8 +448,11 @@ pub fn diff_vault_commits(
 ) -> VaultCommitDiffReport {
     let base_files = base_commit.map(|c| c.files.as_slice()).unwrap_or(&[]);
     let base_map: BTreeMap<&str, _> = base_files.iter().map(|f| (f.path.as_str(), f)).collect();
-    let next_map: BTreeMap<&str, _> =
-        target_commit.files.iter().map(|f| (f.path.as_str(), f)).collect();
+    let next_map: BTreeMap<&str, _> = target_commit
+        .files
+        .iter()
+        .map(|f| (f.path.as_str(), f))
+        .collect();
     let mut file_diffs = Vec::new();
 
     for (path, base_file) in &base_map {

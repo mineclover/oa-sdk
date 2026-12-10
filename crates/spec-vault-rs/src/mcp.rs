@@ -133,7 +133,10 @@ fn handle_tool_call(
             &fs::read(next_path).map_err(|e| format!("Failed reading {}: {}", next_path, e))?,
         )
         .map_err(|e| format!("Invalid next IR JSON: {}", e))?;
-        return Ok(json!(diff_authoring_spec_ir(Some(&base_ir), Some(&next_ir))));
+        return Ok(json!(diff_authoring_spec_ir(
+            Some(&base_ir),
+            Some(&next_ir)
+        )));
     }
 
     if name == "vault_scan" {
@@ -217,7 +220,9 @@ fn handle_tool_call(
                 .get("targetRef")
                 .and_then(|v| v.as_str())
                 .unwrap_or("HEAD");
-            let diff = mgr.diff_refs(base_ref, target_ref).map_err(|e| e.to_string())?;
+            let diff = mgr
+                .diff_refs(base_ref, target_ref)
+                .map_err(|e| e.to_string())?;
             Ok(json!(diff))
         }
         "vault_verify" => {
@@ -225,8 +230,14 @@ fn handle_tool_call(
             Ok(json!(report))
         }
         "vault_find_section" => {
-            let hash = args.get("hash").and_then(|v| v.as_str()).ok_or("Missing hash")?;
-            let matches = mgr.store.find_sections_by_hash(hash).map_err(|e| e.to_string())?;
+            let hash = args
+                .get("hash")
+                .and_then(|v| v.as_str())
+                .ok_or("Missing hash")?;
+            let matches = mgr
+                .store
+                .find_sections_by_hash(hash)
+                .map_err(|e| e.to_string())?;
             Ok(json!({ "matches": matches }))
         }
         _ => Err(format!("Unknown MCP tool '{}'", name)),
@@ -251,7 +262,9 @@ pub fn run_mcp_stdio_loop(workspace_dir: &Path, vault_dir: Option<&Path>) -> io:
                     jsonrpc: "2.0",
                     id: Value::Null,
                     result: None,
-                    error: Some(json!({ "code": -32700, "message": format!("Parse error: {}", e) })),
+                    error: Some(
+                        json!({ "code": -32700, "message": format!("Parse error: {}", e) }),
+                    ),
                 };
                 writeln!(out, "{}", serde_json::to_string(&err_resp).unwrap())?;
                 out.flush()?;
@@ -285,8 +298,16 @@ pub fn run_mcp_stdio_loop(workspace_dir: &Path, vault_dir: Option<&Path>) -> io:
                 error: None,
             },
             "tools/call" => {
-                let name = req.params.get("name").and_then(|v| v.as_str()).unwrap_or("");
-                let args = req.params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+                let name = req
+                    .params
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                let args = req
+                    .params
+                    .get("arguments")
+                    .cloned()
+                    .unwrap_or_else(|| json!({}));
                 match handle_tool_call(workspace_dir, vault_dir, name, &args) {
                     Ok(payload) => JsonRpcResponse {
                         jsonrpc: "2.0",
@@ -317,7 +338,9 @@ pub fn run_mcp_stdio_loop(workspace_dir: &Path, vault_dir: Option<&Path>) -> io:
                 jsonrpc: "2.0",
                 id: req_id,
                 result: None,
-                error: Some(json!({ "code": -32601, "message": format!("Method '{}' not found", req.method) })),
+                error: Some(
+                    json!({ "code": -32601, "message": format!("Method '{}' not found", req.method) }),
+                ),
             },
         };
 

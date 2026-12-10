@@ -16,10 +16,9 @@ async fn concurrent_cas_race_on_authenticated_axum_server() {
     let store = LocalSqliteVaultStore::open(&vault_dir).expect("open remote store");
     let token = "rust-integration-cas-token".to_string();
 
-    let (addr, server_handle) =
-        start_vault_http_server(store, "127.0.0.1", 0, Some(token.clone()))
-            .await
-            .expect("start axum server on port 0");
+    let (addr, server_handle) = start_vault_http_server(store, "127.0.0.1", 0, Some(token.clone()))
+        .await
+        .expect("start axum server on port 0");
     let base_url = format!("http://{}", addr);
 
     let client = reqwest::Client::new();
@@ -141,7 +140,11 @@ async fn concurrent_cas_race_on_authenticated_axum_server() {
             winner_id = commit_id;
             assert_eq!(body["ok"], json!(true));
         } else {
-            assert_eq!(status, 409, "expected HTTP 409 CAS_MISMATCH, got {}", status);
+            assert_eq!(
+                status, 409,
+                "expected HTTP 409 CAS_MISMATCH, got {}",
+                status
+            );
             assert_eq!(body["ok"], json!(false));
             assert_eq!(body["errorCode"], json!("CAS_MISMATCH"));
             conflicts += 1;
@@ -203,7 +206,8 @@ fn zstd_pack_unpack_preserves_bit_exact_tree_digest() {
     assert!(pack_res.compressed_bytes > 0);
 
     let dst = tempdir().expect("dst tempdir");
-    let mut dst_mgr = SpecVaultManager::init(dst.path(), None, Some("main"), false).expect("init dst");
+    let mut dst_mgr =
+        SpecVaultManager::init(dst.path(), None, Some("main"), false).expect("init dst");
     let unpack_res = dst_mgr.store.import_pack(&pack_file).expect("import pack");
     assert_eq!(unpack_res.imported_commits, 1);
     assert!(unpack_res.imported_blobs >= 1);

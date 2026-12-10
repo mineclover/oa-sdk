@@ -10,8 +10,7 @@ use spec_vault_rs::scanner::{
 use spec_vault_rs::server::start_vault_http_server;
 use spec_vault_rs::store::LocalSqliteVaultStore;
 use spec_vault_rs::types::{
-    AuthoringSpecIr, VaultProvenanceSource, VaultRemoteConfig, VaultRemoteKind,
-    VaultRemoteSyncMode,
+    AuthoringSpecIr, VaultProvenanceSource, VaultRemoteConfig, VaultRemoteKind, VaultRemoteSyncMode,
 };
 use std::fs;
 use std::io::Write;
@@ -322,12 +321,23 @@ fn emit_json(v: Value) {
 fn run() -> Result<i32, Box<dyn std::error::Error>> {
     let cli = Cli::parse();
     match cli.command {
-        Commands::Init { workspace, vault_dir, branch, force, json } => {
-            let mgr = SpecVaultManager::init(&workspace, vault_dir.as_deref(), Some(&branch), force)?;
+        Commands::Init {
+            workspace,
+            vault_dir,
+            branch,
+            force,
+            json,
+        } => {
+            let mgr =
+                SpecVaultManager::init(&workspace, vault_dir.as_deref(), Some(&branch), force)?;
             if json {
                 emit_json(json!({ "ok": true, "vaultDir": mgr.vault_dir, "config": mgr.config }));
             } else {
-                println!("[VAULT INIT] {} branch={}", mgr.vault_dir.display(), mgr.config.default_branch);
+                println!(
+                    "[VAULT INIT] {} branch={}",
+                    mgr.vault_dir.display(),
+                    mgr.config.default_branch
+                );
             }
         }
         Commands::Commit {
@@ -368,10 +378,20 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
                     "remoteOutcomes": out.remote_outcomes,
                 }));
             } else {
-                println!("[VAULT COMMIT] {} {} files={}", out.commit.branch, out.commit.commit_id, out.commit.files.len());
+                println!(
+                    "[VAULT COMMIT] {} {} files={}",
+                    out.commit.branch,
+                    out.commit.commit_id,
+                    out.commit.files.len()
+                );
             }
         }
-        Commands::Status { workspace, vault_dir, branch, json } => {
+        Commands::Status {
+            workspace,
+            vault_dir,
+            branch,
+            json,
+        } => {
             let mgr = SpecVaultManager::open(&workspace, vault_dir.as_deref())?;
             let st = mgr.status(branch.as_deref())?;
             if json {
@@ -392,18 +412,33 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
                 );
             }
         }
-        Commands::Log { workspace, vault_dir, branch, limit, json } => {
+        Commands::Log {
+            workspace,
+            vault_dir,
+            branch,
+            limit,
+            json,
+        } => {
             let mgr = SpecVaultManager::open(&workspace, vault_dir.as_deref())?;
             let commits = mgr.log(branch.as_deref(), limit)?;
             if json {
                 emit_json(json!({ "ok": true, "count": commits.len(), "commits": commits }));
             } else {
                 for c in commits {
-                    println!("{} [{}] {} {}", c.commit_id, c.branch, c.created_at, c.message);
+                    println!(
+                        "{} [{}] {} {}",
+                        c.commit_id, c.branch, c.created_at, c.message
+                    );
                 }
             }
         }
-        Commands::Diff { workspace, vault_dir, base, target, json } => {
+        Commands::Diff {
+            workspace,
+            vault_dir,
+            base,
+            target,
+            json,
+        } => {
             let mgr = SpecVaultManager::open(&workspace, vault_dir.as_deref())?;
             let report = mgr.diff_refs(&base, &target)?;
             if json {
@@ -426,11 +461,20 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
             } else {
                 println!(
                     "[IR DIFF] breaking={} additive={} nonBreaking={} bump={}",
-                    report.breaking_count, report.additive_count, report.non_breaking_count, report.recommended_bump
+                    report.breaking_count,
+                    report.additive_count,
+                    report.non_breaking_count,
+                    report.recommended_bump
                 );
             }
         }
-        Commands::Branch { workspace, vault_dir, name, from, json } => {
+        Commands::Branch {
+            workspace,
+            vault_dir,
+            name,
+            from,
+            json,
+        } => {
             let mut mgr = SpecVaultManager::open(&workspace, vault_dir.as_deref())?;
             let r = mgr.create_branch(&name, &from)?;
             if json {
@@ -439,7 +483,13 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
                 println!("[VAULT BRANCH] {} -> {}", r.name, r.commit_id);
             }
         }
-        Commands::Tag { workspace, vault_dir, name, target, json } => {
+        Commands::Tag {
+            workspace,
+            vault_dir,
+            name,
+            target,
+            json,
+        } => {
             let mut mgr = SpecVaultManager::open(&workspace, vault_dir.as_deref())?;
             let r = mgr.create_tag(&name, &target)?;
             if json {
@@ -448,7 +498,15 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
                 println!("[VAULT TAG] {} -> {}", r.name, r.commit_id);
             }
         }
-        Commands::Restore { workspace, vault_dir, r#ref, file, section, clean, json } => {
+        Commands::Restore {
+            workspace,
+            vault_dir,
+            r#ref,
+            file,
+            section,
+            clean,
+            json,
+        } => {
             let mgr = SpecVaultManager::open(&workspace, vault_dir.as_deref())?;
             let out = mgr.restore_snapshot(&r#ref, file.as_deref(), section.as_deref(), clean)?;
             if json {
@@ -458,7 +516,11 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
                 }
                 emit_json(v);
             } else {
-                println!("[VAULT RESTORE] commit={} files={}", out.commit_id, out.restored_paths.len());
+                println!(
+                    "[VAULT RESTORE] commit={} files={}",
+                    out.commit_id,
+                    out.restored_paths.len()
+                );
             }
         }
         Commands::Remote { action } => match action {
@@ -473,15 +535,34 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
                 json,
             } => {
                 let mut mgr = SpecVaultManager::open(&workspace, vault_dir.as_deref())?;
+                let parsed_kind = match kind.as_str() {
+                    "http" => VaultRemoteKind::Http,
+                    "local-dir" => VaultRemoteKind::LocalDir,
+                    other => {
+                        return Err(format!(
+                            "Invalid --kind '{}': expected 'http' or 'local-dir'",
+                            other
+                        )
+                        .into());
+                    }
+                };
+                let parsed_sync_mode = match sync_mode.as_str() {
+                    "manual" => VaultRemoteSyncMode::Manual,
+                    "push-on-commit" => VaultRemoteSyncMode::PushOnCommit,
+                    "mirror" => VaultRemoteSyncMode::Mirror,
+                    other => {
+                        return Err(format!(
+                            "Invalid --sync-mode '{}': expected 'manual', 'push-on-commit', or 'mirror'",
+                            other
+                        )
+                        .into());
+                    }
+                };
                 let remote = VaultRemoteConfig {
                     name,
-                    kind: if kind == "local-dir" { VaultRemoteKind::LocalDir } else { VaultRemoteKind::Http },
+                    kind: parsed_kind,
                     endpoint,
-                    sync_mode: match sync_mode.as_str() {
-                        "push-on-commit" => VaultRemoteSyncMode::PushOnCommit,
-                        "mirror" => VaultRemoteSyncMode::Mirror,
-                        _ => VaultRemoteSyncMode::Manual,
-                    },
+                    sync_mode: parsed_sync_mode,
                     auth_env_var: auth_env,
                     timeout_ms: None,
                 };
@@ -492,7 +573,11 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
                     println!("[VAULT REMOTE] total={}", cfg.remotes.len());
                 }
             }
-            RemoteCommands::List { workspace, vault_dir, json } => {
+            RemoteCommands::List {
+                workspace,
+                vault_dir,
+                json,
+            } => {
                 let mgr = SpecVaultManager::open(&workspace, vault_dir.as_deref())?;
                 if json {
                     emit_json(json!({ "ok": true, "remotes": mgr.config.remotes }));
@@ -503,7 +588,13 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
                 }
             }
         },
-        Commands::Push { workspace, vault_dir, remote, branch, json } => {
+        Commands::Push {
+            workspace,
+            vault_dir,
+            remote,
+            branch,
+            json,
+        } => {
             let mut mgr = SpecVaultManager::open(&workspace, vault_dir.as_deref())?;
             let outcome = mgr.push(remote.as_deref(), branch.as_deref())?;
             let ok = outcome.status != "conflict";
@@ -516,7 +607,13 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
                 return Ok(1);
             }
         }
-        Commands::Fetch { workspace, vault_dir, remote, branch, json } => {
+        Commands::Fetch {
+            workspace,
+            vault_dir,
+            remote,
+            branch,
+            json,
+        } => {
             let mut mgr = SpecVaultManager::open(&workspace, vault_dir.as_deref())?;
             let outcome = mgr.fetch(remote.as_deref(), branch.as_deref())?;
             if json {
@@ -525,7 +622,14 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
                 println!("[VAULT FETCH] status={}", outcome.status);
             }
         }
-        Commands::Pull { workspace, vault_dir, remote, branch, no_restore, json } => {
+        Commands::Pull {
+            workspace,
+            vault_dir,
+            remote,
+            branch,
+            no_restore,
+            json,
+        } => {
             let mut mgr = SpecVaultManager::open(&workspace, vault_dir.as_deref())?;
             let outcome = mgr.pull(remote.as_deref(), branch.as_deref(), !no_restore)?;
             let ok = outcome.status != "conflict";
@@ -538,7 +642,14 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
                 return Ok(1);
             }
         }
-        Commands::Sync { workspace, vault_dir, remote, branch, no_restore, json } => {
+        Commands::Sync {
+            workspace,
+            vault_dir,
+            remote,
+            branch,
+            no_restore,
+            json,
+        } => {
             let mut mgr = SpecVaultManager::open(&workspace, vault_dir.as_deref())?;
             let outcome = mgr.sync(remote.as_deref(), branch.as_deref(), !no_restore)?;
             let ok = outcome.status != "conflict";
@@ -551,25 +662,45 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
                 return Ok(1);
             }
         }
-        Commands::Pack { workspace, vault_dir, out, json } => {
+        Commands::Pack {
+            workspace,
+            vault_dir,
+            out,
+            json,
+        } => {
             let mgr = SpecVaultManager::open(&workspace, vault_dir.as_deref())?;
             let res = mgr.store.export_pack(&out)?;
             if json {
                 emit_json(json!({ "ok": true, "pack": res }));
             } else {
-                println!("[VAULT PACK] {} ({} bytes)", res.pack_path, res.compressed_bytes);
+                println!(
+                    "[VAULT PACK] {} ({} bytes)",
+                    res.pack_path, res.compressed_bytes
+                );
             }
         }
-        Commands::Unpack { workspace, vault_dir, input, json } => {
+        Commands::Unpack {
+            workspace,
+            vault_dir,
+            input,
+            json,
+        } => {
             let mut mgr = SpecVaultManager::open(&workspace, vault_dir.as_deref())?;
             let res = mgr.store.import_pack(&input)?;
             if json {
                 emit_json(json!({ "ok": true, "unpack": res }));
             } else {
-                println!("[VAULT UNPACK] commits={} blobs={}", res.imported_commits, res.imported_blobs);
+                println!(
+                    "[VAULT UNPACK] commits={} blobs={}",
+                    res.imported_commits, res.imported_blobs
+                );
             }
         }
-        Commands::Verify { workspace, vault_dir, json } => {
+        Commands::Verify {
+            workspace,
+            vault_dir,
+            json,
+        } => {
             let mgr = SpecVaultManager::open(&workspace, vault_dir.as_deref())?;
             let report = mgr.store.verify_integrity()?;
             if json {
@@ -577,14 +708,23 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
             } else {
                 println!(
                     "[VAULT VERIFY] ok={} commits={} blobs={} refs={} issues={}",
-                    report.ok, report.checked_commits, report.checked_blobs, report.checked_refs, report.issues.len()
+                    report.ok,
+                    report.checked_commits,
+                    report.checked_blobs,
+                    report.checked_refs,
+                    report.issues.len()
                 );
             }
             if !report.ok {
                 return Ok(1);
             }
         }
-        Commands::Gc { workspace, vault_dir, apply, json } => {
+        Commands::Gc {
+            workspace,
+            vault_dir,
+            apply,
+            json,
+        } => {
             let mut mgr = SpecVaultManager::open(&workspace, vault_dir.as_deref())?;
             let report = mgr.store.gc(!apply)?;
             if json {
@@ -600,15 +740,45 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
                 );
             }
         }
-        Commands::Serve { vault_dir, host, port, auth_env, json } => {
-            let auth_token = auth_env.as_deref().and_then(|k| std::env::var(k).ok());
+        Commands::Serve {
+            vault_dir,
+            host,
+            port,
+            auth_env,
+            json,
+        } => {
+            let auth_token = match auth_env.as_deref() {
+                Some(env_key) => {
+                    let value = std::env::var(env_key).map_err(|_| {
+                        format!(
+                            "Environment variable '{}' specified via --auth-env is not set",
+                            env_key
+                        )
+                    })?;
+                    if value.trim().is_empty() {
+                        return Err(format!(
+                            "Environment variable '{}' specified via --auth-env is empty",
+                            env_key
+                        )
+                        .into());
+                    }
+                    Some(value)
+                }
+                None => None,
+            };
             let rt = tokio::runtime::Runtime::new()?;
             rt.block_on(async move {
                 let store = LocalSqliteVaultStore::open(&vault_dir)?;
-                let (addr, _handle) = start_vault_http_server(store, &host, port, auth_token).await?;
+                let (addr, _handle) =
+                    start_vault_http_server(store, &host, port, auth_token).await?;
                 let url = format!("http://{}", addr);
                 if json {
-                    println!("{}", serde_json::to_string(&json!({ "ok": true, "url": url, "port": addr.port() }))?);
+                    println!(
+                        "{}",
+                        serde_json::to_string(
+                            &json!({ "ok": true, "url": url, "port": addr.port() })
+                        )?
+                    );
                 } else {
                     println!("[VAULT SERVE] listening={}", url);
                 }
@@ -617,7 +787,10 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
                 Ok::<(), Box<dyn std::error::Error>>(())
             })?;
         }
-        Commands::Mcp { workspace, vault_dir } => {
+        Commands::Mcp {
+            workspace,
+            vault_dir,
+        } => {
             run_mcp_stdio_loop(&workspace, vault_dir.as_deref())?;
         }
         Commands::Scan {
