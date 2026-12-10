@@ -1,0 +1,181 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://oa-sdk.local/schemas/md-meta-prompt-pack.v1.schema.json",
+  "title": "PromptPack",
+  "description": "Shared declarative PromptPack contract supporting inheritance across workflows and platforms",
+  "type": "object",
+  "properties": {
+    "description": {
+      "description": "Purpose and scope of this PromptPack",
+      "type": "string",
+      "minLength": 1
+    },
+    "extendsPackId": {
+      "description": "Optional parent pack ID whose fragments and templates are inherited and overridable",
+      "type": "string",
+      "minLength": 1
+    },
+    "format": {
+      "description": "Contract format discriminator ('md-meta-prompt-pack/v1')",
+      "type": "string",
+      "const": "md-meta-prompt-pack/v1"
+    },
+    "fragments": {
+      "description": "Reusable prompt fragments declared or overridden by this pack",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/PromptFragmentSpec"
+      }
+    },
+    "id": {
+      "description": "Unique PromptPack identifier",
+      "type": "string",
+      "minLength": 1
+    },
+    "langfusePromptMapping": {
+      "description": "Optional mapping from template ID to Langfuse prompt coordinates",
+      "type": "object",
+      "unevaluatedProperties": {
+        "$ref": "#/$defs/LangfusePromptLink"
+      }
+    },
+    "templates": {
+      "description": "Prompt templates declared or overridden by this pack",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/PromptTemplateSpec"
+      }
+    },
+    "title": {
+      "description": "Human-readable pack title",
+      "type": "string",
+      "minLength": 1
+    },
+    "version": {
+      "description": "Semantic version string",
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "description",
+    "format",
+    "id",
+    "title",
+    "version"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "LangfusePromptLink": {
+      "description": "Optional mapping from a PromptTemplate ID to a Langfuse hosted prompt",
+      "type": "object",
+      "properties": {
+        "label": {
+          "description": "Optional Langfuse deployment label (e.g. 'production')",
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "description": "Langfuse prompt name",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "PromptFragmentSpec": {
+      "description": "Reusable system or user prompt fragment identified within a PromptPack",
+      "type": "object",
+      "properties": {
+        "content": {
+          "description": "Prompt fragment body text (supports {{var}} interpolation)",
+          "type": "string",
+          "minLength": 1
+        },
+        "id": {
+          "description": "Unique fragment identifier within a pack",
+          "type": "string",
+          "minLength": 1
+        },
+        "role": {
+          "description": "Message role for this fragment (defaults to 'system')",
+          "type": "string",
+          "enum": [
+            "system",
+            "user"
+          ]
+        },
+        "tags": {
+          "description": "Optional discovery tags",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "title": {
+          "description": "Human-readable fragment title",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "content",
+        "id",
+        "title"
+      ],
+      "additionalProperties": false
+    },
+    "PromptTemplateSpec": {
+      "description": "Named prompt composition template referencing fragment IDs",
+      "type": "object",
+      "properties": {
+        "bodyTemplate": {
+          "description": "User body template wrapper (defaults to '{{body}}')",
+          "type": "string"
+        },
+        "description": {
+          "description": "Concise description of when to use this template",
+          "type": "string",
+          "minLength": 1
+        },
+        "id": {
+          "description": "Template identifier referenced by workflows and blueprints",
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "description": "Template archetype (defaults to 'custom')",
+          "type": "string",
+          "enum": [
+            "full-document",
+            "slot-fill",
+            "review",
+            "custom"
+          ]
+        },
+        "systemFragmentIds": {
+          "description": "Ordered list of system fragment IDs",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "userFragmentIds": {
+          "description": "Ordered list of user fragment IDs",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "description",
+        "id"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

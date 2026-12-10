@@ -1,0 +1,50 @@
+{
+  "format": "md-meta-authoring-guide/v1",
+  "id": "character-bible-authoring-guide",
+  "version": "1.0.0",
+  "title": "Character Bible & 관계 설정 작성 표준 가이드",
+  "domain": "character-bible",
+  "description": "TypeSpec(tsp/character-bible.tsp) SSOT 기반 char-profile · char-relation 레시피와 Axis A 산문 헤딩 소유권 및 인물 참조 무결성 규약을 정의하는 가이드.",
+  "extendsGuideId": "core-md-meta-authoring-guide",
+  "rules": [
+    {
+      "id": "char-profile-axis-a-prose",
+      "title": "`char-profile` Axis A `#### 성격 및 동기` 단독 소유",
+      "summary": "`#### 성격 및 동기`(`personalityMotivation`)는 `collectHeadingsBySchema`가 단독 소유하므로 `yaml meta schema=char-profile` 블록 안에 `personalityMotivation` 키를 직접 쓰지 마세요. `role`과 `status`는 `.tsp` enum 값(`protagonist|deuteragonist|antagonist|mentor|supporting`, `draft|review|active|archived`)만 허용됩니다.",
+      "severity": "error",
+      "gateCode": "HEADING_TARGET_SHADOWS_YAML"
+    },
+    {
+      "id": "char-relation-grounding",
+      "title": "`char-relation` `fromCharacter`/`toCharacter` 실존 인물 참조",
+      "summary": "`fromCharacter`와 `toCharacter`는 반드시 동일 배치 또는 `candidateTargets`에 실존하는 `CHAR-*` (`char-profile`) ID여야 하며, 관계 서사는 `#### 관계 서사`(`relationNarrative`) 헤딩에만 작성합니다.",
+      "severity": "error",
+      "gateCode": "DANGLING_SECTION_REF"
+    }
+  ],
+  "minimalTemplates": [
+    {
+      "id": "char-profile-minimal",
+      "title": "신규 캐릭터 프로필 최소 골격",
+      "targetPathPattern": "docs/characters/*.md",
+      "instructions": "ID는 `CHAR-<UPPERCASE>` 규칙을 따르고, 성격과 동기는 `#### 성격 및 동기` 헤딩에만 작성하세요.",
+      "lightweightModelReady": true,
+      "fencedMarkdown": "### CHAR-EXAMPLE — Example Hero\n\n```yaml meta schema=char-profile\nid: CHAR-EXAMPLE\ndisplayName: 예시 주인공\nrole: protagonist\narchetype: Reluctant Strategist\nfaction: Dawn Watch\nstatus: active\ntraits:\n  - observant\n  - resolute\n```\n\n#### 성격 및 동기\n\n무너진 성채의 기록을 복원해 잃어버린 동료들을 찾으려 합니다."
+    },
+    {
+      "id": "char-relation-minimal",
+      "title": "신규 캐릭터 관계 최소 골격",
+      "targetPathPattern": "docs/relations/*.md",
+      "instructions": "`fromCharacter`와 `toCharacter`에는 실존 `CHAR-*` ID만 기입하고, 서사는 `#### 관계 서사` 헤딩에 작성하세요.",
+      "lightweightModelReady": true,
+      "fencedMarkdown": "### REL-EXAMPLE-LINK — Example Relation\n\n```yaml meta schema=char-relation\nid: REL-EXAMPLE-LINK\nfromCharacter: CHAR-SERA\ntoCharacter: CHAR-KAEL\nrelationKind: ally\ntension: medium\nstatus: active\n```\n\n#### 관계 서사\n\n폐허 관문 수비전 이후 서로의 등을 맡기는 전략적 동맹이 되었습니다."
+    }
+  ],
+  "remediationTable": [
+    {
+      "code": "CHAR_DANGLING_CHARACTER_REF",
+      "cause": "`fromCharacter` 또는 `toCharacter`가 존재하지 않는 `CHAR-*` ID를 가리킴",
+      "immediateFix": "Step 1에서 확정된 `candidateTargets`의 `CHAR-*` ID 중 하나로 교정하세요."
+    }
+  ]
+}

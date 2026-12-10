@@ -1,0 +1,144 @@
+{
+  "schemaVersion": "md-meta-schema-recipe/v1",
+  "id": "ef-store-fsm",
+  "name": "Evidence Flow Store & FSM Register Recipe",
+  "description": "Declares scoped memory stores (epoch/session/persistent) and FSM registers with reachable state transitions.",
+  "purpose": "Evidence Flow의 저장소(store)와 FSM 제어 레지스터(@register) 상태를 정의해 미해결 저장소 읽기, 도달 불가 상태, 막다른 FSM 싱크를 차단합니다.",
+  "version": "1.0.0",
+  "canonicalId": "https://spec-platform.org/schemas/md-meta-recipes/ef-store-fsm.v1.json",
+  "whenToUse": "Flow 내 상태 저장소 또는 FSM 레지스터 상태 전이를 선언하고 도달성·불변식을 검증할 때 사용합니다.",
+  "authoringGuidelines": [
+    "ownerNode는 실제 ef-node(EFN-*) 섹션을 참조해야 합니다.",
+    "storeKind: register인 경우 initialState에서 출발하는 allowedTransitions(From->To)로 모든 states가 도달 가능해야 하며, 비-finalStates는 진출 전이를 가져야 합니다.",
+    "#### 상태 불변식(stateInvariants)은 Layer 1.5 헤딩 수집 대상이므로 YAML 안에 중복 선언하지 마세요."
+  ],
+  "tags": ["evidence-flow", "fsm", "store", "register"],
+  "owner": "evidence-flow/graph-ops",
+  "discriminators": ["id", "storeKind", "scope"],
+  "filePatterns": ["*fsm*.md", "*store*.md"],
+  "frontmatterFields": [
+    {
+      "path": "flowModule",
+      "column": "Flow Module",
+      "source": "frontmatter",
+      "valueType": "string",
+      "required": true,
+      "role": "category",
+      "description": "Parent Evidence Flow module identifier"
+    },
+    {
+      "path": "defaultSectionSchema",
+      "column": "Default Schema",
+      "source": "frontmatter",
+      "valueType": "string",
+      "role": "category",
+      "description": "Default section recipe ID"
+    },
+    {
+      "path": "owner",
+      "column": "Owner",
+      "source": "frontmatter",
+      "valueType": "string",
+      "required": true,
+      "role": "category",
+      "description": "Owning engineering team"
+    }
+  ],
+  "sectionFields": [
+    {
+      "path": "id",
+      "column": "Store/FSM ID",
+      "source": "section",
+      "valueType": "string",
+      "required": true,
+      "role": "identity",
+      "pattern": "^EFS-[A-Z0-9-]+$",
+      "description": "Immutable store or FSM register ID (e.g. EFS-AUDIT-STORE)"
+    },
+    {
+      "path": "storeKind",
+      "column": "Store Kind",
+      "source": "section",
+      "valueType": "enum",
+      "required": true,
+      "role": "category",
+      "enumValues": ["store", "register"],
+      "description": "Memory store vs FSM control register"
+    },
+    {
+      "path": "scope",
+      "column": "Scope",
+      "source": "section",
+      "valueType": "enum",
+      "required": true,
+      "role": "category",
+      "enumValues": ["epoch", "session", "persistent"],
+      "description": "State retention lifetime"
+    },
+    {
+      "path": "ownerNode",
+      "column": "Owner Node",
+      "source": "section",
+      "valueType": "string",
+      "required": true,
+      "role": "section-ref",
+      "refTarget": {
+        "kind": "section",
+        "targetSchemas": ["ef-node"]
+      },
+      "description": "Owning ef-node identity"
+    },
+    {
+      "path": "initialState",
+      "column": "Initial State",
+      "source": "section",
+      "valueType": "string",
+      "description": "Initial FSM state identifier when storeKind=register"
+    },
+    {
+      "path": "states",
+      "column": "States",
+      "source": "section",
+      "valueType": "string[]",
+      "description": "Declared FSM states"
+    },
+    {
+      "path": "finalStates",
+      "column": "Final States",
+      "source": "section",
+      "valueType": "string[]",
+      "description": "Declared terminal states (@final)"
+    },
+    {
+      "path": "allowedTransitions",
+      "column": "Allowed Transitions",
+      "source": "section",
+      "valueType": "string[]",
+      "description": "Allowed transitions encoded as From->To"
+    },
+    {
+      "path": "status",
+      "column": "Status",
+      "source": "section",
+      "valueType": "enum",
+      "required": true,
+      "role": "status",
+      "writable": true,
+      "enumValues": ["draft", "review", "active", "deprecated"],
+      "description": "Lifecycle status"
+    },
+    {
+      "path": "stateInvariants",
+      "column": "State Invariants",
+      "source": "section",
+      "valueType": "string[]",
+      "description": "Safety/liveness invariants collected from heading"
+    }
+  ],
+  "connectivity": {
+    "identityUniqueness": "workspace",
+    "sectionRefPolicy": "error",
+    "resourcePathPolicy": "error",
+    "proseLinkSync": "off"
+  }
+}

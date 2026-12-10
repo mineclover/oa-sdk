@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://oa-sdk.local/examples/agent-catalog/review-result.schema.json",
+  "title": "ArchitectureReviewResult",
+  "type": "object",
+  "required": ["requestId", "verdict", "findings", "evidenceRefs"],
+  "properties": {
+    "requestId": { "type": "string", "minLength": 1 },
+    "verdict": { "type": "string", "enum": ["approved", "changes-requested", "blocked"] },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["severity", "summary", "boundary"],
+        "properties": {
+          "severity": { "type": "string", "enum": ["info", "warning", "error"] },
+          "summary": { "type": "string", "minLength": 1 },
+          "boundary": { "type": "string", "minLength": 1 }
+        },
+        "additionalProperties": false
+      }
+    },
+    "evidenceRefs": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    }
+  },
+  "additionalProperties": false
+}

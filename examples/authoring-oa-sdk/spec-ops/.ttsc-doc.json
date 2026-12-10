@@ -1,0 +1,24 @@
+{
+  "managedDir": "docs",
+  "srcDir": "src",
+  "extends": [
+    "./config/interface-spec.marker-profile.json"
+  ],
+  "backlinks": {
+    "fileHeaders": true
+  },
+  "workContext": {
+    "testDirs": [
+      "../../../test/integration"
+    ]
+  },
+  "docProfile": {
+    "extends": [
+      "design",
+      "specs",
+      "engineering",
+      "reference"
+    ],
+    "guidebook": "DOCUMENTATION-GUIDE.md"
+  }
+}

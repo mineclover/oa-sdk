@@ -1,0 +1,199 @@
+{
+  "schemaVersion": "md-meta-schema-recipe/v1",
+  "id": "interface-spec",
+  "name": "Interface & Protocol Spec Recipe (oa-sdk + ttsc-doc + md-meta)",
+  "description": "Validates interface contracts, protocol transport policies, SLA latency ceilings, scenario checklists, and code-to-spec bindings across TypeSpec/OpenAPI 3.2 and ttsc-doc.",
+  "purpose": "TypeSpec/OpenAPI 3.2 오퍼레이션(operationId), 런타임 프로토콜 스왑(http-rest/in-process-fetch/mock-fetch), 에러 계약, SLA 상한 및 검증 시나리오 목록을 하나의 인터페이스 명세 레코드로 정규화하고 역추적하기 위해 사용합니다.",
+  "version": "1.0.0",
+  "canonicalId": "https://spec-platform.org/schemas/md-meta-recipes/interface-spec.v1.json",
+  "whenToUse": "oa-sdk 기반 API 오퍼레이션(IF-001..IF-005) 및 프로토콜 전송 어댑터(IF-006..IF-008)를 Section-YAML과 TSDoc 마커로 통합 관리할 때 사용합니다.",
+  "authoringGuidelines": [
+    "Frontmatter에 specDomain, defaultSectionSchema: interface-spec, oaSpecPath, owner를 선언하고 H1에 # [[Checkpoint]]를 둡니다.",
+    "각 인터페이스 섹션은 ### IF-00X — 이름 아래 첫 펜스로 yaml meta schema=interface-spec 블록을 둡니다.",
+    "검증 시나리오 목록은 #### 검증 시나리오 불릿 목록으로 작성해 Layer 1.5 collectHeadings가 scenarios 필드로 자동 수집하게 합니다."
+  ],
+  "tags": [
+    "interface-spec",
+    "oa-sdk",
+    "typespec",
+    "protocol-swap",
+    "ttsc-doc"
+  ],
+  "owner": "oa-sdk/spec-ops",
+  "discriminators": [
+    "id",
+    "protocol",
+    "transportPolicy"
+  ],
+  "filePatterns": [
+    "*interface-spec*.md",
+    "*transport-spec*.md"
+  ],
+  "frontmatterFields": [
+    {
+      "path": "specDomain",
+      "column": "Spec Domain",
+      "source": "frontmatter",
+      "valueType": "string",
+      "required": true,
+      "role": "identity",
+      "description": "Logical API or transport specification domain identifier"
+    },
+    {
+      "path": "defaultSectionSchema",
+      "column": "Default Schema",
+      "source": "frontmatter",
+      "valueType": "string",
+      "role": "category",
+      "description": "Fallback section recipe id when fenced yaml meta omits schema=..."
+    },
+    {
+      "path": "oaSpecPath",
+      "column": "OpenAPI / TypeSpec Path",
+      "source": "frontmatter",
+      "valueType": "string",
+      "role": "category",
+      "description": "Relative path to the TypeSpec/OpenAPI SSOT entrypoint"
+    },
+    {
+      "path": "owner",
+      "column": "Owner",
+      "source": "frontmatter",
+      "valueType": "string",
+      "required": true,
+      "role": "category",
+      "description": "Team or role owning this interface specification"
+    }
+  ],
+  "sectionFields": [
+    {
+      "path": "id",
+      "column": "Interface ID",
+      "source": "section",
+      "valueType": "string",
+      "required": true,
+      "role": "identity",
+      "pattern": "^IF-\\d{3,}$",
+      "description": "Immutable interface specification unit identifier (IF-001, IF-002...)"
+    },
+    {
+      "path": "status",
+      "column": "Status",
+      "source": "section",
+      "valueType": "enum",
+      "required": true,
+      "role": "status",
+      "enumValues": [
+        "draft",
+        "review",
+        "active",
+        "deprecated"
+      ],
+      "writable": true,
+      "description": "Lifecycle status of the interface specification unit"
+    },
+    {
+      "path": "protocol",
+      "column": "Protocol",
+      "source": "section",
+      "valueType": "enum",
+      "required": true,
+      "role": "category",
+      "enumValues": [
+        "http-rest",
+        "in-process-fetch",
+        "mock-fetch",
+        "hybrid"
+      ],
+      "description": "Primary wire or in-process transport protocol classification"
+    },
+    {
+      "path": "operationId",
+      "column": "Operation ID",
+      "source": "section",
+      "valueType": "string",
+      "role": "category",
+      "description": "Matching TypeSpec / OpenAPI 3.2 operationId when bound to HTTP endpoint"
+    },
+    {
+      "path": "transportPolicy",
+      "column": "Transport Policy",
+      "source": "section",
+      "valueType": "enum",
+      "required": true,
+      "role": "category",
+      "enumValues": [
+        "swappable",
+        "zero-socket-capable",
+        "http-only"
+      ],
+      "description": "Runtime protocol swapping and 0-socket execution guarantee"
+    },
+    {
+      "path": "errorContract",
+      "column": "Error Contract",
+      "source": "section",
+      "valueType": "string",
+      "required": true,
+      "description": "Expected HTTP error envelope and feedback normalization contract"
+    },
+    {
+      "path": "designRationale",
+      "column": "Design Rationale",
+      "source": "section",
+      "valueType": "string",
+      "description": "Architectural reason behind interface boundaries and transport rules"
+    },
+    {
+      "path": "slaMs",
+      "column": "SLA (ms)",
+      "source": "section",
+      "valueType": "integer",
+      "role": "metric",
+      "min": 1,
+      "max": 60000,
+      "aggregation": "max",
+      "description": "Latency budget ceiling in milliseconds verified by operational tests"
+    },
+    {
+      "path": "scenarios",
+      "column": "Test Scenarios",
+      "source": "section",
+      "valueType": "string[]",
+      "role": "category",
+      "description": "Scenario IDs bound via heading-collection verifying this interface"
+    }
+  ],
+  "proseSlots": [
+    {
+      "id": "scenariosList",
+      "labels": [
+        "검증 시나리오",
+        "Test Scenarios"
+      ],
+      "column": "Scenarios List",
+      "format": "bullets",
+      "required": true,
+      "writable": true,
+      "description": "해당 인터페이스를 검증하는 선언형 테스트 시나리오 ID 및 검증 조건 목록"
+    },
+    {
+      "id": "verificationNotes",
+      "labels": [
+        "검증 메모",
+        "Verification Notes"
+      ],
+      "column": "Verification Notes",
+      "format": "text",
+      "required": false,
+      "writable": true,
+      "description": "운영 테스트, SLA 측정, 장애 복구 시 주의사항 및 회고 메모"
+    }
+  ],
+  "connectivity": {
+    "identityUniqueness": "document",
+    "proseLinkSync": "warn",
+    "sectionRefPolicy": "warn",
+    "resourcePathPolicy": "warn"
+  }
+}

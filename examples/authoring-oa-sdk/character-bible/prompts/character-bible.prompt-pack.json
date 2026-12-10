@@ -1,0 +1,51 @@
+{
+  "format": "md-meta-prompt-pack/v1",
+  "id": "character-bible-prompts",
+  "version": "1.0.0",
+  "title": "Character Bible Shared Prompt Pack",
+  "description": "Extends core-md-meta-pack with Character Bible continuity, enum discipline, and CHAR-* reference grounding invariants.",
+  "extendsPackId": "core-md-meta-pack",
+  "fragments": [
+    {
+      "id": "char-bible-continuity-discipline",
+      "role": "system",
+      "title": "Character Bible Continuity & TypeSpec Contract Discipline",
+      "tags": ["character-bible", "tsp-ssot", "continuity"],
+      "content": "CHARACTER BIBLE DISCIPLINE:\n- Keep CharacterProfile fields strictly within TypeSpec enums (`role`: protagonist|deuteragonist|antagonist|mentor|supporting; `status`: draft|review|active|archived).\n- For `char-relation` edges, bind `fromCharacter` and `toCharacter` ONLY to existing `CHAR-*` IDs in `candidateTargets` and align `relationKind` / `tension` with the narrative conflict.\n- Author `personalityMotivation` (`#### 성격 및 동기`) and `relationNarrative` (`#### 관계 서사`) exclusively via `proseUpdates` (`mode='replace'`), NEVER inside `sectionSets`."
+    }
+  ],
+  "templates": [
+    {
+      "id": "full-document-author",
+      "description": "Character Bible full-document authoring prompt template",
+      "kind": "full-document",
+      "systemFragmentIds": [
+        "full-doc-json-contract",
+        "axis-a-ownership",
+        "section-ref-grounding",
+        "no-placeholder-policy",
+        "char-bible-continuity-discipline"
+      ],
+      "userFragmentIds": [],
+      "bodyTemplate": "{{body}}"
+    },
+    {
+      "id": "slot-fill-patch",
+      "description": "Character Bible non-destructive slot-filling prompt template",
+      "kind": "slot-fill",
+      "systemFragmentIds": [
+        "slot-fill-patch-contract",
+        "axis-a-ownership",
+        "section-ref-grounding",
+        "no-placeholder-policy",
+        "char-bible-continuity-discipline"
+      ],
+      "userFragmentIds": [],
+      "bodyTemplate": "{{body}}"
+    }
+  ],
+  "langfusePromptMapping": {
+    "slot-fill-patch": { "name": "character-bible/slot-fill-patch", "label": "production" },
+    "full-document-author": { "name": "character-bible/full-document-author", "label": "production" }
+  }
+}

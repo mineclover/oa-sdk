@@ -1,0 +1,45 @@
+{
+  "name": "spec-ops-agent-evals",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Standalone OpenAI API writing & spec-ops orchestration evaluation harness (Direct, LangChain, LangGraph, Mastra, Vercel AI SDK v7, Langfuse Cloud)",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "omp:probe": "node --import tsx src/cli.ts --probe-omp",
+    "eval:direct": "node --import tsx src/cli.ts --framework direct",
+    "eval:langchain": "node --import tsx src/cli.ts --framework langchain",
+    "eval:langgraph": "node --import tsx src/cli.ts --framework langgraph",
+    "eval:aisdk": "node --import tsx src/cli.ts --framework ai-sdk",
+    "eval:mastra": "node --import tsx src/cli.ts --framework mastra",
+    "eval:mastra:cost": "node --import tsx src/cli.ts --framework mastra --routing tiered --quality cost-first",
+    "studio:serve": "node --import tsx src/studio-server.ts",
+    "ops:smoke": "node --import tsx scripts/ops-smoke.ts",
+    "ops:smoke:live": "node --import tsx scripts/ops-smoke.ts --live-llm",
+    "eval:matrix": "node --import tsx src/cli.ts --framework matrix",
+    "eval:omp": "node --import tsx src/cli.ts --framework omp",
+    "eval:both": "node --import tsx src/cli.ts --framework both"
+  },
+  "dependencies": {
+    "@ai-sdk/openai": "^4.0.133",
+    "@langchain/core": "^1.5.4",
+    "@langchain/langgraph": "^1.7.7",
+    "@langchain/openai": "^1.8.7",
+    "@langfuse/client": "^6.2.0",
+    "@langfuse/langchain": "^6.2.0",
+    "@langfuse/otel": "^6.2.0",
+    "@langfuse/tracing": "^6.2.0",
+    "@mastra/core": "^1.89.0",
+    "@opentelemetry/api": "^1.9.0",
+    "@opentelemetry/sdk-node": "^0.302.0",
+    "ai": "^7.1.4",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "tsx": "^4.23.15",
+    "typescript": "6.0.3",
+    "vitest": "^5.1.1"
+  }
+}

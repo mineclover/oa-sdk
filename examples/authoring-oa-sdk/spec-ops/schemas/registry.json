@@ -1,0 +1,42 @@
+{
+  "format": "md-meta-recipe-registry/v1",
+  "source": "oa-sdk/examples/authoring-oa-sdk/spec-ops/schemas",
+  "description": "Local interface-spec schema recipe registry compiled from shared-marker-profile/v1.",
+  "policy": {
+    "runtimeFetch": false,
+    "canonicalArtifacts": "examples/authoring-oa-sdk/spec-ops/schemas",
+    "conflictPolicy": "override"
+  },
+  "entries": [
+    {
+      "id": "interface-spec",
+      "version": "1.0.0",
+      "name": "Interface & Protocol Spec Recipe (oa-sdk + ttsc-doc + md-meta)",
+      "description": "Validates interface contracts, protocol transport policies, SLA latency ceilings, scenario checklists, and code-to-spec bindings across TypeSpec/OpenAPI 3.2 and ttsc-doc.",
+      "purpose": "TypeSpec/OpenAPI 3.2 오퍼레이션(operationId), 런타임 프로토콜 스왑(http-rest/in-process-fetch/mock-fetch), 에러 계약, SLA 상한 및 검증 시나리오 목록을 하나의 인터페이스 명세 레코드로 정규화하고 역추적하기 위해 사용합니다.",
+      "whenToUse": "oa-sdk 기반 API 오퍼레이션(IF-001..IF-005) 및 프로토콜 전송 어댑터(IF-006..IF-008)를 Section-YAML과 TSDoc 마커로 통합 관리할 때 사용합니다.",
+      "canonicalId": "https://spec-platform.org/schemas/md-meta-recipes/interface-spec.v1.json",
+      "file": "interface-spec.recipe.json",
+      "sha256": "6c2276d4ae2e30354987b9d345217ca02e96eed948686b87539751f1630d0fe7",
+      "bytes": 6345,
+      "discriminators": [
+        "id",
+        "protocol",
+        "transportPolicy"
+      ],
+      "filePatterns": [
+        "*interface-spec*.md",
+        "*transport-spec*.md"
+      ],
+      "tags": [
+        "interface-spec",
+        "oa-sdk",
+        "typespec",
+        "protocol-swap",
+        "ttsc-doc"
+      ],
+      "owner": "oa-sdk/spec-ops",
+      "updatedAt": "2026-12-09T00:00:00.000Z"
+    }
+  ]
+}

@@ -1,0 +1,72 @@
+{
+  "format": "md-meta-authoring-guide/v1",
+  "id": "evidence-flow-authoring-guide",
+  "version": "1.0.0",
+  "title": "Evidence Flow 관계 그래프 작성 표준 가이드",
+  "domain": "evidence-flow-graph",
+  "description": "ef-node · ef-edge · ef-store-fsm · ef-evidence-binding 4종 레시피와 2계층(구조 참조 Layer A + 포트 배선 Layer B) 미싱링크 검증 규약을 정의하는 가이드.",
+  "extendsGuideId": "core-md-meta-authoring-guide",
+  "rules": [
+    {
+      "id": "ef-node-ports-and-axis-a",
+      "title": "`ef-node` 2x2 포트 선언 및 Axis A 산문 헤딩 소유",
+      "summary": "`#### 역할 요약`(`roleSummary`)과 `#### 포트 계약`(`portNotes`)은 산문 헤딩이 소유하므로 `yaml meta schema=ef-node` 안에 직접 쓰지 마세요. 비-경계(`nodeKind !== boundary`) 노드의 입·출력 포트는 반드시 간선으로 연결해야 합니다.",
+      "severity": "error",
+      "gateCode": "EF_PORT_NAME_MISMATCH"
+    },
+    {
+      "id": "ef-edge-wiring-grounding",
+      "title": "`ef-edge` `fromNode`/`toNode` 및 포트명 정합성",
+      "summary": "`fromNode`는 출발 `ef-node`/`ef-store-fsm`의 실존 ID여야 하며 `fromPort`는 해당 노드의 `outPorts` 또는 `sideEffectPorts`에 속해야 합니다(`toNode`/`toPort` 동일).",
+      "severity": "error",
+      "gateCode": "EF_UNWIRED_INPUT_PORT"
+    },
+    {
+      "id": "ef-evidence-binding-prose-parity",
+      "title": "`ef-evidence-binding` `sourceArtifact` 본문↔YAML 링크 동기화",
+      "summary": "Frontmatter 또는 section의 `sourceArtifact` 경로는 본문 마크다운 링크와 1:1 일치해야 하며(`--profile release-gate`), 대상 노드는 `targetNodes`, 간선은 `targetEdges`에 연결해야 합니다.",
+      "severity": "error",
+      "gateCode": "PROSE_LINK_UNDECLARED"
+    }
+  ],
+  "minimalTemplates": [
+    {
+      "id": "ef-node-minimal",
+      "title": "신규 노드 최소 골격",
+      "targetPathPattern": "docs/flows/*-nodes.md",
+      "instructions": "`roleSummary`와 `portNotes`는 반드시 아래 산문 헤딩(`#### 역할 요약`, `#### 포트 계약`)으로 작성하세요.",
+      "lightweightModelReady": true,
+      "fencedMarkdown": "### EFN-EXAMPLE — Example Node\n\n```yaml meta schema=ef-node\nid: EFN-EXAMPLE\ndslName: example_node\nnodeKind: pure\nstatus: active\ninPorts:\n  - input_signal\noutPorts:\n  - output_result\n```\n\n#### 역할 요약\n\n입력 신호를 정규화해 결과 포트로 전달합니다.\n\n#### 포트 계약\n\n`input_signal` 수신 후 불변 구조체로 `output_result`를 방출합니다."
+    },
+    {
+      "id": "ef-edge-minimal",
+      "title": "신규 간선 최소 골격",
+      "targetPathPattern": "docs/flows/*-edges.md",
+      "instructions": "`fromNode`와 `toNode`는 `candidateTargets`에 존재하는 실존 노드 ID만 선택하고, `#### 전이 근거`를 작성하세요.",
+      "lightweightModelReady": true,
+      "fencedMarkdown": "### EFE-SRC-TO-DST — Source to Dest Edge\n\n```yaml meta schema=ef-edge\nid: EFE-SRC-TO-DST\nedgeKind: dataflow\nfromNode: EFN-START\nfromPort: output_result\ntoNode: EFN-EXAMPLE\ntoPort: input_signal\ntransformOp: identity\nstatus: active\n```\n\n#### 전이 근거\n\n입구 경계에서 생성된 정규화 페이로드를 다음 노드로 안전하게 전달합니다."
+    }
+  ],
+  "remediationTable": [
+    {
+      "code": "EF_PORT_NAME_MISMATCH",
+      "cause": "`ef-edge`의 `fromPort`/`toPort`가 연결 노드의 선언 포트 배열에 존재하지 않음",
+      "immediateFix": "대상 노드의 `outPorts`/`sideEffectPorts` 또는 `inPorts`/`sideInPorts` 목록과 포트명을 정확히 일치시키세요."
+    },
+    {
+      "code": "EF_UNWIRED_INPUT_PORT",
+      "cause": "비-경계(`nodeKind !== boundary`) 노드의 입력 포트에 연결된 `ef-edge`가 0건임",
+      "immediateFix": "해당 `toNode` 및 `toPort`를 가리키는 `ef-edge`를 추가하거나 노드의 `inPorts`를 정리하세요."
+    },
+    {
+      "code": "EF_DEAD_END_OUTPUT_PORT",
+      "cause": "비-경계 노드의 출력/부수효과 포트에서 나가는 `ef-edge`가 0건임",
+      "immediateFix": "후속 노드 또는 경계 노드(`boundary`)로 향하는 `ef-edge`를 추가하세요."
+    },
+    {
+      "code": "PROSE_LINK_UNDECLARED",
+      "cause": "YAML `sourceArtifact`/`sourceDsl` 경로가 본문 마크다운 링크와 불일치함",
+      "immediateFix": "`yaml meta`의 `sourceArtifact` 경로와 본문 마크다운 상대 경로 링크를 동일하게 맞추세요."
+    }
+  ]
+}

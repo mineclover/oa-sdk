@@ -1,0 +1,195 @@
+{
+  "format": "shared-marker-profile/v1",
+  "id": "interface-spec",
+  "name": "Interface & Protocol Spec Shared Marker Profile",
+  "version": "1.0.0",
+  "description": "Unifies OpenAPI/TypeSpec interface contracts, protocol transport policies, SLA constraints, and ttsc-doc code trace edges across @spec-platform/md-meta-core and ttsc-doc.",
+  "docProfile": {
+    "extends": [
+      "design",
+      "specs",
+      "engineering",
+      "reference"
+    ]
+  },
+  "categories": [
+    {
+      "id": "protocolConstraint",
+      "title": "Protocol & SLA Constraints",
+      "purpose": "constraint",
+      "propagate": true
+    },
+    {
+      "id": "interfaceRationale",
+      "title": "Interface Design Rationale",
+      "purpose": "rationale",
+      "propagate": false
+    }
+  ],
+  "markers": [
+    {
+      "name": "specDomain",
+      "purpose": "identity",
+      "surface": "doc",
+      "source": "frontmatter",
+      "valueType": "string",
+      "required": true,
+      "column": "Spec Domain",
+      "description": "Logical API or transport specification domain identifier"
+    },
+    {
+      "name": "defaultSectionSchema",
+      "purpose": "classification",
+      "surface": "doc",
+      "source": "frontmatter",
+      "valueType": "string",
+      "column": "Default Schema",
+      "description": "Fallback section recipe id when fenced yaml meta omits schema=..."
+    },
+    {
+      "name": "oaSpecPath",
+      "purpose": "classification",
+      "surface": "doc",
+      "source": "frontmatter",
+      "valueType": "string",
+      "column": "OpenAPI / TypeSpec Path",
+      "description": "Relative path to the TypeSpec/OpenAPI SSOT entrypoint"
+    },
+    {
+      "name": "owner",
+      "purpose": "classification",
+      "surface": "doc",
+      "source": "frontmatter",
+      "valueType": "string",
+      "required": true,
+      "column": "Owner",
+      "description": "Team or role owning this interface specification"
+    },
+    {
+      "name": "id",
+      "purpose": "identity",
+      "surface": "both",
+      "source": "section",
+      "valueType": "string",
+      "required": true,
+      "pattern": "^IF-\\d{3,}$",
+      "column": "Interface ID",
+      "description": "Immutable interface specification unit identifier (IF-001, IF-002...)"
+    },
+    {
+      "name": "status",
+      "purpose": "classification",
+      "surface": "both",
+      "source": "section",
+      "badge": false,
+      "writable": true,
+      "valueType": "enum",
+      "required": true,
+      "enumValues": [
+        "draft",
+        "review",
+        "active",
+        "deprecated"
+      ],
+      "column": "Status",
+      "description": "Lifecycle status of the interface specification unit"
+    },
+    {
+      "name": "protocol",
+      "purpose": "classification",
+      "surface": "both",
+      "source": "section",
+      "valueType": "enum",
+      "required": true,
+      "enumValues": [
+        "http-rest",
+        "in-process-fetch",
+        "mock-fetch",
+        "hybrid"
+      ],
+      "column": "Protocol",
+      "description": "Primary wire or in-process transport protocol classification"
+    },
+    {
+      "name": "operationId",
+      "purpose": "classification",
+      "surface": "both",
+      "source": "section",
+      "valueType": "string",
+      "column": "Operation ID",
+      "description": "Matching TypeSpec / OpenAPI 3.2 operationId when bound to HTTP endpoint"
+    },
+    {
+      "name": "transportPolicy",
+      "purpose": "constraint",
+      "category": "protocolConstraint",
+      "surface": "both",
+      "source": "section",
+      "valueType": "enum",
+      "required": true,
+      "enumValues": [
+        "swappable",
+        "zero-socket-capable",
+        "http-only"
+      ],
+      "column": "Transport Policy",
+      "description": "Runtime protocol swapping and 0-socket execution guarantee"
+    },
+    {
+      "name": "errorContract",
+      "purpose": "constraint",
+      "category": "protocolConstraint",
+      "surface": "both",
+      "source": "section",
+      "valueType": "string",
+      "required": true,
+      "column": "Error Contract",
+      "description": "Expected HTTP error envelope and feedback normalization contract"
+    },
+    {
+      "name": "designRationale",
+      "purpose": "rationale",
+      "category": "interfaceRationale",
+      "surface": "both",
+      "source": "section",
+      "valueType": "string",
+      "column": "Design Rationale",
+      "description": "Architectural reason behind interface boundaries and transport rules"
+    },
+    {
+      "name": "slaMs",
+      "purpose": "metric",
+      "surface": "both",
+      "source": "section",
+      "valueType": "integer",
+      "min": 1,
+      "max": 60000,
+      "aggregation": "max",
+      "column": "SLA (ms)",
+      "description": "Latency budget ceiling in milliseconds verified by operational tests"
+    },
+    {
+      "name": "scenarios",
+      "purpose": "classification",
+      "surface": "both",
+      "source": "section",
+      "valueType": "string[]",
+      "column": "Test Scenarios",
+      "description": "Scenario IDs bound via heading-collection verifying this interface"
+    },
+    {
+      "name": "implementsInterface",
+      "purpose": "code-edge",
+      "surface": "code",
+      "edgeKind": "implements-interface",
+      "description": "Links a TypeScript implementation symbol to an IF-* interface spec"
+    },
+    {
+      "name": "swapsTransport",
+      "purpose": "code-edge",
+      "surface": "code",
+      "edgeKind": "swaps-transport",
+      "description": "Links a transport registry or adapter symbol to its protocol-swap contract"
+    }
+  ]
+}

@@ -1,0 +1,162 @@
+{
+  "schemaVersion": "md-meta-schema-recipe/v1",
+  "id": "ef-node",
+  "name": "Evidence Flow Node Specification Recipe",
+  "description": "Declares Evidence Flow computational units, boundary endpoints, 2x2 ports, sensitivity levels, and DSL provenance.",
+  "purpose": "Evidence Flow의 flow/node/fn/extern_node/boundary 단위를 2x2 포트(in/side_in/out/side_effect)와 민감도 계층으로 정규화해 간선 와이어링과 미싱링크 검증의 정본으로 삼습니다.",
+  "version": "1.0.0",
+  "canonicalId": "https://spec-platform.org/schemas/md-meta-recipes/ef-node.v1.json",
+  "whenToUse": "Flow DSL 노드, 외부 경계(START/END), 재사용 노드의 입출력 포트 계약을 Markdown Section-YAML로 정의할 때 사용합니다.",
+  "authoringGuidelines": [
+    "Frontmatter에 flowModule, defaultSectionSchema: ef-node, sourceDsl(../../specs/<module>.flow), owner를 선언하세요.",
+    "각 노드는 ### EFN-<NAME> 아래 yaml meta schema=ef-node 블록으로 작성하고 id, dslName, nodeKind, status를 반드시 채우세요.",
+    "#### 역할 요약(roleSummary)과 #### 포트 계약(portNotes)은 Layer 1.5 헤딩 수집 대상이므로 YAML 안에 roleSummary/portNotes를 중복 선언하지 마세요."
+  ],
+  "tags": ["evidence-flow", "dataflow", "node", "ports"],
+  "owner": "evidence-flow/graph-ops",
+  "discriminators": ["id", "dslName", "nodeKind"],
+  "filePatterns": ["*nodes*.md", "*ef-node*.md"],
+  "frontmatterFields": [
+    {
+      "path": "flowModule",
+      "column": "Flow Module",
+      "source": "frontmatter",
+      "valueType": "string",
+      "required": true,
+      "role": "category",
+      "description": "Parent Evidence Flow module identifier"
+    },
+    {
+      "path": "defaultSectionSchema",
+      "column": "Default Schema",
+      "source": "frontmatter",
+      "valueType": "string",
+      "role": "category",
+      "description": "Default section recipe ID"
+    },
+    {
+      "path": "sourceDsl",
+      "column": "Source DSL",
+      "source": "frontmatter",
+      "valueType": "string",
+      "role": "resource-path",
+      "refTarget": {
+        "kind": "resource",
+        "allowAnchor": false
+      },
+      "description": "Relative path to the Flow DSL v2.2 (.flow) source file"
+    },
+    {
+      "path": "owner",
+      "column": "Owner",
+      "source": "frontmatter",
+      "valueType": "string",
+      "required": true,
+      "role": "category",
+      "description": "Owning engineering team"
+    }
+  ],
+  "sectionFields": [
+    {
+      "path": "id",
+      "column": "Node ID",
+      "source": "section",
+      "valueType": "string",
+      "required": true,
+      "role": "identity",
+      "pattern": "^EFN-[A-Z0-9-]+$",
+      "description": "Immutable Evidence Flow node identity (e.g. EFN-CLASSIFIER)"
+    },
+    {
+      "path": "dslName",
+      "column": "DSL Name",
+      "source": "section",
+      "valueType": "string",
+      "required": true,
+      "role": "category",
+      "description": "Exact identifier used inside the Flow DSL source"
+    },
+    {
+      "path": "nodeKind",
+      "column": "Node Kind",
+      "source": "section",
+      "valueType": "enum",
+      "required": true,
+      "role": "category",
+      "enumValues": ["flow", "node", "fn", "extern_node", "boundary"],
+      "description": "Evidence Flow structural classification"
+    },
+    {
+      "path": "status",
+      "column": "Status",
+      "source": "section",
+      "valueType": "enum",
+      "required": true,
+      "role": "status",
+      "writable": true,
+      "enumValues": ["draft", "review", "active", "deprecated"],
+      "description": "Lifecycle status"
+    },
+    {
+      "path": "inPorts",
+      "column": "In Ports",
+      "source": "section",
+      "valueType": "string[]",
+      "role": "category",
+      "description": "Declared data input port names"
+    },
+    {
+      "path": "sideInPorts",
+      "column": "Side-In Ports",
+      "source": "section",
+      "valueType": "string[]",
+      "role": "category",
+      "description": "Declared control modulator (side_in) port names"
+    },
+    {
+      "path": "outPorts",
+      "column": "Out Ports",
+      "source": "section",
+      "valueType": "string[]",
+      "role": "category",
+      "description": "Declared data output port names"
+    },
+    {
+      "path": "sideEffectPorts",
+      "column": "Side-Effect Ports",
+      "source": "section",
+      "valueType": "string[]",
+      "role": "category",
+      "description": "Declared side-effect egress port names"
+    },
+    {
+      "path": "sensitivity",
+      "column": "Sensitivity",
+      "source": "section",
+      "valueType": "enum",
+      "role": "category",
+      "enumValues": ["public", "internal", "secret"],
+      "description": "Information flow security classification"
+    },
+    {
+      "path": "roleSummary",
+      "column": "Role Summary",
+      "source": "section",
+      "valueType": "string",
+      "description": "Human-readable node responsibility collected from heading"
+    },
+    {
+      "path": "portNotes",
+      "column": "Port Notes",
+      "source": "section",
+      "valueType": "string[]",
+      "description": "Port transformation notes collected from heading"
+    }
+  ],
+  "connectivity": {
+    "identityUniqueness": "workspace",
+    "sectionRefPolicy": "error",
+    "resourcePathPolicy": "error",
+    "proseLinkSync": "off"
+  }
+}

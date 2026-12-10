@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CharacterProfile",
+  "description": "Declares canonical character identities, roles, archetypes, factions, traits, and Axis A personality/motivation prose.",
+  "type": "object",
+  "properties": {
+    "archetype": {
+      "description": "Classic character archetype label (e.g. Reluctant Strategist)",
+      "type": "string",
+      "minLength": 1
+    },
+    "displayName": {
+      "description": "Display name shown in scripts and relationship graphs",
+      "type": "string",
+      "minLength": 1
+    },
+    "faction": {
+      "description": "Primary affiliation or faction",
+      "type": "string",
+      "minLength": 1
+    },
+    "id": {
+      "description": "Immutable character identity (e.g. CHAR-SERA)",
+      "type": "string",
+      "pattern": "^CHAR-[A-Z0-9-]+$"
+    },
+    "role": {
+      "description": "Narrative functional role",
+      "type": "string",
+      "enum": [
+        "protagonist",
+        "deuteragonist",
+        "antagonist",
+        "mentor",
+        "supporting"
+      ]
+    },
+    "status": {
+      "description": "Lifecycle status",
+      "type": "string",
+      "enum": [
+        "draft",
+        "review",
+        "active",
+        "archived"
+      ]
+    },
+    "traits": {
+      "description": "Notable signature traits",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "archetype",
+    "displayName",
+    "faction",
+    "id",
+    "role",
+    "status"
+  ],
+  "additionalProperties": false
+}

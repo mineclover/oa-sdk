@@ -61,6 +61,8 @@ architecture/ (설계 결정)
 | [todo-archive.md](./todo-archive.md) | 완료 항목의 구현·결정 이력과 종료된 backlog 기록 | `todo.md`의 항목을 완료해 옮길 때 |
 | [verification/](./verification/) | 보장 항목·결함의 검증 원장(`registry.json`)과 자동 생성 현황(`status.md`) | 근거를 등록하거나 결함 상태가 바뀔 때 (`pnpm verification:report`) |
 | [architecture/packages.md](./architecture/packages.md) | 패키지 구조 + 파일 역할 | 패키지/파일 변경 시 |
+| [authoring-kit-implementation-ledger.md](./authoring-kit-implementation-ledger.md) | `@oa-sdk/authoring-kit` · `.tsp` 컴파일러 · `workspace-scan/v1` · Spec Vault · `spec-vault-rs` 구현·불변식·검증 SSOT | 스캐너/컴파일러/Vault/Rust Data-Plane 변경 시 |
+| [orchestration-ops-handoff-and-tasks.md](./orchestration-ops-handoff-and-tasks.md) | 오케스트레이션 라이브 운영 테스트 기준선 · 실전 함정 · 불변식 · Track A~D 분할 태스크(T-01~T-12) 핸드오프 원장 | 운영 테스트 추가 또는 Track A~D 태스크 완료/갱신 시 |
 | [goals/](./goals/) | 목표별 상세 스펙 | 목표 상태 변경 시 |
 
 ## 유저 가이드에서 참조하는 방법

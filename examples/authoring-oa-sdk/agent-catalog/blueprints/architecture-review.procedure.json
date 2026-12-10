@@ -1,0 +1,46 @@
+{
+  "format": "md-meta-procedure-blueprint/v1",
+  "id": "architecture-review-delegation",
+  "version": "1.0.0",
+  "title": "Architecture Reviewer Delegation & Deterministic Verification Procedure",
+  "description": "Demonstrates Mastra DAG orchestration delegating to AGENT-ARCHITECTURE-REVIEWER over protocol-agnostic agent-delegate (mastra-local or acp-v2) with read-only workspace policy, deterministic validation gates, and HITL approval.",
+  "platform": {
+    "platformId": "agent-catalog",
+    "platformKind": "agent-catalog",
+    "docsSubdir": "docs",
+    "profileRelPath": "config/profile.json",
+    "schemasRelPath": "schemas",
+    "authoringMode": "hybrid",
+    "exportTargets": ["mastra-agent-registry", "acp-v2-manifest", "mcp-featured-workflow"]
+  },
+  "stages": [
+    {
+      "id": "delegate-architecture-review",
+      "stageKind": "agent-delegate",
+      "title": "Delegate Read-Only Architecture Review to Specialist Agent",
+      "description": "Delegates review request to AGENT-ARCHITECTURE-REVIEWER under read-only isolation and requires both execution completion and schema/evidence validation pass.",
+      "order": 1,
+      "dependsOn": [],
+      "targetRecipes": ["agent-profile", "workflow-contract"],
+      "approvalGate": "hitl",
+      "agentDelegateSpec": {
+        "agentId": "AGENT-ARCHITECTURE-REVIEWER",
+        "protocol": "acp-v2",
+        "sessionMode": "persistent",
+        "workspacePolicy": "read-only",
+        "inputTemplate": {
+          "requestId": "{{runId}}",
+          "workflowId": "{{workflowId}}",
+          "targetScope": "oa-sdk/orchestration",
+          "artifacts": ["docs/agents/architecture-reviewer.md"]
+        },
+        "validationGates": ["schema-compliance", "evidence-required"],
+        "timeoutMs": 120000
+      }
+    }
+  ],
+  "metadata": {
+    "domain": "agent-catalog",
+    "exposureId": "EXP-ARCH-REVIEW-GATEWAY"
+  }
+}

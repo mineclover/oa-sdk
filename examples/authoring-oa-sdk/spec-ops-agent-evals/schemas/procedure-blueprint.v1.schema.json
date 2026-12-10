@@ -1,0 +1,625 @@
+{
+  "$id": "https://oa-sdk.local/schemas/md-meta-procedure-blueprint.v1.schema.json",
+  "title": "md-meta-procedure-blueprint/v1",
+  "description": "Canonical DAG Procedure Blueprint contract mapping authoring platforms onto md-meta slot-filling stages.",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "format": {
+      "type": "string",
+      "const": "md-meta-procedure-blueprint/v1"
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Unique blueprint identifier"
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Semantic version string of the blueprint"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Human-readable procedure title"
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Purpose and lifecycle scope of the procedure"
+    },
+    "platform": {
+      "type": "object",
+      "properties": {
+        "platformId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Logical authoring platform identifier"
+        },
+        "platformKind": {
+          "type": "string",
+          "enum": [
+            "evidence-flow-graph",
+            "spec-ops",
+            "web-app",
+            "narrative-novel",
+            "character-bible",
+            "writing-suite",
+            "novel-studio",
+            "meeting-engine",
+            "video-workbench",
+            "agent-catalog",
+            "custom"
+          ],
+          "description": "Platform archetype classifying domain recipes and exporters"
+        },
+        "docsSubdir": {
+          "default": "docs",
+          "description": "Relative directory containing MD+YAML docs",
+          "type": "string",
+          "minLength": 1
+        },
+        "profileRelPath": {
+          "default": "config/profile.json",
+          "description": "Relative path to md-meta domain profile JSON",
+          "type": "string",
+          "minLength": 1
+        },
+        "schemasRelPath": {
+          "default": "schemas",
+          "description": "Relative directory containing compiled recipe JSON schemas",
+          "type": "string",
+          "minLength": 1
+        },
+        "authoringMode": {
+          "default": "hybrid",
+          "description": "Whether slots are intended for manual UI filling, AI filling, or both",
+          "type": "string",
+          "enum": [
+            "form-and-prose",
+            "llm-guided",
+            "hybrid"
+          ]
+        },
+        "exportTargets": {
+          "default": [],
+          "description": "Optional downstream exporters/verifiers invoked after procedure completion",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "required": [
+        "platformId",
+        "platformKind",
+        "docsSubdir",
+        "profileRelPath",
+        "schemasRelPath",
+        "authoringMode",
+        "exportTargets"
+      ],
+      "additionalProperties": false
+    },
+    "defaultGateProfile": {
+      "description": "Optional consumer profile passed to missing-link / meta check gates",
+      "type": "string",
+      "minLength": 1
+    },
+    "promptPackId": {
+      "description": "Default PromptPack ID resolved across all stages in this blueprint",
+      "type": "string",
+      "minLength": 1
+    },
+    "defaultPromptRef": {
+      "description": "Default PromptPack template reference inherited by stages without an explicit promptRef",
+      "type": "object",
+      "properties": {
+        "packId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "templateId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "extraFragmentIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "variables": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "langfusePromptName": {
+          "type": "string",
+          "minLength": 1
+        },
+        "inlineAppend": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "packId",
+        "templateId"
+      ],
+      "additionalProperties": false
+    },
+    "stages": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Unique stage identifier within the blueprint"
+          },
+          "stageKind": {
+            "description": "Execution transport adapter for this DAG node (defaults to slot-fill)",
+            "type": "string",
+            "enum": [
+              "slot-fill",
+              "pm-dispatch-eval",
+              "cli-json-step",
+              "mcp-agent-step",
+              "md-hitl-ledger",
+              "agent-delegate"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Human-readable stage title"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "description": "What entities and blank slots this stage completes"
+          },
+          "order": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "Display sort hint alongside topological ordering"
+          },
+          "dependsOn": {
+            "default": [],
+            "description": "Upstream stage IDs that must pass before this stage runs",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "targetRecipes": {
+            "default": [],
+            "description": "Recipe IDs governed by this procedure stage (required for slot-fill stages)",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "requiredSlots": {
+            "default": {
+              "frontmatterPaths": [],
+              "sectionPaths": [],
+              "proseSlots": []
+            },
+            "type": "object",
+            "properties": {
+              "frontmatterPaths": {
+                "default": [],
+                "description": "Frontmatter YAML dot-paths required for entities in this stage",
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "sectionPaths": {
+                "default": [],
+                "description": "Section YAML dot-paths required for entities in this stage",
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "proseSlots": {
+                "default": [],
+                "description": "Prose heading/slot IDs required for entities in this stage",
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "required": [
+              "frontmatterPaths",
+              "sectionPaths",
+              "proseSlots"
+            ],
+            "additionalProperties": false
+          },
+          "contextSlice": {
+            "default": {
+              "includeUpstreamEntities": true,
+              "includeSchemaSummary": true,
+              "maxUpstreamEntities": 24,
+              "upstreamFieldPaths": [
+                "identity",
+                "status",
+                "title",
+                "nodeKind",
+                "edgeKind",
+                "fromNode",
+                "toNode"
+              ]
+            },
+            "type": "object",
+            "properties": {
+              "includeUpstreamEntities": {
+                "default": true,
+                "description": "Include completed entities from topological ancestor stages",
+                "type": "boolean"
+              },
+              "includeSchemaSummary": {
+                "default": true,
+                "description": "Include compiled recipe field/slot contracts in stage prompts",
+                "type": "boolean"
+              },
+              "maxUpstreamEntities": {
+                "default": 24,
+                "description": "Bounded cap on upstream entity summaries injected into context",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "upstreamFieldPaths": {
+                "default": [
+                  "identity",
+                  "status",
+                  "title",
+                  "nodeKind",
+                  "edgeKind",
+                  "fromNode",
+                  "toNode"
+                ],
+                "description": "Projected YAML fields shown for upstream entities to keep prompts compact",
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "required": [
+              "includeUpstreamEntities",
+              "includeSchemaSummary",
+              "maxUpstreamEntities",
+              "upstreamFieldPaths"
+            ],
+            "additionalProperties": false
+          },
+          "approvalGate": {
+            "default": "auto",
+            "description": "Whether stage completion suspends for human approval before finalization",
+            "type": "string",
+            "enum": [
+              "auto",
+              "hitl"
+            ]
+          },
+          "qualityTier": {
+            "default": "cost-first",
+            "description": "Model tier routing preference for automated slot-filling",
+            "type": "string",
+            "enum": [
+              "cost-first",
+              "balanced",
+              "high-quality"
+            ]
+          },
+          "maxEscalationAttempts": {
+            "default": 2,
+            "description": "Maximum loop attempts inside .dountil() before stopping or escalating",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4
+          },
+          "instructions": {
+            "description": "Stage-specific authoring instructions injected for slot-filling agents or UI tooltips",
+            "type": "string"
+          },
+          "promptRef": {
+            "description": "Shared PromptPack/template reference overriding blueprint defaultPromptRef for this stage",
+            "type": "object",
+            "properties": {
+              "packId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "templateId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "extraFragmentIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "variables": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "langfusePromptName": {
+                "type": "string",
+                "minLength": 1
+              },
+              "inlineAppend": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "packId",
+              "templateId"
+            ],
+            "additionalProperties": false
+          },
+          "condition": {
+            "description": "Optional conditional branch specification compiled into Mastra .branch()",
+            "type": "object",
+            "properties": {
+              "skipIfZeroOpenSlots": {
+                "default": false,
+                "description": "When true, Mastra .branch() skips this stage cleanly if zero open slots remain",
+                "type": "boolean"
+              },
+              "onlyWhenTagPresent": {
+                "description": "Optional runtime tag gate matched via Mastra .branch()",
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "skipIfZeroOpenSlots"
+            ],
+            "additionalProperties": false
+          },
+          "cliSpec": {
+            "type": "object",
+            "properties": {
+              "binary": {
+                "type": "string",
+                "minLength": 1
+              },
+              "args": {
+                "default": [],
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "cwd": {
+                "type": "string"
+              },
+              "pinnedMode": {
+                "default": true,
+                "type": "boolean"
+              },
+              "failOnHeld": {
+                "default": true,
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "binary",
+              "args",
+              "pinnedMode",
+              "failOnHeld"
+            ],
+            "additionalProperties": false
+          },
+          "mcpSpec": {
+            "type": "object",
+            "properties": {
+              "server": {
+                "type": "string",
+                "minLength": 1
+              },
+              "toolName": {
+                "type": "string",
+                "minLength": 1
+              },
+              "arguments": {
+                "default": {},
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "cwd": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "server",
+              "toolName",
+              "arguments"
+            ],
+            "additionalProperties": false
+          },
+          "pmSpec": {
+            "type": "object",
+            "properties": {
+              "domain": {
+                "type": "string",
+                "minLength": 1
+              },
+              "inputTemplate": {
+                "default": {},
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              }
+            },
+            "required": [
+              "domain",
+              "inputTemplate"
+            ],
+            "additionalProperties": false
+          },
+          "ledgerHitlSpec": {
+            "type": "object",
+            "properties": {
+              "ledgerDir": {
+                "type": "string",
+                "minLength": 1
+              },
+              "feedbackFileName": {
+                "default": "05-feedback-queue.md",
+                "type": "string",
+                "minLength": 1
+              },
+              "verifyWithMdMetaCore": {
+                "default": true,
+                "type": "boolean"
+              },
+              "profilePath": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ledgerDir",
+              "feedbackFileName",
+              "verifyWithMdMetaCore"
+            ],
+            "additionalProperties": false
+          },
+          "agentDelegateSpec": {
+            "type": "object",
+            "properties": {
+              "agentId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "protocol": {
+                "default": "mastra-local",
+                "type": "string",
+                "enum": [
+                  "mastra-local",
+                  "acp-v2",
+                  "mcp-agent"
+                ]
+              },
+              "sessionMode": {
+                "default": "ephemeral",
+                "type": "string",
+                "enum": [
+                  "ephemeral",
+                  "persistent"
+                ]
+              },
+              "workspacePolicy": {
+                "default": "read-only",
+                "type": "string",
+                "enum": [
+                  "read-only",
+                  "isolated-write",
+                  "workspace-write"
+                ]
+              },
+              "inputTemplate": {
+                "default": {},
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "validationGates": {
+                "default": [],
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "timeoutMs": {
+                "type": "integer",
+                "minimum": 1000,
+                "maximum": 3600000
+              }
+            },
+            "required": [
+              "agentId",
+              "protocol",
+              "sessionMode",
+              "workspacePolicy",
+              "inputTemplate",
+              "validationGates"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "description",
+          "order",
+          "dependsOn",
+          "targetRecipes",
+          "requiredSlots",
+          "contextSlice",
+          "approvalGate",
+          "qualityTier",
+          "maxEscalationAttempts"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "metadata": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "format",
+    "id",
+    "version",
+    "title",
+    "description",
+    "platform",
+    "stages"
+  ],
+  "additionalProperties": false
+}

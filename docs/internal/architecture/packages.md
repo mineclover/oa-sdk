@@ -22,6 +22,7 @@ oa-sdk/
     router/        @oa-sdk/router       OAS → Hono/Express 라우터 스텁 [downstream]
     client/        @oa-sdk/client       OAS → fetch 클라이언트 SDK + 인증 + 재시도 [downstream]
     ftp-contract/  @oa-sdk/ftp-contract Functional Test Platform exchange contract [downstream]
+    authoring-kit/ @oa-sdk/authoring-kit Authoring guide, 4-stage .tsp compiler, workspace-scan/v1 scanner, Spec Vault VCS [downstream]
     dpm/           @oa-sdk/dpm          Relationship-first Data Pseudonymization Manifest toolkit [maintenance]
     personas/      @oa-sdk/personas     Data Persona trait registry + persona matrix + validator [maintenance]
     typia-mock/    @oa-sdk/typia-mock   typia ILlmApplication 검증 서버 [maintenance]
@@ -35,6 +36,8 @@ oa-sdk/
     preview/       @oa-sdk/preview Vite 프리뷰 웹앱 (SW mock + 코드 생성)
     spec-lens/     @oa-sdk/spec-lens-ui spec observation UI
     fastapi-ref/   pnpm workspace가 아닌 FastAPI reference implementation
+  crates/
+    spec-vault-rs/ spec-vault         Rust Data-Plane (rayon scanner, rusqlite WAL, SVPK01 zstd packs, axum server, STDIO MCP)
   docs/
     guides/        유저 가이드 (use-cases 포함)
     internal/      프로젝트 관리 SSOT
@@ -50,7 +53,7 @@ other downstream packages are grouped rather than omitted from the workspace inv
 | Scope tier | 패키지 | 소유 범위 |
 |---|---|---|
 | Core Platform | `@oa-sdk/core`, `@oa-sdk/openapi-projection-contract`, `@oa-sdk/typespec-decorators`, `@oa-sdk/schemas`, `@oa-sdk/parser`, `@oa-sdk/codegen`, `@oa-sdk/spec-lens`, `@oa-sdk/spec-lens-contract`, `@oa-sdk/ast-sync`, `@oa-sdk/tools` | TypeSpec authoring/승격과 OpenAPI artifact/intake, 파싱·검증·생성·변경 관측, AST adapter, MCP/CLI 도구 브릿지. Downstream runtime은 계약을 소비하지만 이 방향을 결정하지 않는다. |
-| Downstream Integration | `@oa-sdk/router`, `@oa-sdk/client`, `@oa-sdk/mock-server`, `@oa-sdk/rpc`, `@oa-sdk/popup-bridge`, `@oa-sdk/ftp-contract` 및 peer/chunk/collab/telemetry 패키지 | Core 계약을 server stub, fetch client, mock/procedure/runtime integration으로 소비하고 호환성을 증명 |
+| Downstream Integration | `@oa-sdk/router`, `@oa-sdk/client`, `@oa-sdk/mock-server`, `@oa-sdk/rpc`, `@oa-sdk/popup-bridge`, `@oa-sdk/ftp-contract`, `@oa-sdk/authoring-kit` 및 peer/chunk/collab/telemetry 패키지 | Core 계약을 server stub, fetch client, mock/procedure/runtime integration, `.tsp` authoring compiler · Spec Vault VCS로 소비하고 호환성을 증명 |
 | Maintenance-only | `@oa-sdk/dpm`, `@oa-sdk/personas`, `@oa-sdk/typia-mock`, `@oa-sdk/logical-erd-contract`, `@oa-sdk/typespec-erd`, `@oa-sdk/typespec-tooling`, `@oa-sdk/ttsc-compile-fixture` | 기존 계약의 security, compatibility, migration 유지. Logical ERD는 bounded exchange contract이고 신규 기능은 scope reactivation 전까지 금지 |
 | Apps/reference | `@oa-sdk/nestjs-ref`, `@oa-sdk/playground`, `@oa-sdk/preview`, `@oa-sdk/spec-lens-ui` | reference, E2E, preview, UI consumer surface. library ownership 없음 |
 
@@ -79,6 +82,7 @@ mock-server  ← core + parser
 router       ← core + parser
 client       ← core + parser
 rpc          ← surface-ir (procedure contract runtime; downstream consumer)
+authoring-kit ← codegen (TypeSpec compilation frontend; pure edge `./vault-edge` depends only on `zod`)
 popup-bridge ← independent browser runtime; no API contract ownership
 
 -- independent downstream boundary --
@@ -102,7 +106,7 @@ maintenance package에 의존해서는 안 된다.
 
 | Graph class | 현재 runtime edge | 의미 |
 |---|---|---|
-| Downstream → Core | `client`/`router`/`mock-server` → `core`, `parser`; `rpc` → `surface-ir`; `mcp-mesh` → `tools`; `telemetry` → `core` | Downstream은 Core 계약·IR·도구 표면을 소비한다. |
+| Downstream → Core | `client`/`router`/`mock-server` → `core`, `parser`; `authoring-kit` → `codegen`; `rpc` → `surface-ir`; `mcp-mesh` → `tools`; `telemetry` → `core` | Downstream은 Core 계약·IR·도구 표면을 소비한다. |
 | Maintenance → Core | `dpm` → `openapi-projection-contract`; `typia-mock` → `core`, `parser` | 유지보수/호환성 경계가 Core primitive를 소비한다. |
 | Core → Downstream runtime | 없음 | Core product runtime은 Downstream을 runtime dependency로 끌어오지 않는다. |
 | Core → Downstream development | `codegen`의 router/client/mock peer·dev surface, `tools`의 chunk/peer test surface | 개발·통합 검증에만 허용되는 참조이며 release runtime graph가 아니다. |
@@ -291,3 +295,15 @@ OpenAPI 3.2 parser/IR·governance pipeline과 결과를 비교하는 thin refere
 
 `@oa-sdk/spec-lens` backend와 `apps/spec-lens` UI가 공유한다. Node/SQLite/Hono 의존성은 이
 계약 패키지에 들어가지 않으며, UI는 복제된 wire type 대신 이 패키지를 import한다.
+
+### @oa-sdk/authoring-kit & crates/spec-vault-rs
+
+| 파일 | 역할 |
+|---|---|
+| `packages/authoring-kit/src/compiler/` | 4단계 TypeSpec (`.tsp`) SSOT 컴파일러 (`frontend`, `pragma`, `ir`, `validator`, `emitters`) |
+| `packages/authoring-kit/src/scanner-core.ts`, `src/scanner.ts` | `.spec-vault` 비의존 로컬 검증 스캐너 (`workspace-scan/v1`: `.vaultignore`, `stat` 캐시, 섹션 diff) |
+| `packages/authoring-kit/src/vault/` | Local-First `.spec-vault` CAS, 3-런타임 포트(`./vault-edge`), `bun-graph-db` 시맨틱 그래프 투영, `spec-vault-sync/v1` |
+| `packages/authoring-kit/src/cli/index.ts` | `oa-authoring` CLI (`tsp`, `guide`, `blueprint`, `pins`, `seal`, `scan`, `vault`) |
+| `crates/spec-vault-rs/src/` | Rust Data-Plane (`hash`, `scanner`, `store`, `manager`, `diff`, `server`, `mcp`, `main`) |
+
+전체 인터페이스·불변식·검증 매트릭스는 [Authoring Kit 구현 관리 원장](../authoring-kit-implementation-ledger.md)을 정본으로 참조한다.

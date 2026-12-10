@@ -1,0 +1,346 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://oa-sdk.local/schemas/md-meta-authoring-guide.v1.schema.json",
+  "title": "AuthoringGuideSpec",
+  "description": "Canonical declarative authoring guide specification covering domain rules, copy-paste templates, gate remediation, GPT-6 routing, hash-spec/v1, and 4-transport boundaries",
+  "type": "object",
+  "properties": {
+    "description": {
+      "description": "High-level summary of the domain guide",
+      "type": "string",
+      "minLength": 1
+    },
+    "domain": {
+      "description": "Target authoring domain identifier",
+      "type": "string",
+      "minLength": 1
+    },
+    "extendsGuideId": {
+      "description": "Optional parent guide ID inherited via mergeAuthoringGuideSpecs (e.g. 'core-md-meta-authoring-guide')",
+      "type": "string",
+      "minLength": 1
+    },
+    "format": {
+      "description": "Contract format discriminator ('md-meta-authoring-guide/v1')",
+      "type": "string",
+      "const": "md-meta-authoring-guide/v1"
+    },
+    "hashIntegrityPolicy": {
+      "description": "Section 6.4 RapidHash V3 + BLAKE3 integrity policy",
+      "$ref": "#/$defs/AuthoringGuideHashPolicy"
+    },
+    "id": {
+      "description": "Unique authoring guide identifier",
+      "type": "string",
+      "minLength": 1
+    },
+    "metadata": {
+      "description": "Optional arbitrary string metadata tags",
+      "type": "object",
+      "unevaluatedProperties": {
+        "type": "string"
+      }
+    },
+    "minimalTemplates": {
+      "description": "Copy-paste minimal templates (merged by id on inheritance)",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/AuthoringGuideTemplate"
+      }
+    },
+    "remediationTable": {
+      "description": "Gate failure remediation rows (merged by code on inheritance)",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/AuthoringGuideRemediationEntry"
+      }
+    },
+    "routingPolicy": {
+      "description": "GPT-6 3-tier routing policy table",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/AuthoringGuideRoutingRow"
+      }
+    },
+    "rules": {
+      "description": "Ordered domain authoring rules (merged by id on inheritance)",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/AuthoringGuideRule"
+      }
+    },
+    "title": {
+      "description": "Human-readable guide title",
+      "type": "string",
+      "minLength": 1
+    },
+    "transportPolicy": {
+      "description": "Responses API & 4-transport isolation policy",
+      "$ref": "#/$defs/AuthoringGuideTransportPolicy"
+    },
+    "version": {
+      "description": "Semantic version string",
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "description",
+    "domain",
+    "format",
+    "id",
+    "title",
+    "version"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "AuthoringGuideHashPolicy": {
+      "description": "Section 6.4 cryptographic integrity contract bound to the authoring guide",
+      "type": "object",
+      "properties": {
+        "docSealAlgorithm": {
+          "type": "string",
+          "const": "BLAKE3 (unkeyed, 256-bit, b3:)"
+        },
+        "hashSpec": {
+          "type": "string",
+          "const": "hash-spec/v1"
+        },
+        "notes": {
+          "type": "string"
+        },
+        "sectionHashAlgorithm": {
+          "type": "string",
+          "const": "RapidHash V3 (seed=0, 64-bit, rh3:)"
+        },
+        "upstreamPinAlgorithm": {
+          "type": "string",
+          "const": "SHA-256 (manifest) + BLAKE3 (transferSeal)"
+        }
+      },
+      "required": [
+        "docSealAlgorithm",
+        "hashSpec",
+        "sectionHashAlgorithm",
+        "upstreamPinAlgorithm"
+      ],
+      "additionalProperties": false
+    },
+    "AuthoringGuideRemediationEntry": {
+      "description": "Gate failure code mapped to its root cause and immediate fix",
+      "type": "object",
+      "properties": {
+        "cause": {
+          "description": "Typical root cause",
+          "type": "string",
+          "minLength": 1
+        },
+        "code": {
+          "description": "Diagnostic or gate failure code",
+          "type": "string",
+          "minLength": 1
+        },
+        "exampleSnippet": {
+          "description": "Optional short example fix snippet",
+          "type": "string"
+        },
+        "immediateFix": {
+          "description": "Concrete immediate remediation action",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "cause",
+        "code",
+        "immediateFix"
+      ],
+      "additionalProperties": false
+    },
+    "AuthoringGuideRoutingRow": {
+      "description": "Stage/criticality routing row for GPT-6 3-tier execution",
+      "type": "object",
+      "properties": {
+        "criticality": {
+          "type": "string",
+          "minLength": 1
+        },
+        "escalationLadder": {
+          "type": "string",
+          "minLength": 1
+        },
+        "primaryModel": {
+          "type": "string",
+          "enum": [
+            "gpt-6-luna",
+            "gpt-6.1-terra",
+            "gpt-6.2-sol"
+          ]
+        },
+        "rationale": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reasoningEffort": {
+          "type": "string",
+          "enum": [
+            "none",
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        "stage": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "criticality",
+        "escalationLadder",
+        "primaryModel",
+        "rationale",
+        "reasoningEffort",
+        "stage"
+      ],
+      "additionalProperties": false
+    },
+    "AuthoringGuideRule": {
+      "description": "Single authoring invariant rule included in rendered guides and LLM prompts",
+      "type": "object",
+      "properties": {
+        "doExample": {
+          "description": "Optional positive Markdown snippet demonstrating compliant authoring",
+          "type": "string"
+        },
+        "dontExample": {
+          "description": "Optional anti-pattern string (rendered safely inside inline code fences)",
+          "type": "string"
+        },
+        "gateCode": {
+          "description": "Optional gate error code emitted on violation (e.g. 'HEADING_TARGET_SHADOWS_YAML')",
+          "type": "string",
+          "minLength": 1
+        },
+        "id": {
+          "description": "Stable rule identifier within an authoring guide",
+          "type": "string",
+          "minLength": 1
+        },
+        "severity": {
+          "description": "Rule enforcement severity (defaults to 'error')",
+          "type": "string",
+          "enum": [
+            "error",
+            "warning",
+            "info"
+          ]
+        },
+        "summary": {
+          "description": "Actionable rule explanation",
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "description": "Human-readable rule title",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "id",
+        "summary",
+        "title"
+      ],
+      "additionalProperties": false
+    },
+    "AuthoringGuideTemplate": {
+      "description": "Copy-paste minimal Markdown skeleton calibrated for 1-shot lightweight model passes",
+      "type": "object",
+      "properties": {
+        "fencedMarkdown": {
+          "description": "Self-contained Markdown skeleton (frontmatter/heading/yaml meta/prose)",
+          "type": "string",
+          "minLength": 1
+        },
+        "id": {
+          "description": "Template identifier",
+          "type": "string",
+          "minLength": 1
+        },
+        "instructions": {
+          "description": "Brief authoring guidance shown right above the skeleton",
+          "type": "string",
+          "minLength": 1
+        },
+        "lightweightModelReady": {
+          "description": "Whether gpt-6-luna with reasoning_effort=none passes 1-shot with this skeleton (defaults to true)",
+          "type": "boolean"
+        },
+        "targetPathPattern": {
+          "description": "Glob pattern of target Markdown documents",
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "description": "Human-readable template title",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "fencedMarkdown",
+        "id",
+        "instructions",
+        "targetPathPattern",
+        "title"
+      ],
+      "additionalProperties": false
+    },
+    "AuthoringGuideTransportPolicy": {
+      "description": "Execution API endpoint, transport, namespace isolation, and root pollution guard policy",
+      "type": "object",
+      "properties": {
+        "allowedTransports": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "enum": [
+              "slot-fill",
+              "pm-dispatch-eval",
+              "cli-json-step",
+              "mcp-agent-step",
+              "md-hitl-ledger",
+              "agent-delegate"
+            ]
+          }
+        },
+        "confNamespaceRule": {
+          "type": "string",
+          "minLength": 1
+        },
+        "forbidLegacyChatCompletions": {
+          "description": "Must be true; legacy /v1/chat/completions is forbidden",
+          "type": "boolean"
+        },
+        "openaiApiEndpoint": {
+          "type": "string",
+          "const": "/v1/responses"
+        },
+        "zeroRootPollutionRule": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "allowedTransports",
+        "confNamespaceRule",
+        "forbidLegacyChatCompletions",
+        "openaiApiEndpoint",
+        "zeroRootPollutionRule"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

@@ -1,0 +1,136 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AgentProfile",
+  "description": "Declares a Professional Agent contract independent of ACP v2/MCP transport internals.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "description": "Immutable professional agent identity (e.g. AGENT-ARCHITECTURE-REVIEWER)",
+      "type": "string",
+      "pattern": "^AGENT-[A-Z0-9-]+$"
+    },
+    "inputSchemaPath": {
+      "description": "Relative path to structured input JSON Schema",
+      "type": "string",
+      "minLength": 1
+    },
+    "mcpServers": {
+      "description": "External MCP server identifiers consumed via MCPClient",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "modelTier": {
+      "description": "Default GPT-6 routing tier",
+      "type": "string",
+      "enum": [
+        "cost-first",
+        "balanced",
+        "high-quality"
+      ]
+    },
+    "name": {
+      "description": "Human-readable specialist name",
+      "type": "string",
+      "minLength": 1
+    },
+    "outputSchemaPath": {
+      "description": "Relative path to structured output JSON Schema",
+      "type": "string",
+      "minLength": 1
+    },
+    "role": {
+      "description": "Primary professional specialty role",
+      "type": "string",
+      "minLength": 1
+    },
+    "runtimeKind": {
+      "description": "Execution host backend (Mastra local, external ACP v2, or hybrid)",
+      "type": "string",
+      "enum": [
+        "mastra-local",
+        "acp-v2-external",
+        "hybrid"
+      ]
+    },
+    "sessionMode": {
+      "description": "Whether this agent runs ephemerally or via persistent AgentController Session",
+      "type": "string",
+      "enum": [
+        "ephemeral",
+        "persistent"
+      ]
+    },
+    "skills": {
+      "description": "Grounded SKILL-* identifiers attached to this agent",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "status": {
+      "description": "Lifecycle status",
+      "type": "string",
+      "enum": [
+        "draft",
+        "review",
+        "active",
+        "deprecated"
+      ]
+    },
+    "subagents": {
+      "description": "Optional delegated specialist AGENT-* identifiers (Mastra local or @mastra/acp)",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "tools": {
+      "description": "Deterministic tool identifiers bound to this agent",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "validationGates": {
+      "description": "Deterministic post-run validation gates (completion != correctness)",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "workflows": {
+      "description": "Grounded WF-* identifiers executable by this agent",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "workspacePolicy": {
+      "description": "Enforced workspace isolation policy (separate from ACP capability claims)",
+      "type": "string",
+      "enum": [
+        "read-only",
+        "isolated-write",
+        "workspace-write"
+      ]
+    }
+  },
+  "required": [
+    "id",
+    "inputSchemaPath",
+    "modelTier",
+    "name",
+    "outputSchemaPath",
+    "role",
+    "runtimeKind",
+    "sessionMode",
+    "skills",
+    "status",
+    "validationGates",
+    "workflows",
+    "workspacePolicy"
+  ],
+  "additionalProperties": false
+}

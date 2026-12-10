@@ -1,0 +1,112 @@
+{
+  "format": "md-meta-domain-profile/v1",
+  "id": "evidence-flow-graph",
+  "name": "Evidence Flow Relationship Graph & Missing-Link Profile",
+  "version": "1.0.0",
+  "description": "Models Evidence Flow nodes, directed port-bound edges, stores/FSM registers, and purpose/conformance bindings with strict 2-layer missing-link checks.",
+  "purpose": "Evidence Flow 데이터플로우·제어 전이·FSM·증거 바인딩을 md-meta로 작성하고 spec-management-platform을 통해 미싱링크를 자동 검증하며 Flow DSL / PurposeDocument로 투영합니다.",
+  "owner": "evidence-flow/graph-ops",
+  "tags": ["evidence-flow", "md-meta", "graph", "missing-links"],
+  "schemas": {
+    "schemasDir": "../schemas",
+    "registry": "../schemas/registry.json",
+    "defaultSchemaId": "ef-node",
+    "includeBuiltIns": false
+  },
+  "headingDefaults": {
+    "subheadings": "exclude",
+    "stripQuotes": true,
+    "format": "text",
+    "collectHeadingsBySchema": {
+      "ef-node": {
+        "roleSummary": {
+          "labels": ["역할 요약", "Role Summary"],
+          "to": "roleSummary",
+          "format": "text",
+          "required": true,
+          "writable": true,
+          "column": "Role Summary"
+        },
+        "portNotes": {
+          "labels": ["포트 계약", "Port Notes"],
+          "to": "portNotes",
+          "format": "bullets",
+          "required": false,
+          "writable": true,
+          "column": "Port Notes"
+        }
+      },
+      "ef-edge": {
+        "edgeRationale": {
+          "labels": ["전이 근거", "Edge Rationale"],
+          "to": "edgeRationale",
+          "format": "text",
+          "required": true,
+          "writable": true,
+          "column": "Edge Rationale"
+        }
+      },
+      "ef-store-fsm": {
+        "stateInvariants": {
+          "labels": ["상태 불변식", "State Invariants"],
+          "to": "stateInvariants",
+          "format": "bullets",
+          "required": true,
+          "writable": true,
+          "column": "State Invariants"
+        }
+      },
+      "ef-evidence-binding": {
+        "scenariosList": {
+          "labels": ["검증 시나리오", "Test Scenarios"],
+          "to": "scenarios",
+          "format": "bullets",
+          "required": true,
+          "writable": true,
+          "column": "Test Scenarios"
+        }
+      }
+    }
+  },
+  "checks": {
+    "consumerProfile": "authoring",
+    "strict": true,
+    "domainHooks": [
+      {
+        "id": "ef-graph-semantics",
+        "command": "node",
+        "args": [
+          "{profileDir}/../scripts/check-ef-graph-semantics.mjs",
+          "--root",
+          "{root}",
+          "--schemas-dir",
+          "{schemasDir}",
+          "--profile",
+          "{profileDir}/profile.json"
+        ],
+        "jsonOutput": true,
+        "description": "Validates Evidence Flow port names, unwired/dead-end ports, storage read/write parity, FSM state reachability, and opaque external bindings."
+      }
+    ]
+  },
+  "projections": [
+    {
+      "id": "compiled-ef-graph-ir",
+      "name": "Compiled Read-Only Evidence Flow Graph IR",
+      "kind": "json-ir",
+      "direction": "read-only",
+      "writableSlotsAllowed": false,
+      "schemaIds": ["ef-node", "ef-edge", "ef-store-fsm", "ef-evidence-binding"],
+      "description": "Normalized relationship graph JSON IR consumed by missing-link auditors and UI visualizers."
+    },
+    {
+      "id": "ef-dsl-purpose-bundle",
+      "name": "Flow DSL v2.2 & PurposeDocument Projection",
+      "kind": "json-ir",
+      "direction": "read-only",
+      "writableSlotsAllowed": false,
+      "schemaIds": ["ef-node", "ef-edge", "ef-store-fsm", "ef-evidence-binding"],
+      "description": "Deterministic Flow DSL v2.2 (.flow) and TypeSpec-aligned PurposeDocument projection."
+    }
+  ]
+}

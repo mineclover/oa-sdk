@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AgentCatalogFrontmatter",
+  "description": "Document-level YAML frontmatter inherited by Agent Catalog sections",
+  "type": "object",
+  "properties": {
+    "catalogScope": {
+      "description": "Logical catalog scope or organization domain (e.g. 'architecture-governance')",
+      "type": "string",
+      "minLength": 1
+    },
+    "defaultSectionSchema": {
+      "description": "Default section recipe ID applied when YAML blocks omit schema=<id>",
+      "type": "string"
+    },
+    "owner": {
+      "description": "Owning engineering or platform team",
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "catalogScope",
+    "owner"
+  ],
+  "additionalProperties": false
+}

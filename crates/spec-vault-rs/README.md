@@ -1,0 +1,32 @@
+# `spec-vault-rs` (`spec-vault` CLI · HTTP Server · STDIO MCP)
+
+`@oa-sdk/authoring-kit/vault`의 `.spec-vault/` SQLite WAL + BLAKE3 CAS 저장소와 `spec-vault-sync/v1` 원격 동기화 프로토콜, 그리고 `authoring-tsp-ir/v1` IR Diff를 **100% 비트 단위로 상호 운용**하도록 구현한 고성능 Rust Data-Plane입니다.
+
+- 표준 가이드: [Spec Vault & Version Control](../../docs/guides/spec-vault-vcs.md)
+- TS 호스트 패키지: [authoring-kit README](../../packages/authoring-kit/README.md)
+
+## 핵심 구성
+
+- **비트 일치 해시 엔진 (`hash.rs`)**: SIMD `blake3` (`b3:<64-hex>`) + NFC/CRLF 정규화 + `rapidhash` V3 (`rh3:<16-hex>`)로 TypeScript `hash-spec-v1`과 동일한 섹션 봉인 산출.
+- **독립 로컬 워크스페이스 스캐너 (`scanner.rs`, `workspace-scan/v1`)**: `rayon` 병렬 워킹, `.vaultignore`(`!` 부정 포함) · 글롭 필터, `stat(mtimeMs, size)` 증분 캐시(`--cache`), `noCache: true` 암호학적 매니페스트 검증(`--verify`), 섹션 단위 `diff_workspace_scans`(`--diff-base`). `manager.rs`가 커밋·상태 조회 시 동일 스캐너를 재사용합니다.
+- **SQLite CAS + 바이너리 `zstd` 팩파일 (`store.rs`)**: `rusqlite` WAL 및 `TransactionBehavior::Immediate` CAS Ref 갱신, `SVPK01` 바이너리 스트리밍 `spec-vault-pack/v2-bin`(`.svpack.zst`) 백업·복원(`pack`/`unpack`), 경로 탈출 가드(`validate_safe_rel_path`), 미도달 커밋·블롭 `gc`.
+- **`axum` 무잠금 블롭 서버 & HTTPS TLS (`server.rs`, `Cargo.toml`)**: `/v1/vault/*` (`spec-vault-sync/v1`) 엔드포인트, SQLite 락 밖 `tokio::fs` 병렬 블롭 Read/Write, `rustls-tls` HTTPS 클라이언트, Bearer 인증, BLAKE3 업로드 검증(HTTP 400), Optimistic CAS 충돌 차단(HTTP 409 `CAS_MISMATCH`).
+- **IR 의미론적 Diff (`diff.rs`)**: Stage-1 TS 컴파일러가 생성한 `spec.ir.json`을 직접 비교(`ir-diff`)해 Breaking/Additive/Non-Breaking 및 `recommendedBump` 판정.
+- **STDIO MCP 서버 (`mcp.rs`)**: line-delimited JSON-RPC 2.0 (`vault_status`, `vault_log`, `vault_diff`, `vault_verify`, `vault_find_section`, `vault_ir_diff`, `vault_scan` — `vault_scan`은 `.spec-vault` 미초기화 폴더에서도 동작).
+
+## 빌드 및 테스트
+
+```bash
+cargo test --manifest-path crates/spec-vault-rs/Cargo.toml
+cargo build --manifest-path crates/spec-vault-rs/Cargo.toml
+
+# 주요 CLI 명령
+spec-vault scan --workspace . --out baseline.scan.json --json
+spec-vault scan --workspace . --verify baseline.scan.json --json
+spec-vault init --workspace . --json
+spec-vault commit --workspace . --message "Baseline" --ir-json generated/spec.ir.json --reject-breaking --json
+spec-vault pack --workspace . --out backup.svpack.zst --json
+spec-vault init --workspace /tmp/restore --json && spec-vault unpack --workspace /tmp/restore --input backup.svpack.zst --json
+spec-vault serve --vault-dir .spec-vault --host 127.0.0.1 --port 8788 --json
+spec-vault mcp --workspace .
+```

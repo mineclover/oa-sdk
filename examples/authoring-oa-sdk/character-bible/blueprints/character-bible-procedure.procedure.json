@@ -1,0 +1,77 @@
+{
+  "$schema": "../../../packages/authoring-kit/schemas/procedure-blueprint.v1.schema.json",
+  "format": "md-meta-procedure-blueprint/v1",
+  "id": "character-bible-procedure",
+  "version": "1.0.0",
+  "title": "Character Bible 2-Stage Slot-Filling Procedure (TypeSpec SSOT)",
+  "description": "2-stage topological DAG filling Character Profiles (char-profile) first and grounded Character Relationships (char-relation) second with HITL continuity approval.",
+  "platform": {
+    "platformId": "character-bible",
+    "platformKind": "character-bible",
+    "docsSubdir": "docs",
+    "profileRelPath": "config/profile.json",
+    "schemasRelPath": "schemas",
+    "authoringMode": "hybrid",
+    "exportTargets": []
+  },
+  "defaultGateProfile": "authoring",
+  "promptPackId": "character-bible-prompts",
+  "defaultPromptRef": {
+    "packId": "character-bible-prompts",
+    "templateId": "slot-fill-patch"
+  },
+  "stages": [
+    {
+      "id": "stage-1-characters",
+      "stageKind": "slot-fill",
+      "title": "Step 1 · Define Character Profiles",
+      "description": "Complete character identity, role, archetype, faction, status, and Axis A '성격 및 동기' (personalityMotivation) prose.",
+      "order": 1,
+      "dependsOn": [],
+      "targetRecipes": ["char-profile"],
+      "requiredSlots": {
+        "frontmatterPaths": ["storyArc", "owner"],
+        "sectionPaths": ["id", "displayName", "role", "archetype", "faction", "status"],
+        "proseSlots": ["personalityMotivation"]
+      },
+      "contextSlice": {
+        "includeUpstreamEntities": false,
+        "includeSchemaSummary": true,
+        "maxUpstreamEntities": 24,
+        "upstreamFieldPaths": ["identity", "displayName", "role", "faction", "status"]
+      },
+      "approvalGate": "auto",
+      "qualityTier": "cost-first",
+      "maxEscalationAttempts": 2,
+      "instructions": "Ensure every character has valid TypeSpec enum role & status, and author 'personalityMotivation' only via proseUpdates (never sectionSets)."
+    },
+    {
+      "id": "stage-2-relations",
+      "stageKind": "slot-fill",
+      "title": "Step 2 · Wire Character Relationships",
+      "description": "Bind directed relationship edges to existing upstream CHAR-* profiles and write '관계 서사' (relationNarrative) prose with HITL review.",
+      "order": 2,
+      "dependsOn": ["stage-1-characters"],
+      "targetRecipes": ["char-relation"],
+      "requiredSlots": {
+        "frontmatterPaths": ["storyArc", "owner"],
+        "sectionPaths": ["id", "fromCharacter", "toCharacter", "relationKind", "tension", "status"],
+        "proseSlots": ["relationNarrative"]
+      },
+      "contextSlice": {
+        "includeUpstreamEntities": true,
+        "includeSchemaSummary": true,
+        "maxUpstreamEntities": 32,
+        "upstreamFieldPaths": ["identity", "displayName", "role", "faction", "status"]
+      },
+      "approvalGate": "hitl",
+      "qualityTier": "cost-first",
+      "maxEscalationAttempts": 2,
+      "instructions": "Select fromCharacter and toCharacter strictly from candidateTargets (existing CHAR-* IDs), align relationKind & tension, and author 'relationNarrative' only via proseUpdates."
+    }
+  ],
+  "metadata": {
+    "sourceOfTruth": "tsp/character-bible.tsp",
+    "owner": "narrative/character-bible-ops"
+  }
+}

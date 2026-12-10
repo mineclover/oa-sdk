@@ -57,6 +57,7 @@ oa-sdk에서 **무엇을 할 수 있는지**, **어디서 시작할지**, **무�
 | 개발·테스트용 mock | `@oa-sdk/mock-server`의 Node HTTP/MSW adapter, validation, 인메모리 상태, watch 시 route 교체. 운영 API 호스팅 대체가 아님 | [Mock 사용법](./mock-server-usage.md) |
 | 변경·생성물·런타임 차이 검사 | `diff`, `tsp diff`, `check-artifact`, `drift`, `review-bundle`; breaking-change 차단은 명시한 gate/옵션으로 적용 | [거버넌스 워크플로](./use-cases/openapi-governance-workflow.md), [CLI 레퍼런스](./cli-command-reference.md) |
 | 스펙 변경 이력 관측 | **저장소 전용** Spec-Lens의 revision·diff·timeline·graph·provenance. TypeSpec output-pointer provenance의 가용성은 별도 표시 | [Spec-Lens](../spec-lens/README.md), [구현 현황](../internal/spec.md) |
+| 로컬 스펙 스캔 · 무결성 검증 · Spec Vault | **저장소 전용** `@oa-sdk/authoring-kit`의 4단계 `.tsp` 컴파일러(`./compiler`), `.spec-vault` 비의존 `workspace-scan/v1` 스캐너(`./scanner`), `hash-spec/v1` RapidHash V3+BLAKE3, Local-First/원격 Vault(`./vault`, `./vault-edge`) 및 `crates/spec-vault-rs` Rust CLI/MCP | [Authoring Kit 표준](./authoring-kit-standard.md), [Spec Vault 가이드](./spec-vault-vcs.md), [구현 관리 원장](../internal/authoring-kit-implementation-ledger.md) |
 
 ### 5 런타임 지원
 
@@ -98,7 +99,7 @@ oa-sdk에서 **무엇을 할 수 있는지**, **어디서 시작할지**, **무�
 
 ## 주목적별 패키지 배치
 
-현재 workspace **39개(`packages/` 35개·앱 4개)**를 위와 같은 순서로 주목적 한 곳에 배치했다.
+현재 workspace **40개(`packages/` 36개·앱 4개)**를 위와 같은 순서로 주목적 한 곳에 배치했다.
 같은 패키지가 여러 단계에서 쓰일 수 있다. 패키지 이름은 `@oa-sdk/` 접두사를 생략한다.
 `†`는 Maintenance 범위이며, 목적에 포함해도 신규 기능 활성화를 뜻하지 않는다.
 private·배포 후보·배포 기록은 [진입점 지도](./library-entrypoints.md)에서 확인한다.
@@ -108,7 +109,7 @@ private·배포 후보·배포 기록은 [진입점 지도](./library-entrypoint
 | 1. 계약 입력·해석 기반 | `core`, `openapi-projection-contract`, `typespec-decorators`, `schemas`, `parser`, `typespec-tooling`† | — |
 | 2. 코드 생성·투영 | `codegen`, `ast-sync`, `surface-ir`, `router`, `client` | — |
 | 3. 실행·도구 연결 | `rpc`, `tools`, `peer-transport`, `peer-server`, `webmcp-peer`, `mcp-mesh`, `popup-bridge` | — |
-| 4. 검증·검토·개발 도구 | `mock-server`, `ftp-contract`, `spec-lens`, `spec-lens-contract`, `typia-mock`†, `ttsc-compile-fixture`† | `@oa-sdk/nestjs-ref`, `@oa-sdk/playground`, `@oa-sdk/preview`, `@oa-sdk/spec-lens-ui` |
+| 4. 검증·검토·개발 도구 | `mock-server`, `ftp-contract`, `authoring-kit`, `spec-lens`, `spec-lens-contract`, `typia-mock`†, `ttsc-compile-fixture`† | `@oa-sdk/nestjs-ref`, `@oa-sdk/playground`, `@oa-sdk/preview`, `@oa-sdk/spec-lens-ui` |
 | 5. 런타임 데이터·공유·관측 | `chunk-stream`, `chunk-stream-crdt`, `chunk-stream-ui`, `chunk-stream-timeseries`, `chunk-stream-react`, `collab-workspace`, `telemetry` | — |
 | 별도 유지 범위 | `dpm`†, `personas`†, `logical-erd-contract`†, `typespec-erd`† | — |
 
@@ -143,7 +144,7 @@ private·배포 후보·배포 기록은 [진입점 지도](./library-entrypoint
 - **외부 제품 / TODO**: 다른 저장소가 소유하거나 아직 활성화하지 않은 범위다.
 
 분류의 정본은 [Platform Scope](../internal/platform-scope.md)와
-[release policy](../internal/release-policy.json)다. 현재 workspace는 Core 11 / Downstream 17 /
+[release policy](../internal/release-policy.json)다. 현재 workspace는 Core 11 / Downstream 18 /
 Maintenance 7 / Apps 4개다. 구현 여부, 공개 import, 배포 후보, 실제 npm 배포, 운영 준비는 서로 다르다.
 이 지도는 2026-10-31의 현재 작업트리 기준이다. 미커밋 확장은 위에 따로 표시하며, npm registry의 현재 버전을 조회한 결과가 아니다.
 

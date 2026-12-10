@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "WorkflowContract",
+  "description": "Declares structured workflow contracts grounded to real ProcedureBlueprint artifacts.",
+  "type": "object",
+  "properties": {
+    "approvalPolicy": {
+      "description": "Human approval / permission policy",
+      "type": "string",
+      "enum": [
+        "auto",
+        "hitl",
+        "permission-bridge"
+      ]
+    },
+    "blueprintPath": {
+      "description": "Relative path to the executable ProcedureBlueprint JSON artifact",
+      "type": "string",
+      "minLength": 1
+    },
+    "executionKind": {
+      "description": "Mastra execution topology",
+      "type": "string",
+      "enum": [
+        "mastra-workflow",
+        "procedure-dag",
+        "controller-session"
+      ]
+    },
+    "featuredMcpTool": {
+      "description": "Optional MCP tool name exposed when published as a Featured Workflow",
+      "type": "string"
+    },
+    "id": {
+      "description": "Immutable workflow contract identity (e.g. WF-ARCHITECTURE-REVIEW)",
+      "type": "string",
+      "pattern": "^WF-[A-Z0-9-]+$"
+    },
+    "name": {
+      "description": "Human-readable workflow name",
+      "type": "string",
+      "minLength": 1
+    },
+    "status": {
+      "description": "Lifecycle status",
+      "type": "string",
+      "enum": [
+        "draft",
+        "review",
+        "active",
+        "deprecated"
+      ]
+    },
+    "validationGates": {
+      "description": "Deterministic post-execution validation gate IDs",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "approvalPolicy",
+    "blueprintPath",
+    "executionKind",
+    "id",
+    "name",
+    "status",
+    "validationGates"
+  ],
+  "additionalProperties": false
+}

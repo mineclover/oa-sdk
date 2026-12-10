@@ -1,0 +1,42 @@
+{
+  "format": "md-meta-authoring-guide/v1",
+  "id": "agent-catalog-authoring-guide",
+  "version": "1.0.0",
+  "title": "Mastra + ACP v2 + MCP 전문 에이전트 카탈로그 작성 표준 가이드",
+  "domain": "agent-catalog",
+  "description": "단일 TypeSpec(.tsp) SSOT에서 파생된 skill-spec · workflow-contract · agent-profile · service-exposure 4종 레시피와 section-ref/resource-path/Axis A 작성 규약.",
+  "extendsGuideId": "core-md-meta-authoring-guide",
+  "rules": [
+    {
+      "id": "agent-catalog-static-vs-runtime-boundary",
+      "title": "정적 선언(md-meta)과 동적 실행 상태(ACP v2/AgentController) 분리",
+      "summary": "md-meta에는 Agent/Skill/Workflow/Exposure 선언·정책·계약만 작성하고, 실시간 ACP 세션 상태(idle/running/requires_action), messageId upsert, toolCallId, Thread 이력은 저장하지 마세요.",
+      "severity": "error",
+      "gateCode": "ARCHITECTURE_BOUNDARY"
+    },
+    {
+      "id": "agent-catalog-grounded-refs",
+      "title": "Skill/Workflow/Subagent section-ref 및 Schema/Blueprint resource-path 실존성",
+      "summary": "agent-profile의 skills(SKILL-*), workflows(WF-*), subagents(AGENT-*)와 service-exposure의 targetAgent/targetWorkflows는 반드시 실존 ID를 참조해야 하며, inputSchemaPath/outputSchemaPath/blueprintPath는 실제 파일 경로여야 합니다.",
+      "severity": "error",
+      "gateCode": "DANGLING_SECTION_REF"
+    },
+    {
+      "id": "agent-catalog-axis-a-prose",
+      "title": "Axis A 산문 헤딩 단일 소유 (YAML 중복 금지)",
+      "summary": "#### 역할 및 판단 기준(instructionsProse), #### 금지 경계 및 승인 정책(policyNotes), #### 수행 방법(methodProse), #### 검증 기준(verificationProse), #### 절차 요약(procedureSummary), #### 노출 및 매핑 규약(exposureNotes)은 산문 헤딩에만 작성하고 YAML 블록에 중복 선언하지 마세요.",
+      "severity": "error",
+      "gateCode": "AXIS_A_OWNERSHIP"
+    }
+  ],
+  "remediationOverrides": [
+    {
+      "code": "DANGLING_SECTION_REF",
+      "guidance": "참조 대상 SKILL-*/WF-*/AGENT-* ID가 docs/ 아래에 먼저 선언되어 있는지 확인하고 정확한 ID로 교정하세요."
+    },
+    {
+      "code": "MISSING_RESOURCE_PATH",
+      "guidance": "inputSchemaPath, outputSchemaPath, blueprintPath가 문서 파일 위치 기준 상대 경로로 실제 존재하는지 확인하세요."
+    }
+  ]
+}

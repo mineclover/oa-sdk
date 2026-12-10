@@ -1,0 +1,129 @@
+{
+  "format": "md-meta-recipe-registry/v1",
+  "source": "oa-sdk/examples/authoring-oa-sdk/evidence-flow-graph/schemas",
+  "description": "Evidence Flow relationship graph schema recipe registry.",
+  "policy": {
+    "runtimeFetch": false,
+    "canonicalArtifacts": "examples/authoring-oa-sdk/evidence-flow-graph/schemas",
+    "conflictPolicy": "override"
+  },
+  "entries": [
+    {
+      "id": "ef-node",
+      "version": "1.0.0",
+      "name": "Evidence Flow Node Specification Recipe",
+      "description": "Declares Evidence Flow computational units, boundary endpoints, 2x2 ports, sensitivity levels, and DSL provenance.",
+      "purpose": "Evidence Flow의 flow/node/fn/extern_node/boundary 단위를 2x2 포트(in/side_in/out/side_effect)와 민감도 계층으로 정규화해 간선 와이어링과 미싱링크 검증의 정본으로 삼습니다.",
+      "whenToUse": "Flow DSL 노드, 외부 경계(START/END), 재사용 노드의 입출력 포트 계약을 Markdown Section-YAML로 정의할 때 사용합니다.",
+      "canonicalId": "https://spec-platform.org/schemas/md-meta-recipes/ef-node.v1.json",
+      "file": "ef-node.recipe.json",
+      "sha256": "051a3debadef7761d707adef860cf81dc2dac3e544419af03cb651f867220308",
+      "bytes": 5351,
+      "discriminators": [
+        "id",
+        "dslName",
+        "nodeKind"
+      ],
+      "filePatterns": [
+        "*nodes*.md",
+        "*ef-node*.md"
+      ],
+      "tags": [
+        "evidence-flow",
+        "dataflow",
+        "node",
+        "ports"
+      ],
+      "owner": "evidence-flow/graph-ops",
+      "updatedAt": "2026-12-10T00:00:00.000Z"
+    },
+    {
+      "id": "ef-edge",
+      "version": "1.0.0",
+      "name": "Evidence Flow Edge & Switch Routing Recipe",
+      "description": "Declares directed edges between Evidence Flow nodes/stores, port bindings, switch guards, affinity weights, and transforms.",
+      "purpose": "Evidence Flow의 edges/switch/storage 전이를 section-ref(fromNode/toNode)로 선언해 끊어진 노드 참조, 포트명 불일치, 미연결 포트를 컴파일·검증합니다.",
+      "whenToUse": "노드·저장소 간 데이터/제어/이벤트/저장소 간선을 선언하고 md-meta-core section-ref 무결성을 검증할 때 사용합니다.",
+      "canonicalId": "https://spec-platform.org/schemas/md-meta-recipes/ef-edge.v1.json",
+      "file": "ef-edge.recipe.json",
+      "sha256": "1ffcd3b6b16a617196959860c117e97a1da94977e3934c311b37ab10073b1def",
+      "bytes": 5687,
+      "discriminators": [
+        "id",
+        "edgeKind",
+        "fromNode",
+        "toNode"
+      ],
+      "filePatterns": [
+        "*edges*.md",
+        "*ef-edge*.md"
+      ],
+      "tags": [
+        "evidence-flow",
+        "dataflow",
+        "edge",
+        "section-ref"
+      ],
+      "owner": "evidence-flow/graph-ops",
+      "updatedAt": "2026-12-10T00:00:00.000Z"
+    },
+    {
+      "id": "ef-store-fsm",
+      "version": "1.0.0",
+      "name": "Evidence Flow Store & FSM Register Recipe",
+      "description": "Declares scoped memory stores (epoch/session/persistent) and FSM registers with reachable state transitions.",
+      "purpose": "Evidence Flow의 저장소(store)와 FSM 제어 레지스터(@register) 상태를 정의해 미해결 저장소 읽기, 도달 불가 상태, 막다른 FSM 싱크를 차단합니다.",
+      "whenToUse": "Flow 내 상태 저장소 또는 FSM 레지스터 상태 전이를 선언하고 도달성·불변식을 검증할 때 사용합니다.",
+      "canonicalId": "https://spec-platform.org/schemas/md-meta-recipes/ef-store-fsm.v1.json",
+      "file": "ef-store-fsm.recipe.json",
+      "sha256": "49153cfcec29884d5261ed6f27982becc407862ed9bea962f05156058f517fe4",
+      "bytes": 4683,
+      "discriminators": [
+        "id",
+        "storeKind",
+        "scope"
+      ],
+      "filePatterns": [
+        "*fsm*.md",
+        "*store*.md"
+      ],
+      "tags": [
+        "evidence-flow",
+        "fsm",
+        "store",
+        "register"
+      ],
+      "owner": "evidence-flow/graph-ops",
+      "updatedAt": "2026-12-10T00:00:00.000Z"
+    },
+    {
+      "id": "ef-evidence-binding",
+      "version": "1.0.0",
+      "name": "Evidence Flow Purpose & Conformance Binding Recipe",
+      "description": "Binds PurposeDocument metadata, implementation obligations, and runtime observation verdicts to Flow nodes, edges, and .flow artifacts.",
+      "purpose": "PurposeDocument·구현 의무·런타임 관측 증거를 Flow 노드/간선(section-ref) 및 원본 아티팩트(resource-path)에 양방향 링크 패리티(LINT-001/LINT-002)와 함께 결속합니다.",
+      "whenToUse": "Purpose sidecar 설명, 구현 의무 검증, 또는 런타임 관측(record_verified) 판정을 그래프 요소와 연결할 때 사용합니다.",
+      "canonicalId": "https://spec-platform.org/schemas/md-meta-recipes/ef-evidence-binding.v1.json",
+      "file": "ef-evidence-binding.recipe.json",
+      "sha256": "500c0505d6c3a24ad1ee9cd8089c6a024b6882bb218b29dd83c9c21726e04cff",
+      "bytes": 5123,
+      "discriminators": [
+        "id",
+        "bindingKind",
+        "verdict"
+      ],
+      "filePatterns": [
+        "*evidence*.md",
+        "*binding*.md"
+      ],
+      "tags": [
+        "evidence-flow",
+        "purpose",
+        "conformance",
+        "evidence"
+      ],
+      "owner": "evidence-flow/graph-ops",
+      "updatedAt": "2026-12-10T00:00:00.000Z"
+    }
+  ]
+}

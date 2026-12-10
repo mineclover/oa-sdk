@@ -1,0 +1,556 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://oa-sdk.local/schemas/md-meta-procedure-blueprint.v1.schema.json",
+  "title": "ProcedureBlueprint",
+  "description": "Canonical DAG Procedure Blueprint contract mapping authoring platforms onto md-meta slot-filling stages",
+  "type": "object",
+  "properties": {
+    "defaultGateProfile": {
+      "description": "Optional consumer profile passed to missing-link / meta check gates",
+      "type": "string",
+      "minLength": 1
+    },
+    "defaultPromptRef": {
+      "description": "Default PromptPack template reference inherited by stages without an explicit promptRef",
+      "$ref": "#/$defs/PromptSetReference"
+    },
+    "description": {
+      "description": "Purpose and lifecycle scope of the procedure",
+      "type": "string",
+      "minLength": 1
+    },
+    "format": {
+      "description": "Contract format discriminator ('md-meta-procedure-blueprint/v1')",
+      "type": "string",
+      "const": "md-meta-procedure-blueprint/v1"
+    },
+    "id": {
+      "description": "Unique blueprint identifier",
+      "type": "string",
+      "minLength": 1
+    },
+    "metadata": {
+      "description": "Arbitrary blueprint metadata key-value tags",
+      "type": "object",
+      "unevaluatedProperties": {
+        "type": "string"
+      }
+    },
+    "platform": {
+      "description": "Platform workspace layout adapter",
+      "$ref": "#/$defs/AuthoringPlatformAdapterSpec"
+    },
+    "promptPackId": {
+      "description": "Default PromptPack ID resolved across all stages in this blueprint",
+      "type": "string",
+      "minLength": 1
+    },
+    "stages": {
+      "description": "Topological stages forming an acyclic procedure DAG (at least 1 stage)",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/ProcedureStageSpec"
+      }
+    },
+    "title": {
+      "description": "Human-readable procedure title",
+      "type": "string",
+      "minLength": 1
+    },
+    "version": {
+      "description": "Semantic version string of the blueprint",
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "description",
+    "format",
+    "id",
+    "platform",
+    "stages",
+    "title",
+    "version"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "AgentDelegateStageSpec": {
+      "description": "Protocol-agnostic professional agent delegation stage specification (`agent-delegate`)",
+      "type": "object",
+      "properties": {
+        "agentId": {
+          "description": "Registered professional agent identity (e.g. AGENT-ARCHITECTURE-REVIEWER)",
+          "type": "string",
+          "minLength": 1
+        },
+        "inputTemplate": {
+          "description": "Interpolated structured input payload passed to the delegated agent",
+          "type": "object",
+          "unevaluatedProperties": {}
+        },
+        "protocol": {
+          "description": "Delegation transport protocol (defaults to 'mastra-local')",
+          "type": "string",
+          "enum": [
+            "mastra-local",
+            "acp-v2",
+            "mcp-agent"
+          ]
+        },
+        "sessionMode": {
+          "description": "Session lifecycle mode (defaults to 'ephemeral')",
+          "type": "string",
+          "enum": [
+            "ephemeral",
+            "persistent"
+          ]
+        },
+        "timeoutMs": {
+          "description": "Optional timeout in milliseconds (1000..3600000)",
+          "type": "integer",
+          "format": "int32",
+          "minimum": 1000,
+          "maximum": 3600000
+        },
+        "validationGates": {
+          "description": "Deterministic validation gate IDs required to pass after execution completes",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "workspacePolicy": {
+          "description": "Workspace isolation policy enforced during delegation (defaults to 'read-only')",
+          "type": "string",
+          "enum": [
+            "read-only",
+            "isolated-write",
+            "workspace-write"
+          ]
+        }
+      },
+      "required": [
+        "agentId"
+      ],
+      "additionalProperties": false
+    },
+    "AuthoringPlatformAdapterSpec": {
+      "description": "Platform adapter metadata linking a ProcedureBlueprint to a workspace layout",
+      "type": "object",
+      "properties": {
+        "authoringMode": {
+          "description": "Whether slots are intended for manual UI filling, AI filling, or both (defaults to 'hybrid')",
+          "type": "string",
+          "enum": [
+            "form-and-prose",
+            "llm-guided",
+            "hybrid"
+          ]
+        },
+        "docsSubdir": {
+          "description": "Relative directory containing MD+YAML docs (defaults to 'docs')",
+          "type": "string",
+          "minLength": 1
+        },
+        "exportTargets": {
+          "description": "Optional downstream exporters/verifiers invoked after procedure completion",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "platformId": {
+          "description": "Logical authoring platform identifier",
+          "type": "string",
+          "minLength": 1
+        },
+        "platformKind": {
+          "description": "Platform archetype classifying domain recipes and exporters",
+          "type": "string",
+          "enum": [
+            "evidence-flow-graph",
+            "spec-ops",
+            "web-app",
+            "narrative-novel",
+            "character-bible",
+            "writing-suite",
+            "novel-studio",
+            "meeting-engine",
+            "video-workbench",
+            "agent-catalog",
+            "custom"
+          ]
+        },
+        "profileRelPath": {
+          "description": "Relative path to md-meta domain profile JSON (defaults to 'config/profile.json')",
+          "type": "string",
+          "minLength": 1
+        },
+        "schemasRelPath": {
+          "description": "Relative directory containing compiled recipe JSON schemas (defaults to 'schemas')",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "platformId",
+        "platformKind"
+      ],
+      "additionalProperties": false
+    },
+    "CliStageSpec": {
+      "description": "CLI JSON subprocess stage specification (`cli-json-step`)",
+      "type": "object",
+      "properties": {
+        "args": {
+          "description": "CLI arguments passed to the binary",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "binary": {
+          "description": "Target engine CLI binary identifier or pluggable custom binary key",
+          "type": "string",
+          "minLength": 1
+        },
+        "cwd": {
+          "description": "Optional working directory override",
+          "type": "string"
+        },
+        "failOnHeld": {
+          "description": "Fail the stage if held/blocked records are reported (defaults to true)",
+          "type": "boolean"
+        },
+        "pinnedMode": {
+          "description": "Pass pinned mode flags where supported (defaults to true)",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "binary"
+      ],
+      "additionalProperties": false
+    },
+    "LedgerHitlStageSpec": {
+      "description": "Async Markdown HITL ledger loop stage specification (`md-hitl-ledger`)",
+      "type": "object",
+      "properties": {
+        "feedbackFileName": {
+          "description": "HITL feedback queue markdown filename (defaults to '05-feedback-queue.md')",
+          "type": "string",
+          "minLength": 1
+        },
+        "ledgerDir": {
+          "description": "Isolated run directory containing meeting ledger markdown files",
+          "type": "string",
+          "minLength": 1
+        },
+        "profilePath": {
+          "description": "Optional domain profile path override",
+          "type": "string"
+        },
+        "verifyWithMdMetaCore": {
+          "description": "Verify ledger integrity via md-meta-core (defaults to true)",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "ledgerDir"
+      ],
+      "additionalProperties": false
+    },
+    "McpStageSpec": {
+      "description": "STDIO MCP tool invocation stage specification (`mcp-agent-step`)",
+      "type": "object",
+      "properties": {
+        "arguments": {
+          "description": "Structured JSON tool arguments",
+          "type": "object",
+          "unevaluatedProperties": {}
+        },
+        "cwd": {
+          "description": "Optional working directory override",
+          "type": "string"
+        },
+        "server": {
+          "description": "Target STDIO MCP server identifier or pluggable custom server key",
+          "type": "string",
+          "minLength": 1
+        },
+        "toolName": {
+          "description": "MCP tool name to invoke",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "server",
+        "toolName"
+      ],
+      "additionalProperties": false
+    },
+    "PmStageSpec": {
+      "description": "L2 opaque PM dispatch packet stage specification (`pm-dispatch-eval`)",
+      "type": "object",
+      "properties": {
+        "domain": {
+          "description": "PM dispatch domain identifier",
+          "type": "string",
+          "minLength": 1
+        },
+        "inputTemplate": {
+          "description": "Input template forwarded in TailoredWorkPacket",
+          "type": "object",
+          "unevaluatedProperties": {}
+        }
+      },
+      "required": [
+        "domain"
+      ],
+      "additionalProperties": false
+    },
+    "ProcedureStageSpec": {
+      "description": "Single DAG node inside a ProcedureBlueprint",
+      "type": "object",
+      "properties": {
+        "agentDelegateSpec": {
+          "description": "Required when stageKind is 'agent-delegate'",
+          "$ref": "#/$defs/AgentDelegateStageSpec"
+        },
+        "approvalGate": {
+          "description": "Whether stage completion suspends for human approval (defaults to 'auto')",
+          "type": "string",
+          "enum": [
+            "auto",
+            "hitl"
+          ]
+        },
+        "cliSpec": {
+          "description": "Required when stageKind is 'cli-json-step'",
+          "$ref": "#/$defs/CliStageSpec"
+        },
+        "condition": {
+          "description": "Optional conditional branch specification compiled into Mastra .branch()",
+          "$ref": "#/$defs/StageConditionSpec"
+        },
+        "contextSlice": {
+          "description": "Upstream entity context projection budget",
+          "$ref": "#/$defs/StageContextSliceSpec"
+        },
+        "dependsOn": {
+          "description": "Upstream stage IDs that must pass before this stage runs",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "description": {
+          "description": "What entities and blank slots this stage completes",
+          "type": "string",
+          "minLength": 1
+        },
+        "id": {
+          "description": "Unique stage identifier within the blueprint",
+          "type": "string",
+          "minLength": 1
+        },
+        "instructions": {
+          "description": "Stage-specific authoring instructions injected for slot-filling agents or UI tooltips",
+          "type": "string"
+        },
+        "ledgerHitlSpec": {
+          "description": "Required when stageKind is 'md-hitl-ledger'",
+          "$ref": "#/$defs/LedgerHitlStageSpec"
+        },
+        "maxEscalationAttempts": {
+          "description": "Maximum loop attempts inside .dountil() before stopping or escalating (1..4, default 2)",
+          "type": "integer",
+          "format": "int32",
+          "minimum": 1,
+          "maximum": 4
+        },
+        "mcpSpec": {
+          "description": "Required when stageKind is 'mcp-agent-step'",
+          "$ref": "#/$defs/McpStageSpec"
+        },
+        "order": {
+          "description": "Display sort hint alongside topological ordering (>= 1)",
+          "type": "integer",
+          "format": "int32",
+          "minimum": 1
+        },
+        "pmSpec": {
+          "description": "Required when stageKind is 'pm-dispatch-eval'",
+          "$ref": "#/$defs/PmStageSpec"
+        },
+        "promptRef": {
+          "description": "Shared PromptPack/template reference overriding blueprint defaultPromptRef for this stage",
+          "$ref": "#/$defs/PromptSetReference"
+        },
+        "qualityTier": {
+          "description": "Model tier routing preference for automated slot-filling (defaults to 'cost-first')",
+          "type": "string",
+          "enum": [
+            "cost-first",
+            "balanced",
+            "high-quality"
+          ]
+        },
+        "requiredSlots": {
+          "description": "Required frontmatter, section YAML, and prose slots for this stage",
+          "$ref": "#/$defs/StageRequiredSlotsSpec"
+        },
+        "stageKind": {
+          "description": "Execution transport adapter for this DAG node (defaults to 'slot-fill')",
+          "type": "string",
+          "enum": [
+            "slot-fill",
+            "pm-dispatch-eval",
+            "cli-json-step",
+            "mcp-agent-step",
+            "md-hitl-ledger",
+            "agent-delegate"
+          ]
+        },
+        "targetRecipes": {
+          "description": "Recipe IDs governed by this procedure stage (required for slot-fill stages)",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "title": {
+          "description": "Human-readable stage title",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "description",
+        "id",
+        "order",
+        "title"
+      ],
+      "additionalProperties": false
+    },
+    "PromptSetReference": {
+      "description": "Reference from a blueprint or workflow stage to a PromptPack template",
+      "type": "object",
+      "properties": {
+        "extraFragmentIds": {
+          "description": "Additional fragment IDs appended after template fragments",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "inlineAppend": {
+          "description": "Optional inline system instructions appended after fragments",
+          "type": "string"
+        },
+        "langfusePromptName": {
+          "description": "Override Langfuse prompt name for telemetry linking",
+          "type": "string",
+          "minLength": 1
+        },
+        "packId": {
+          "description": "Target PromptPack ID",
+          "type": "string",
+          "minLength": 1
+        },
+        "templateId": {
+          "description": "Target template ID inside the resolved PromptPack",
+          "type": "string",
+          "minLength": 1
+        },
+        "variables": {
+          "description": "Template interpolation variables",
+          "type": "object",
+          "unevaluatedProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "packId",
+        "templateId"
+      ],
+      "additionalProperties": false
+    },
+    "StageConditionSpec": {
+      "description": "Optional conditional branch specification compiled into Mastra .branch()",
+      "type": "object",
+      "properties": {
+        "onlyWhenTagPresent": {
+          "description": "Optional runtime tag gate matched via Mastra .branch()",
+          "type": "string",
+          "minLength": 1
+        },
+        "skipIfZeroOpenSlots": {
+          "description": "When true, skips this stage cleanly if zero open slots remain",
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "StageContextSliceSpec": {
+      "description": "Context projection budget and field filter for upstream entity injection",
+      "type": "object",
+      "properties": {
+        "includeSchemaSummary": {
+          "description": "Include compiled recipe field/slot contracts in stage prompts (defaults to true)",
+          "type": "boolean"
+        },
+        "includeUpstreamEntities": {
+          "description": "Include completed entities from topological ancestor stages (defaults to true)",
+          "type": "boolean"
+        },
+        "maxUpstreamEntities": {
+          "description": "Bounded cap on upstream entity summaries injected into context (1..100, default 24)",
+          "type": "integer",
+          "format": "int32",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "upstreamFieldPaths": {
+          "description": "Projected YAML fields shown for upstream entities to keep prompts compact",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "StageRequiredSlotsSpec": {
+      "description": "Frontmatter, section YAML, and Axis A prose slots required for a DAG stage",
+      "type": "object",
+      "properties": {
+        "frontmatterPaths": {
+          "description": "Frontmatter YAML dot-paths required for entities in this stage",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "proseSlots": {
+          "description": "Prose heading/slot IDs required for entities in this stage",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "sectionPaths": {
+          "description": "Section YAML dot-paths required for entities in this stage",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

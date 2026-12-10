@@ -1,0 +1,131 @@
+{
+  "format": "md-meta-recipe-registry/v1",
+  "source": "oa-sdk/examples/authoring-oa-sdk/agent-catalog/schemas",
+  "description": "TypeSpec (.tsp) SSOT-derived Professional Agent, Skill, Workflow Contract, and ACP v2/MCP Service Exposure recipes with section-ref/resource-path grounding and Axis A prose ownership.",
+  "policy": {
+    "runtimeFetch": false,
+    "canonicalArtifacts": "examples/authoring-oa-sdk/agent-catalog/schemas",
+    "conflictPolicy": "override"
+  },
+  "entries": [
+    {
+      "id": "agent-profile",
+      "version": "1.0.0",
+      "name": "Professional Agent Profile Recipe",
+      "description": "Declares a Professional Agent contract independent of ACP v2/MCP transport internals.",
+      "purpose": "전문 에이전트의 정체성·실행 자원·격리 정책·입출력 계약을 선언하고 Skill/Workflow/Subagent 참조 및 스키마 실존성을 검증합니다.",
+      "whenToUse": "새로운 Mastra 전문 에이전트 또는 외부 ACP v2 위임 에이전트를 정의할 때 사용합니다.",
+      "canonicalId": "https://spec-platform.org/schemas/md-meta-recipes/agent-profile.v1.json",
+      "file": "agent-profile.recipe.json",
+      "sha256": "16f8b5026a7d3be2f0f2ba83fbbcaf65bc3df5e06d07d0036c3d840f6140f80e",
+      "bytes": 8509,
+      "discriminators": [
+        "id",
+        "name",
+        "role",
+        "runtimeKind"
+      ],
+      "filePatterns": [
+        "*agent*.md",
+        "*reviewer*.md"
+      ],
+      "tags": [
+        "agent-catalog",
+        "agent",
+        "mastra",
+        "acp-v2",
+        "tsp-ssot"
+      ],
+      "owner": "platform/agent-orchestration",
+      "updatedAt": "2026-12-10T00:00:00.000Z"
+    },
+    {
+      "id": "service-exposure",
+      "version": "1.0.0",
+      "name": "ACP v2 & MCP Service Exposure Binding Recipe",
+      "description": "Root-observer binding connecting MCP discovery contracts with ACP v2 session control.",
+      "purpose": "MCP 발견(agentId/workflowId)과 ACP v2 지속형 세션/권한 브리지 노출 계약을 단일 매핑으로 고정합니다.",
+      "whenToUse": "전문 에이전트와 워크플로를 외부 클라이언트(IDE, Orchestrator, UI)에 ACP v2 및 MCP로 공개할 때 사용합니다.",
+      "canonicalId": "https://spec-platform.org/schemas/md-meta-recipes/service-exposure.v1.json",
+      "file": "service-exposure.recipe.json",
+      "sha256": "fe8763907423a878eedae0d0bd8d91e10396763196ae0c9be4550be8e469982c",
+      "bytes": 6437,
+      "discriminators": [
+        "id",
+        "targetAgent",
+        "acpEnabled",
+        "mcpEnabled"
+      ],
+      "filePatterns": [
+        "*exposure*.md",
+        "*gateway*.md"
+      ],
+      "tags": [
+        "agent-catalog",
+        "acp-v2",
+        "mcp",
+        "service-interface",
+        "tsp-ssot"
+      ],
+      "owner": "platform/agent-orchestration",
+      "updatedAt": "2026-12-10T00:00:00.000Z"
+    },
+    {
+      "id": "skill-spec",
+      "version": "1.0.0",
+      "name": "Professional Skill Spec Recipe",
+      "description": "Declares reusable domain skills referenced by Professional Agents via section-ref.",
+      "purpose": "전문 에이전트가 장착하는 Skill(업무 수행 지식 및 방법)을 구조화 메타데이터와 Axis A 산문 절차로 고정합니다.",
+      "whenToUse": "재사용 가능한 전문 업무 스킬(예: 계약 검토, 의존성 분석)을 정의하거나 개정할 때 사용합니다.",
+      "canonicalId": "https://spec-platform.org/schemas/md-meta-recipes/skill-spec.v1.json",
+      "file": "skill-spec.recipe.json",
+      "sha256": "ab872809e4ce5f66837b5aff788e75a62ffc4b92cab0b55bab276b2baa659b50",
+      "bytes": 4865,
+      "discriminators": [
+        "id",
+        "name",
+        "domain"
+      ],
+      "filePatterns": [
+        "*skill*.md"
+      ],
+      "tags": [
+        "agent-catalog",
+        "skill",
+        "mastra",
+        "tsp-ssot"
+      ],
+      "owner": "platform/agent-orchestration",
+      "updatedAt": "2026-12-10T00:00:00.000Z"
+    },
+    {
+      "id": "workflow-contract",
+      "version": "1.0.0",
+      "name": "Professional Workflow Contract Recipe",
+      "description": "Declares structured workflow contracts grounded to real ProcedureBlueprint artifacts.",
+      "purpose": "정형 업무 절차(Mastra Workflow / ProcedureBlueprint DAG)의 실행 모드, 승인 정책, 검증 게이트와 블루프린트 경로를 연결합니다.",
+      "whenToUse": "에이전트가 준수해야 하는 정형 절차 또는 MCP Featured Workflow 계약을 정의할 때 사용합니다.",
+      "canonicalId": "https://spec-platform.org/schemas/md-meta-recipes/workflow-contract.v1.json",
+      "file": "workflow-contract.recipe.json",
+      "sha256": "65c0605fcc067cbbe18b774bed6b7a85ea1414d4fce502860eacc81ea3fe2733",
+      "bytes": 5139,
+      "discriminators": [
+        "id",
+        "name",
+        "executionKind"
+      ],
+      "filePatterns": [
+        "*workflow*.md"
+      ],
+      "tags": [
+        "agent-catalog",
+        "workflow",
+        "blueprint",
+        "mastra",
+        "tsp-ssot"
+      ],
+      "owner": "platform/agent-orchestration",
+      "updatedAt": "2026-12-10T00:00:00.000Z"
+    }
+  ]
+}

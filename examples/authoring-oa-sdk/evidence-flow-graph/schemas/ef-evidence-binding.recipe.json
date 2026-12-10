@@ -1,0 +1,151 @@
+{
+  "schemaVersion": "md-meta-schema-recipe/v1",
+  "id": "ef-evidence-binding",
+  "name": "Evidence Flow Purpose & Conformance Binding Recipe",
+  "description": "Binds PurposeDocument metadata, implementation obligations, and runtime observation verdicts to Flow nodes, edges, and .flow artifacts.",
+  "purpose": "PurposeDocument·구현 의무·런타임 관측 증거를 Flow 노드/간선(section-ref) 및 원본 아티팩트(resource-path)에 양방향 링크 패리티(LINT-001/LINT-002)와 함께 결속합니다.",
+  "version": "1.0.0",
+  "canonicalId": "https://spec-platform.org/schemas/md-meta-recipes/ef-evidence-binding.v1.json",
+  "whenToUse": "Purpose sidecar 설명, 구현 의무 검증, 또는 런타임 관측(record_verified) 판정을 그래프 요소와 연결할 때 사용합니다.",
+  "authoringGuidelines": [
+    "targetNodes는 EFN-*/EFS-* 섹션을, targetEdges는 EFE-* 섹션을 참조해야 합니다.",
+    "sourceArtifact(resource-path)와 본문 마크다운 링크는 LINT-001/LINT-002 패리티(proseLinkSync: error)를 만족해야 합니다.",
+    "#### 검증 시나리오(scenarios)는 Layer 1.5 헤딩 수집 대상이므로 YAML 안에 scenarios를 중복 선언하지 마세요."
+  ],
+  "tags": ["evidence-flow", "purpose", "conformance", "evidence"],
+  "owner": "evidence-flow/graph-ops",
+  "discriminators": ["id", "bindingKind", "verdict"],
+  "filePatterns": ["*evidence*.md", "*binding*.md"],
+  "frontmatterFields": [
+    {
+      "path": "flowModule",
+      "column": "Flow Module",
+      "source": "frontmatter",
+      "valueType": "string",
+      "required": true,
+      "role": "category",
+      "description": "Parent Evidence Flow module identifier"
+    },
+    {
+      "path": "defaultSectionSchema",
+      "column": "Default Schema",
+      "source": "frontmatter",
+      "valueType": "string",
+      "role": "category",
+      "description": "Default section recipe ID"
+    },
+    {
+      "path": "owner",
+      "column": "Owner",
+      "source": "frontmatter",
+      "valueType": "string",
+      "required": true,
+      "role": "category",
+      "description": "Owning engineering team"
+    }
+  ],
+  "sectionFields": [
+    {
+      "path": "id",
+      "column": "Binding ID",
+      "source": "section",
+      "valueType": "string",
+      "required": true,
+      "role": "identity",
+      "pattern": "^EFB-[A-Z0-9-]+$",
+      "description": "Immutable evidence binding identity (e.g. EFB-SUPPORT-PURPOSE)"
+    },
+    {
+      "path": "bindingKind",
+      "column": "Binding Kind",
+      "source": "section",
+      "valueType": "enum",
+      "required": true,
+      "role": "category",
+      "enumValues": ["purpose", "obligation", "runtime_observation"],
+      "description": "Kind of Evidence Flow binding"
+    },
+    {
+      "path": "targetNodes",
+      "column": "Target Nodes",
+      "source": "section",
+      "valueType": "string[]",
+      "required": true,
+      "role": "section-ref",
+      "refTarget": {
+        "kind": "section",
+        "targetSchemas": ["ef-node", "ef-store-fsm"]
+      },
+      "description": "Covered ef-node or ef-store-fsm identities"
+    },
+    {
+      "path": "targetEdges",
+      "column": "Target Edges",
+      "source": "section",
+      "valueType": "string[]",
+      "role": "section-ref",
+      "refTarget": {
+        "kind": "section",
+        "targetSchemas": ["ef-edge"]
+      },
+      "description": "Covered ef-edge identities"
+    },
+    {
+      "path": "sourceArtifact",
+      "column": "Source Artifact",
+      "source": "section",
+      "valueType": "string",
+      "required": true,
+      "role": "resource-path",
+      "refTarget": {
+        "kind": "resource",
+        "allowAnchor": false
+      },
+      "description": "Backing Flow DSL or conformance artifact path matched in section prose"
+    },
+    {
+      "path": "assuranceLevel",
+      "column": "Assurance Level",
+      "source": "section",
+      "valueType": "enum",
+      "required": true,
+      "role": "category",
+      "enumValues": ["record_verified", "self_reported", "unverified"],
+      "description": "Evidence assurance level aligned with contracts/main.tsp"
+    },
+    {
+      "path": "verdict",
+      "column": "Conformance Verdict",
+      "source": "section",
+      "valueType": "enum",
+      "required": true,
+      "role": "status",
+      "enumValues": ["pass", "fail", "inconclusive", "not_run"],
+      "description": "Conformance verdict aligned with contracts/main.tsp"
+    },
+    {
+      "path": "status",
+      "column": "Status",
+      "source": "section",
+      "valueType": "enum",
+      "required": true,
+      "role": "status",
+      "writable": true,
+      "enumValues": ["draft", "review", "active", "deprecated"],
+      "description": "Lifecycle status"
+    },
+    {
+      "path": "scenarios",
+      "column": "Test Scenarios",
+      "source": "section",
+      "valueType": "string[]",
+      "description": "Verified pathway scenarios collected from heading"
+    }
+  ],
+  "connectivity": {
+    "identityUniqueness": "workspace",
+    "sectionRefPolicy": "error",
+    "resourcePathPolicy": "error",
+    "proseLinkSync": "error"
+  }
+}

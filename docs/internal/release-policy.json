@@ -91,7 +91,8 @@
         "@oa-sdk/telemetry",
         "@oa-sdk/rpc",
         "@oa-sdk/popup-bridge",
-        "@oa-sdk/ftp-contract"
+        "@oa-sdk/ftp-contract",
+        "@oa-sdk/authoring-kit"
       ]
     },
     "maintenance": {
@@ -146,7 +147,8 @@
     "@oa-sdk/telemetry",
     "@oa-sdk/rpc",
     "@oa-sdk/popup-bridge",
-    "@oa-sdk/ftp-contract"
+    "@oa-sdk/ftp-contract",
+    "@oa-sdk/authoring-kit"
   ],
   "ignored": [
     "@oa-sdk/dpm",

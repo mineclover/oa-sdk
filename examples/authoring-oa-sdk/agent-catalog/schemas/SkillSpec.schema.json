@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SkillSpec",
+  "description": "Declares reusable domain skills referenced by Professional Agents via section-ref.",
+  "type": "object",
+  "properties": {
+    "domain": {
+      "description": "Specialty domain tag",
+      "type": "string",
+      "minLength": 1
+    },
+    "id": {
+      "description": "Immutable skill identity (e.g. SKILL-CONTRACT-REVIEW)",
+      "type": "string",
+      "pattern": "^SKILL-[A-Z0-9-]+$"
+    },
+    "name": {
+      "description": "Human-readable skill title",
+      "type": "string",
+      "minLength": 1
+    },
+    "requiredTools": {
+      "description": "Deterministic tool IDs expected by this skill",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "status": {
+      "description": "Lifecycle status",
+      "type": "string",
+      "enum": [
+        "draft",
+        "review",
+        "active",
+        "deprecated"
+      ]
+    },
+    "version": {
+      "description": "Semantic version of the skill definition",
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    }
+  },
+  "required": [
+    "domain",
+    "id",
+    "name",
+    "status",
+    "version"
+  ],
+  "additionalProperties": false
+}

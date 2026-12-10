@@ -1,0 +1,80 @@
+// Support Ticket Routing (Flow DSL v2.2) — `edges` 간선 라우팅 데모
+//
+// 하나의 문의(ticket)가 분류기를 거쳐 채널별 처리 노드로 흘러가고, 결과가 고객 응답·감사 로그로 모이는 흐름.
+
+module "support-ticket-routing";
+
+enum Channel(open) {
+  chat,
+  email,
+  phone,
+}
+
+enum Priority {
+  @default
+  normal,
+  urgent,
+}
+
+global priority: Priority = Priority.normal;
+
+node Classifier(in ticket: Origin<Ticket>) -> (out summary: output, out raw: output) {
+  summary = transform(ticket);
+  raw = ticket;
+}
+
+node ChatAgent(in summary: Summary) -> (out answer: output) {
+  answer = transform(summary);
+}
+
+node EmailDesk(in summary: Summary) -> (out answer: output) {
+  answer = transform(summary);
+}
+
+node PhoneLine(in summary: Summary) -> (out answer: output) {
+  answer = transform(summary);
+}
+
+node Responder(in answer: Answer) -> (out reply: output) {
+  reply = transform(answer);
+}
+
+node Escalation(in raw: Ticket) -> (out page: side_effect) {
+  page = transform(raw);
+}
+
+flow SupportDesk(in ticket: Origin<Ticket>, side_in channel: Channel) -> (out reply: output, out audit: output, out page: side_effect) {
+  let cls = instance Classifier;
+  let chat = instance ChatAgent;
+  let mail = instance EmailDesk;
+  let phone = instance PhoneLine;
+  let resp = instance Responder;
+  let esc = instance Escalation;
+
+  edges {
+    START.ticket -> cls.ticket;
+    cls.raw -> END.audit;
+    resp.reply -> END.reply;
+  }
+
+  switch channel {
+    @primary @weight(60)
+    Channel.chat => {
+      edges { cls.summary -> chat.summary; chat.answer -> resp.answer; }
+    }
+    @secondary @weight(30)
+    Channel.email => {
+      edges { cls.summary -> mail.summary; mail.answer -> resp.answer; }
+    }
+    @fallback
+    Channel.phone => {
+      edges { cls.summary -> phone.summary; phone.answer -> resp.answer; }
+    }
+  }
+
+  edges {
+    @emergency
+    cls.raw -> esc.raw when priority == Priority.urgent;
+    esc.page -> END.page when priority == Priority.urgent;
+  }
+}

@@ -1,0 +1,100 @@
+# 오케스트레이션 시스템 아키텍처 & 의존성 경계
+
+글쓰기·스펙 작성 오케스트레이션 체계의 **3계층 구조, 패키지·런타임 의존성 경계, L1/L2 결합도 분리 규약**을 정의하는 아키텍처 정본입니다.
+
+- **연관 역할별 운영 가이드 (SSOT)**:
+  - 서버 기동 · 포트 · HTTP/SSE · Vault 운영: [오케스트레이션 서버 운영 가이드](./orchestration-server-operations.md)
+  - 에이전트 실행 · 라우팅 · HITL · DAG · CI 운영: [오케스트레이션 에이전트 운영 가이드](./orchestration-agent-operations.md)
+  - 프레임워크 비교 평가 · 8종 케이스 기준선: [오케스트레이션 평가 하네스 & 벤치마크](./orchestration-eval-benchmarks.md)
+  - Mastra + ACP v2 + MCP + `md-meta` 확장 설계: [Mastra + ACP v2 + MCP + `md-meta` 개념 정본](./orchestration-mastra-acp-md-meta.md)
+- **하위 라이브러리 & 프로토콜 정본**:
+  - [Authoring Kit 표준 가이드](./authoring-kit-standard.md) · [Library Entrypoints](./library-entrypoints.md) · [API Index](../internal/api-index.md#authoring-kit-oa-sdkauthoring-kit)
+  - [TypeSpec Authoring Compiler](./typespec-authoring-compiler.md) · [Spec Vault & Workspace Scanner](./spec-vault-vcs.md) · [Rust Data-Plane (`spec-vault-rs`)](../../crates/spec-vault-rs/README.md)
+  - [PROCEDURE-BLUEPRINT-SPEC.md](../../examples/authoring-oa-sdk/PROCEDURE-BLUEPRINT-SPEC.md) · [LIFECYCLE-ARCHITECTURE.md](../../examples/authoring-oa-sdk/LIFECYCLE-ARCHITECTURE.md)
+
+---
+
+## 1. 전체 3계층 시스템 구조
+
+```mermaid
+flowchart TB
+    subgraph L1["L1. 정식 표준 코어 (@oa-sdk/authoring-kit · 12 서브패스 + oa-authoring CLI)"]
+        L1A["계약 · 가이드 · 프롬프트<br/>./tsp · ./compiler · ./guide · ./prompt-pack"]
+        L1B["오케스트레이션 계약 · 라우팅 · 트랜스포트<br/>./blueprint · ./routing · ./transports"]
+        L1C["무결성 · 스캔 · 버전 관리<br/>./hash-spec-v1 · ./pins · ./scanner · ./vault · ./vault-edge"]
+        L1RS["Rust Data-Plane (선택 · 비트 일치)<br/>crates/spec-vault-rs (spec-vault CLI/HTTP/MCP)"]
+    end
+
+    subgraph L2["L2. 오케스트레이션 · Studio · Eval (examples/authoring-oa-sdk/spec-ops-agent-evals/)"]
+        subgraph L2P["프로덕션 경로 (Zero @langchain/* · /v1/responses)"]
+            WR["workspace-registry.ts · studio-ui.ts<br/>동적 도메인 레지스트리 · UI 뷰 분리"]
+            DAG["procedure-dag-compiler.ts<br/>Mastra .then/.parallel/.branch + HITL + SpecVault"]
+            SW["studio-workflows.ts · slot-filler-workflow.ts · recipe-studio.ts<br/>authorDocument / createRecipe / SlotFilling (.dountil)"]
+            RUN["aisdk-runner.ts / mastra-runner.ts · authoring-eval-core.ts<br/>Vercel AI SDK v7 + Mastra (ModelMessage)"]
+            SRV["studio-server.ts<br/>UIMessageStream SSE · /api/studio/* · Pins · SSE Proxy"]
+        end
+        subgraph L2E["프레임워크 비교 Eval 하네스 (격리 계층)"]
+            EV["cli.ts · orchestration.ts · shared-llm.ts<br/>direct / langchain / langgraph / omp · Langfuse"]
+        end
+    end
+
+    subgraph L3["L3. 도메인 워크스페이스 & 외부 엔진 · 클라우드"]
+        DOM["도메인 워크스페이스<br/>spec-ops · evidence-flow-graph · character-bible · custom"]
+        EXT["외부 계약/실행 엔진<br/>spec-management-platform · ttsc-doc · novel-engine-ts · google-tools · bun-graph-db"]
+        CLOUD["외부 서비스<br/>OpenAI /v1/responses · Langfuse Cloud · Spec Vault HTTP / Cloudflare DO+R2"]
+    end
+
+    L1A & L1B & L1C --> L2P
+    L1B --> L2E
+    L1C <-->|spec-vault-sync/v1 · .spec-vault/ 비트 일치| L1RS
+    L1A --> DOM
+    L2P --> DOM
+    L2P & L2E --> EXT
+    L2P & L2E --> CLOUD
+    L1C --> CLOUD
+```
+
+---
+
+## 2. 패키지 · 런타임 의존성 매트릭스
+
+핵심 원칙은 **L1 표준 코어 ↔ L2 프로덕션 오케스트레이션 ↔ L2 비교 Eval 하네스 ↔ L3 도메인 워크스페이스** 간의 단방향·최소 의존성 경계 유지입니다.
+
+| 레이어 / 패키지 | 선언 파일 | 런타임 의존성 | 금지 / 격리 경계 |
+| :--- | :--- | :--- | :--- |
+| **`@oa-sdk/authoring-kit`** (L1 TS 코어) | [package.json](../../packages/authoring-kit/package.json) | **`@oa-sdk/codegen` (`workspace:*`)**, **`zod` (`^4.6.7`)** 2개 + Node 26 내장 `node:sqlite` | `@mastra/core`, `ai`, `@langchain/*`, OpenAI SDK에 **완전 비의존**. `./vault-edge`는 `node:*`·`Buffer`마저 0개 |
+| **`spec-vault-rs`** (L1 Rust Data-Plane, 선택) | [Cargo.toml](../../crates/spec-vault-rs/Cargo.toml) | `axum`, `blake3`, `rusqlite`(bundled), `zstd`, `rayon`, `tokio`, `reqwest`(`rustls-tls`) | Stage-1 `.tsp` 프론트엔드(TS `@typespec/compiler`)를 복제하지 않고 `authoring-tsp-ir/v1` · `.spec-vault/` · `spec-vault-sync/v1`만 비트 일치 공유 |
+| **`spec-ops-agent-evals` 프로덕션 경로** (L2) | [package.json](../../examples/authoring-oa-sdk/spec-ops-agent-evals/package.json) | `@mastra/core@^1.89.0`, `ai@^7.1.4`, `@ai-sdk/openai@^4.0.133`, `@langfuse/{client,otel,tracing}@^6.2.0`, `@opentelemetry/*`, `zod@^4.6.7` | **Zero `@langchain/*` 임포트**, **Zero `../../spec-ops/src/model-routing` 우회 임포트**, 레거시 `provider.chat(` 호출 금지 (`studio-pipeline.test.ts`에서 자동 회귀 차단) |
+| **`spec-ops-agent-evals` Eval 비교 경로** (L2) | [shared-llm.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/shared-llm.ts) | `@langchain/{core,langgraph,openai}`, `@langfuse/langchain` (프로덕션 경로와 모듈 분리) | LangChain/LangGraph/Direct/`omp` 비교 실행 전용. 프로덕션 `studio-server`·`mastra-runner`·`aisdk-runner`에서 임포트 금지 |
+| **외부 CLI / MCP / 검증 엔진** (L3) | 환경변수 오버라이드 가능 | `spec-platform` CLI, `ttsc-doc`, `novel-engine-ts`(CLI 3종·MCP 3종), `google-tools`(`md-workbench`, `pin.json` `65840c0` 84/84) | **Zero Root Pollution**: `novel-engine-ts/`·`google-tools/` 루트 직접 쓰기 차단(임시 디렉터리 또는 `artifacts/runs/<runId>/`만 허용) |
+
+> **독립 패키지 주의**: `examples/authoring-oa-sdk/spec-ops-agent-evals`는 루트 `pnpm-workspace.yaml` 밖의 독립 패키지이므로, `@oa-sdk/authoring-kit`를 빌드한 뒤 해당 디렉터리에서 별도로 `pnpm install`을 실행합니다.
+
+---
+
+## 3. 결합도 분리 설계 규약 (모듈 책임 경계)
+
+1. **L2 → L1 직결 심 단일화 (L3 역참조 제거)**:
+   - `spec-ops-agent-evals/src/`의 모든 L1 코어 소비는 로컬 얇은 심([model-routing.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/model-routing.ts), [procedure-blueprint.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/procedure-blueprint.ts), [prompt-pack.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/prompt-pack.ts), [transport-executors.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/transport-executors.ts), [hash-spec-v1.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/hash-spec-v1.ts), [contract-pin-verifier.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/contract-pin-verifier.ts))을 통해 L1(`@oa-sdk/authoring-kit`)로 직결되며, L3 `spec-ops` 도메인 모듈을 우회하지 않습니다.
+2. **프레임워크 중립 메시지 코어 ([authoring-eval-core.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/authoring-eval-core.ts))**:
+   - Zod 출력 스키마, `ModelMessage` 기반 프롬프트 빌더, 덕타이핑 호환 어댑터(`toAiSdkMessages`), 케이스 필터, 라우팅 계획, 리포트 집계를 `@langchain/*` 없는 독립 코어로 분리했습니다.
+   - [shared-llm.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/shared-llm.ts)는 Eval 비교기 전용 LangChain 어댑터 역할만 맡습니다.
+3. **도메인 워크스페이스 레지스트리 ([workspace-registry.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/workspace-registry.ts))**:
+   - `StudioWorkspaceDescriptor`(`id`, `label`, `dir`, `gradingStrategy`, `defaultContextFiles`, `defaultTargetPaths`) 기반으로 `spec-ops` · `evidence-flow-graph` · `character-bible` 및 사용자 정의 `workspaceDirs`를 단일 레지스트리에서 조회합니다.
+   - `studio-server.ts` / `studio-workflows.ts` / `slot-filler-workflow.ts` / `procedure-dag-compiler.ts`가 동일한 레지스트리를 공유하므로 새 도메인을 붙일 때 서버 분기 코드를 수정하지 않습니다.
+4. **Studio UI 뷰 분리 ([studio-ui.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/studio-ui.ts))**:
+   - HTML/CSS/클라이언트 스크립트 렌더링을 HTTP 라우터([studio-server.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/studio-server.ts))에서 분리하고, 워크스페이스 목록을 `GET /api/studio/workspaces`로 동적 로드합니다.
+5. **환경변수 기반 외부 경로 분리**:
+   - [pins.ts](../../packages/authoring-kit/src/pins.ts), [transports.ts](../../packages/authoring-kit/src/transports.ts), [recipe-studio.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/recipe-studio.ts), [env-loader.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/env-loader.ts)의 외부 저장소/CLI 경로는 모두 환경변수(`NOVEL_ENGINE_ROOT`, `GOOGLE_TOOLS_ROOT`, `GOOGLE_TOOLS_PIN_PATH`, `SPEC_MANAGEMENT_PLATFORM_ROOT`, `SPEC_PLATFORM_CLI_PATH`, `MD_META_CORE_ENTRY`, `LANGFUSE_ENV_CANDIDATES`)로 오버라이드할 수 있습니다.
+
+---
+
+## 4. L1 `@oa-sdk/authoring-kit` 12대 서브패스 역할 지도
+
+상세 Export 목록과 CLI 플래그는 [Library Entrypoints](./library-entrypoints.md)와 [Authoring Kit 표준 가이드](./authoring-kit-standard.md)를 SSOT로 참조합니다.
+
+| 영역 | 서브패스 | 오케스트레이션에서의 책임 |
+| :--- | :--- | :--- |
+| **오케스트레이션 계약 · 실행 부품** | `./blueprint`, `./transports`, `./routing`, `./prompt-pack` | Kahn 위상 정렬 DAG 청사진 · `CONF_` 충돌 가드 · 4대 실행 트랜스포트 · GPT-6 3티어 사다리 · 상속형 프롬프트 팩 |
+| **SSOT 스펙 · 작성 표준** | `./tsp`, `./compiler`, `./guide` | 단일 `.tsp` + `// @md.*` Pragma 4단계 컴파일 · 선언형 작성 가이드 비파괴 동기화/드리프트 검사 |
+| **무결성 · 스캔 · 버전 관리** | `./hash-spec-v1`, `./pins`, `./scanner`, `./vault`, `./vault-edge` | RapidHash V3(`rh3:`) + BLAKE3(`b3:`) 봉인 · 업스트림 핀 검증 · 독립 워크스페이스 스캐너 · Local-First/원격 CAS Vault |

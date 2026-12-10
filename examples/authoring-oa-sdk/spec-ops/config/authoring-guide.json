@@ -1,0 +1,102 @@
+{
+  "format": "md-meta-authoring-guide/v1",
+  "id": "spec-ops-authoring-guide",
+  "version": "1.0.0",
+  "title": "Spec-Ops 도메인 작성 표준 가이드",
+  "domain": "spec-ops",
+  "description": "ttsc-doc 3계층 SSOT(design/specs/engineering/reference)와 interface-spec 레시피·Axis A 단일 소유권을 결합한 Spec-Ops 작성 규약 정본.",
+  "extendsGuideId": "core-md-meta-authoring-guide",
+  "rules": [
+    {
+      "id": "specops-no-backtick-checkpoint",
+      "title": "`[[Checkpoint]]` 링크 백틱 금지 (허브 도달성 보장)",
+      "summary": "신규 문서 작성 후 `docs/README.md`의 `## Backlinks` 앞쪽에 상대 마크다운 링크와 함께 백틱 없이 `[[Checkpoint]]`를 기입하세요(`doc audit --strict` 통과 필수).",
+      "severity": "error",
+      "gateCode": "UNUSED_DOC",
+      "doExample": "- [Interface Management Overview](./design/interface-management-overview.md) — [[InterfaceManagementOverview]]",
+      "dontExample": "- Interface Management Overview — `[[InterfaceManagementOverview]]`"
+    },
+    {
+      "id": "specops-interface-spec-fields",
+      "title": "`interface-spec` 섹션 필수 필드 및 Enum 규칙",
+      "summary": "필수 키는 `id` (`^IF-\\d{3,}$`), `status` (`draft|review|active|deprecated`), `protocol` (`http-rest|in-process-fetch|mock-fetch|hybrid`), `transportPolicy` (`swappable|zero-socket-capable|http-only`), `errorContract`, `slaMs` (`1..60000`), `designRationale`, `operationId`입니다.",
+      "severity": "error",
+      "gateCode": "RECIPE_FIELD_REQUIRED"
+    },
+    {
+      "id": "specops-section-defaults",
+      "title": "Frontmatter `sectionDefaults` 스칼라 상속 규칙",
+      "summary": "문서 Frontmatter `sectionDefaults:`에 스칼라 기본값(`status`, `protocol`, `transportPolicy`)이 선언되어 있으면 하위 섹션 YAML에서 중복 선언을 생략하고 예외만 덮어쓰세요(배열/리스트는 하위 헤딩에 작성).",
+      "severity": "warning"
+    },
+    {
+      "id": "specops-axis-a-scenarios",
+      "title": "Axis A 단일 소유권 (`#### 검증 시나리오` → `scenarios`)",
+      "summary": "`scenarios` 필드는 Layer 1.5 `#### 검증 시나리오` 불릿 목록이 소유하므로 ```` ```yaml meta schema=interface-spec ```` 안에 `scenarios:` 키를 직접 적지 마세요.",
+      "severity": "error",
+      "gateCode": "HEADING_TARGET_SHADOWS_YAML"
+    },
+    {
+      "id": "specops-layer-hygiene-and-backlinks",
+      "title": "레이어 위생 및 `## Backlinks` 경계 준수",
+      "summary": "`docs/design/`·`docs/specs/` 본문에는 `.tsx`·`vite.config`·`CREATE TABLE` 등 구현 세부를 적지 마세요. 기존 문서에 섹션을 추가할 때는 반드시 하단 `---` + `## Backlinks` 위쪽에 삽입하세요.",
+      "severity": "error",
+      "gateCode": "TTSC-DOC-LAYER-HYGIENE"
+    }
+  ],
+  "minimalTemplates": [
+    {
+      "id": "specops-interface-section-minimal",
+      "title": "신규 인터페이스 섹션 최소 골격",
+      "targetPathPattern": "docs/specs/*.md",
+      "instructions": "하단 `## Backlinks` 위쪽에 삽입하며 YAML 펜스 내부에 `scenarios:`를 직접 적지 않습니다.",
+      "lightweightModelReady": true,
+      "fencedMarkdown": "### IF-XXX — 인터페이스 이름\n\n```yaml meta schema=interface-spec\nid: IF-XXX\noperationId: exampleOperationId\nstatus: active\nprotocol: hybrid\ntransportPolicy: swappable\nerrorContract: ApiEnvelope<500>\ndesignRationale: 한 문장 설계 의도.\nslaMs: 500\n```\n\n#### 검증 시나리오\n\n- happy-path\n\n#### 검증 메모\n\n핵심 검증 포인트를 1문장으로 적습니다."
+    },
+    {
+      "id": "specops-design-doc-minimal",
+      "title": "신규 설계 문서 + 허브 연결 골격",
+      "targetPathPattern": "docs/design/*.md",
+      "instructions": "구현 파일명(`.tsx` 등) 기재를 금지하고, `docs/README.md`의 `## Backlinks` 앞 `1. Design`에 백틱 없는 위키링크를 추가하세요.",
+      "lightweightModelReady": true,
+      "fencedMarkdown": "---\ntitle: Document Title\n---\n\n# [[DocumentCheckpoint]]\n\n핵심 개념과 경계를 아키텍처 관점에서 서술합니다.\n\n- 관련 문서: [[InterfaceManagementOverview]] · [[AuthoringInterfaceSpec]] · [[ProtocolTransportSpec]]"
+    }
+  ],
+  "remediationTable": [
+    {
+      "code": "UNUSED_DOC",
+      "cause": "신규 문서를 허브에 연결하지 않았거나 위키링크를 백틱으로 감쌈",
+      "immediateFix": "`docs/README.md`의 `## Backlinks` 위쪽에 백틱 없이 `[[Checkpoint]]` + 상대 링크 추가"
+    },
+    {
+      "code": "UNREACHABLE_DOC",
+      "cause": "허브(`docs/README.md`)로부터 도달 가능한 인입 경로 부재",
+      "immediateFix": "`docs/README.md` 목차 허브에서 대상 문서로 백틱 없는 `[[Checkpoint]]` 링크 연결"
+    },
+    {
+      "code": "HEADING_TARGET_SHADOWS_YAML",
+      "cause": "`yaml meta` 블록 안에 `scenarios:` 키를 중복 선언함",
+      "immediateFix": "`yaml meta`에서 `scenarios:` 삭제 후 `#### 검증 시나리오` 불릿만 유지"
+    },
+    {
+      "code": "TTSC-DOC-LAYER-HYGIENE",
+      "cause": "`design/`·`specs/` 본문에 `.tsx`, `vite.config`, `CREATE TABLE`, `docker compose`, `wrangler` 포함",
+      "immediateFix": "구현 파일·명령어 언급을 `docs/engineering/`으로 이동하거나 개념 용어로 치환"
+    },
+    {
+      "code": "TTSC-DOC-SECTION-META-REQUIRED",
+      "cause": "`docs/specs/` 섹션 헤딩 아래 첫 블록에 `yaml meta` 누락",
+      "immediateFix": "헤딩 직후에 ```` ```yaml meta schema=interface-spec ```` 추가"
+    },
+    {
+      "code": "RECIPE_FIELD_REQUIRED",
+      "cause": "`id`, `errorContract`, `slaMs` 또는 `sectionDefaults` 기반 필수 값 누락",
+      "immediateFix": "누락 키 채우기 (`status: active`, `protocol`, `transportPolicy`, `slaMs` 확인)"
+    },
+    {
+      "code": "BROKEN_WIKILINK",
+      "cause": "존재하지 않는 `[[Target]]` 또는 잘못된 상대 경로",
+      "immediateFix": "실제 존재하는 H1 `# [[Checkpoint]]`, `#IF-00X`, 상대 파일 경로로 교정"
+    }
+  ]
+}

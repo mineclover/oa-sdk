@@ -1,0 +1,960 @@
+{
+  "format": "authoring-tsp-ir/v1",
+  "entrypoint": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/character-bible/tsp/character-bible.tsp",
+  "sourceFiles": [
+    "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/character-bible/tsp/character-bible.tsp"
+  ],
+  "sourceSeals": {
+    "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/character-bible/tsp/character-bible.tsp": "b3:47228cfe930cdbd27d8925d5df53881e53cde1260ff39ded4f2706eac0a06233"
+  },
+  "domain": {
+    "id": "character-bible",
+    "name": "Character Bible & Relationship Continuity Profile",
+    "version": "1.0.0",
+    "description": "TypeSpec (.tsp) SSOT-derived Character Profiles and Relationship Edges with Axis A prose ownership and section-ref integrity.",
+    "purpose": "등장인물 프로필(char-profile)과 인물 간 관계 간선(char-relation)을 단일 TypeSpec SSOT에서 컴파일하고, spec-platform meta check로 깨진 인물 참조(dangling section-ref)와 Axis A 위반을 차단합니다.",
+    "owner": "narrative/character-bible-ops",
+    "sourceLabel": "oa-sdk/examples/authoring-oa-sdk/character-bible/schemas",
+    "canonicalArtifacts": "examples/authoring-oa-sdk/character-bible/schemas",
+    "registryFileName": "registry.json",
+    "defaultSchemaId": "char-profile",
+    "consumerProfile": "authoring",
+    "updatedAt": "2026-12-10T00:00:00.000Z",
+    "tags": [
+      "character-bible",
+      "narrative",
+      "md-meta",
+      "tsp-ssot"
+    ]
+  },
+  "aliases": [
+    {
+      "name": "CharacterRole",
+      "kind": "string-union",
+      "tsType": "'protagonist' | 'deuteragonist' | 'antagonist' | 'mentor' | 'supporting'",
+      "literals": [
+        "protagonist",
+        "deuteragonist",
+        "antagonist",
+        "mentor",
+        "supporting"
+      ],
+      "doc": "Narrative structural role of a character in the story arc."
+    },
+    {
+      "name": "CharacterStatus",
+      "kind": "string-union",
+      "tsType": "'draft' | 'review' | 'active' | 'archived'",
+      "literals": [
+        "draft",
+        "review",
+        "active",
+        "archived"
+      ],
+      "doc": "Document lifecycle status for Character Bible entities."
+    },
+    {
+      "name": "RelationKind",
+      "kind": "string-union",
+      "tsType": "'ally' | 'rival' | 'mentor-student' | 'family' | 'betrayal'",
+      "literals": [
+        "ally",
+        "rival",
+        "mentor-student",
+        "family",
+        "betrayal"
+      ],
+      "doc": "Semantic relationship classification between two characters."
+    },
+    {
+      "name": "TensionLevel",
+      "kind": "string-union",
+      "tsType": "'low' | 'medium' | 'high' | 'critical'",
+      "literals": [
+        "low",
+        "medium",
+        "high",
+        "critical"
+      ],
+      "doc": "Narrative dramatic tension level on a relationship edge."
+    }
+  ],
+  "models": [
+    {
+      "name": "CharacterBibleFrontmatter",
+      "description": "Document-level YAML frontmatter inherited by Character Bible sections",
+      "fields": [
+        {
+          "name": "defaultSectionSchema",
+          "required": false,
+          "valueType": "string",
+          "description": "Default section recipe ID applied when YAML blocks omit schema=<id>",
+          "semantic": {
+            "column": "Default Schema",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/character-bible/tsp/character-bible.tsp",
+            "line": 30,
+            "offset": 1807
+          }
+        },
+        {
+          "name": "owner",
+          "required": true,
+          "valueType": "string",
+          "description": "Owning narrative designer or writing lead",
+          "minLength": 1,
+          "semantic": {
+            "column": "Owner",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/character-bible/tsp/character-bible.tsp",
+            "line": 34,
+            "offset": 1963
+          }
+        },
+        {
+          "name": "storyArc",
+          "required": true,
+          "valueType": "string",
+          "description": "Story arc or season identifier (e.g. 'act-1-eclipse')",
+          "minLength": 1,
+          "semantic": {
+            "column": "Story Arc",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/character-bible/tsp/character-bible.tsp",
+            "line": 25,
+            "offset": 1653
+          }
+        }
+      ],
+      "location": {
+        "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/character-bible/tsp/character-bible.tsp",
+        "line": 22,
+        "offset": 1491
+      }
+    },
+    {
+      "name": "CharacterProfile",
+      "description": "Declares canonical character identities, roles, archetypes, factions, traits, and Axis A personality/motivation prose.",
+      "fields": [
+        {
+          "name": "archetype",
+          "required": true,
+          "valueType": "string",
+          "description": "Classic character archetype label (e.g. Reluctant Strategist)",
+          "minLength": 1,
+          "semantic": {
+            "column": "Archetype",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/character-bible/tsp/character-bible.tsp",
+            "line": 68,
+            "offset": 3866
+          }
+        },
+        {
+          "name": "displayName",
+          "required": true,
+          "valueType": "string",
+          "description": "Display name shown in scripts and relationship graphs",
+          "minLength": 1,
+          "semantic": {
+            "column": "Display Name",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/character-bible/tsp/character-bible.tsp",
+            "line": 59,
+            "offset": 3611
+          }
+        },
+        {
+          "name": "faction",
+          "required": true,
+          "valueType": "string",
+          "description": "Primary affiliation or faction",
+          "minLength": 1,
+          "semantic": {
+            "column": "Faction",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/character-bible/tsp/character-bible.tsp",
+            "line": 73,
+            "offset": 4022
+          }
+        },
+        {
+          "name": "id",
+          "required": true,
+          "valueType": "string",
+          "description": "Immutable character identity (e.g. CHAR-SERA)",
+          "pattern": "^CHAR-[A-Z0-9-]+$",
+          "semantic": {
+            "column": "Character ID",
+            "role": "identity"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/character-bible/tsp/character-bible.tsp",
+            "line": 54,
+            "offset": 3457
+          }
+        },
+        {
+          "name": "role",
+          "required": true,
+          "valueType": "enum",
+          "description": "Narrative functional role",
+          "enumValues": [
+            "protagonist",
+            "deuteragonist",
+            "antagonist",
+            "mentor",
+            "supporting"
+          ],
+          "semantic": {
+            "column": "Role",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/character-bible/tsp/character-bible.tsp",
+            "line": 64,
+            "offset": 3758
+          }
+        },
+        {
+          "name": "status",
+          "required": true,
+          "valueType": "enum",
+          "description": "Lifecycle status",
+          "enumValues": [
+            "draft",
+            "review",
+            "active",
+            "archived"
+          ],
+          "semantic": {
+            "column": "Status",
+            "role": "status",
+            "writable": true
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/character-bible/tsp/character-bible.tsp",
+            "line": 78,
+            "offset": 4156
+          }
+        },
+        {
+          "name": "traits",
+          "required": false,
+          "valueType": "string[]",
+          "description": "Notable signature traits",
+          "semantic": {
+            "column": "Traits",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/character-bible/tsp/character-bible.tsp",
+            "line": 82,
+            "offset": 4256
+          }
+        }
+      ],
+      "location": {
+        "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/character-bible/tsp/character-bible.tsp",
+        "line": 51,
+        "offset": 3252
+      },
+      "recipePragma": {
+        "id": "char-profile",
+        "name": "Character Profile Recipe",
+        "version": "1.0.0",
+        "frontmatterModel": "CharacterBibleFrontmatter",
+        "purpose": "등장인물의 정체성·역할·소속·핵심 동기를 TypeSpec SSOT에서 파생한 md-meta 스키마 레시피로 고정하고 관계 간선의 참조 무결성을 보장합니다.",
+        "whenToUse": "새로운 인물 설정 카드를 작성하거나 캐릭터 상태·특성을 관리할 때 사용합니다.",
+        "canonicalId": "https://spec-platform.org/schemas/md-meta-recipes/char-profile.v1.json",
+        "tags": [
+          "character-bible",
+          "narrative",
+          "character",
+          "tsp-ssot"
+        ],
+        "discriminators": [
+          "id",
+          "displayName",
+          "role"
+        ],
+        "filePatterns": [
+          "*cast*.md",
+          "*character*.md",
+          "*char-profile*.md"
+        ],
+        "authoringGuidelines": [
+          "Frontmatter에 storyArc, defaultSectionSchema: char-profile, owner를 선언하세요.",
+          "각 인물은 ### CHAR-<NAME> 아래 yaml meta schema=char-profile 블록으로 작성하세요.",
+          "#### 성격 및 동기(personalityMotivation)는 Layer 1.5 산문 헤딩 소유이므로 YAML 안에 personalityMotivation을 직접 쓰지 마세요."
+        ]
+      }
+    },
+    {
+      "name": "CharacterRelationship",
+      "description": "Declares directed relationship edges between grounded CharacterProfile entities with narrative tension and Axis A story prose.",
+      "fields": [
+        {
+          "name": "fromCharacter",
+          "required": true,
+          "valueType": "string",
+          "description": "Source character identity (section-ref -> char-profile)",
+          "pattern": "^CHAR-[A-Z0-9-]+$",
+          "semantic": {
+            "column": "From Character",
+            "role": "section-ref",
+            "refTarget": {
+              "kind": "section",
+              "targetSchemas": [
+                "char-profile"
+              ]
+            }
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/character-bible/tsp/character-bible.tsp",
+            "line": 105,
+            "offset": 5856
+          }
+        },
+        {
+          "name": "id",
+          "required": true,
+          "valueType": "string",
+          "description": "Immutable relationship identity (e.g. REL-SERA-KAEL)",
+          "pattern": "^REL-[A-Z0-9-]+$",
+          "semantic": {
+            "column": "Relation ID",
+            "role": "identity"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/character-bible/tsp/character-bible.tsp",
+            "line": 100,
+            "offset": 5648
+          }
+        },
+        {
+          "name": "relationKind",
+          "required": true,
+          "valueType": "enum",
+          "description": "Semantic relationship kind",
+          "enumValues": [
+            "ally",
+            "rival",
+            "mentor-student",
+            "family",
+            "betrayal"
+          ],
+          "semantic": {
+            "column": "Relation Kind",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/character-bible/tsp/character-bible.tsp",
+            "line": 115,
+            "offset": 6251
+          }
+        },
+        {
+          "name": "status",
+          "required": true,
+          "valueType": "enum",
+          "description": "Lifecycle status",
+          "enumValues": [
+            "draft",
+            "review",
+            "active",
+            "archived"
+          ],
+          "semantic": {
+            "column": "Status",
+            "role": "status",
+            "writable": true
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/character-bible/tsp/character-bible.tsp",
+            "line": 123,
+            "offset": 6494
+          }
+        },
+        {
+          "name": "tension",
+          "required": true,
+          "valueType": "enum",
+          "description": "Current narrative tension intensity",
+          "enumValues": [
+            "low",
+            "medium",
+            "high",
+            "critical"
+          ],
+          "semantic": {
+            "column": "Tension",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/character-bible/tsp/character-bible.tsp",
+            "line": 119,
+            "offset": 6365
+          }
+        },
+        {
+          "name": "toCharacter",
+          "required": true,
+          "valueType": "string",
+          "description": "Target character identity (section-ref -> char-profile)",
+          "pattern": "^CHAR-[A-Z0-9-]+$",
+          "semantic": {
+            "column": "To Character",
+            "role": "section-ref",
+            "refTarget": {
+              "kind": "section",
+              "targetSchemas": [
+                "char-profile"
+              ]
+            }
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/character-bible/tsp/character-bible.tsp",
+            "line": 110,
+            "offset": 6077
+          }
+        }
+      ],
+      "location": {
+        "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/character-bible/tsp/character-bible.tsp",
+        "line": 97,
+        "offset": 5431
+      },
+      "recipePragma": {
+        "id": "char-relation",
+        "name": "Character Relationship Recipe",
+        "version": "1.0.0",
+        "frontmatterModel": "CharacterBibleFrontmatter",
+        "graphRole": "root-observer",
+        "purpose": "인물 간 관계 간선(fromCharacter → toCharacter)을 section-ref로 검증해 존재하지 않는 인물 참조(dangling ref)를 차단합니다.",
+        "whenToUse": "두 캐릭터 간의 동맹·라이벌·사제·배신 관계를 정의하고 관계 서사를 작성할 때 사용합니다.",
+        "canonicalId": "https://spec-platform.org/schemas/md-meta-recipes/char-relation.v1.json",
+        "tags": [
+          "character-bible",
+          "relationship",
+          "section-ref",
+          "tsp-ssot"
+        ],
+        "discriminators": [
+          "id",
+          "fromCharacter",
+          "toCharacter",
+          "relationKind"
+        ],
+        "filePatterns": [
+          "*relation*.md",
+          "*edge*.md"
+        ],
+        "authoringGuidelines": [
+          "fromCharacter와 toCharacter는 반드시 실존 CHAR-* ID(char-profile)를 참조해야 합니다.",
+          "#### 관계 서사(relationNarrative)는 Layer 1.5 산문 헤딩 소유이므로 YAML 안에 relationNarrative를 직접 쓰지 마세요."
+        ]
+      }
+    }
+  ],
+  "recipes": [
+    {
+      "id": "char-profile",
+      "name": "Character Profile Recipe",
+      "description": "Declares canonical character identities, roles, archetypes, factions, traits, and Axis A personality/motivation prose.",
+      "purpose": "등장인물의 정체성·역할·소속·핵심 동기를 TypeSpec SSOT에서 파생한 md-meta 스키마 레시피로 고정하고 관계 간선의 참조 무결성을 보장합니다.",
+      "version": "1.0.0",
+      "sectionModel": "CharacterProfile",
+      "frontmatterModel": "CharacterBibleFrontmatter",
+      "canonicalId": "https://spec-platform.org/schemas/md-meta-recipes/char-profile.v1.json",
+      "whenToUse": "새로운 인물 설정 카드를 작성하거나 캐릭터 상태·특성을 관리할 때 사용합니다.",
+      "authoringGuidelines": [
+        "Frontmatter에 storyArc, defaultSectionSchema: char-profile, owner를 선언하세요.",
+        "각 인물은 ### CHAR-<NAME> 아래 yaml meta schema=char-profile 블록으로 작성하세요.",
+        "#### 성격 및 동기(personalityMotivation)는 Layer 1.5 산문 헤딩 소유이므로 YAML 안에 personalityMotivation을 직접 쓰지 마세요."
+      ],
+      "tags": [
+        "character-bible",
+        "narrative",
+        "character",
+        "tsp-ssot"
+      ],
+      "owner": "narrative/character-bible-ops",
+      "discriminators": [
+        "id",
+        "displayName",
+        "role"
+      ],
+      "filePatterns": [
+        "*cast*.md",
+        "*character*.md",
+        "*char-profile*.md"
+      ],
+      "graphRole": "entity",
+      "frontmatterFields": [
+        {
+          "name": "defaultSectionSchema",
+          "required": false,
+          "valueType": "string",
+          "description": "Default section recipe ID applied when YAML blocks omit schema=<id>",
+          "semantic": {
+            "column": "Default Schema",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/character-bible/tsp/character-bible.tsp",
+            "line": 30,
+            "offset": 1807
+          }
+        },
+        {
+          "name": "owner",
+          "required": true,
+          "valueType": "string",
+          "description": "Owning narrative designer or writing lead",
+          "minLength": 1,
+          "semantic": {
+            "column": "Owner",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/character-bible/tsp/character-bible.tsp",
+            "line": 34,
+            "offset": 1963
+          }
+        },
+        {
+          "name": "storyArc",
+          "required": true,
+          "valueType": "string",
+          "description": "Story arc or season identifier (e.g. 'act-1-eclipse')",
+          "minLength": 1,
+          "semantic": {
+            "column": "Story Arc",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/character-bible/tsp/character-bible.tsp",
+            "line": 25,
+            "offset": 1653
+          }
+        }
+      ],
+      "sectionFields": [
+        {
+          "name": "archetype",
+          "required": true,
+          "valueType": "string",
+          "description": "Classic character archetype label (e.g. Reluctant Strategist)",
+          "minLength": 1,
+          "semantic": {
+            "column": "Archetype",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/character-bible/tsp/character-bible.tsp",
+            "line": 68,
+            "offset": 3866
+          }
+        },
+        {
+          "name": "displayName",
+          "required": true,
+          "valueType": "string",
+          "description": "Display name shown in scripts and relationship graphs",
+          "minLength": 1,
+          "semantic": {
+            "column": "Display Name",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/character-bible/tsp/character-bible.tsp",
+            "line": 59,
+            "offset": 3611
+          }
+        },
+        {
+          "name": "faction",
+          "required": true,
+          "valueType": "string",
+          "description": "Primary affiliation or faction",
+          "minLength": 1,
+          "semantic": {
+            "column": "Faction",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/character-bible/tsp/character-bible.tsp",
+            "line": 73,
+            "offset": 4022
+          }
+        },
+        {
+          "name": "id",
+          "required": true,
+          "valueType": "string",
+          "description": "Immutable character identity (e.g. CHAR-SERA)",
+          "pattern": "^CHAR-[A-Z0-9-]+$",
+          "semantic": {
+            "column": "Character ID",
+            "role": "identity"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/character-bible/tsp/character-bible.tsp",
+            "line": 54,
+            "offset": 3457
+          }
+        },
+        {
+          "name": "role",
+          "required": true,
+          "valueType": "enum",
+          "description": "Narrative functional role",
+          "enumValues": [
+            "protagonist",
+            "deuteragonist",
+            "antagonist",
+            "mentor",
+            "supporting"
+          ],
+          "semantic": {
+            "column": "Role",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/character-bible/tsp/character-bible.tsp",
+            "line": 64,
+            "offset": 3758
+          }
+        },
+        {
+          "name": "status",
+          "required": true,
+          "valueType": "enum",
+          "description": "Lifecycle status",
+          "enumValues": [
+            "draft",
+            "review",
+            "active",
+            "archived"
+          ],
+          "semantic": {
+            "column": "Status",
+            "role": "status",
+            "writable": true
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/character-bible/tsp/character-bible.tsp",
+            "line": 78,
+            "offset": 4156
+          }
+        },
+        {
+          "name": "traits",
+          "required": false,
+          "valueType": "string[]",
+          "description": "Notable signature traits",
+          "semantic": {
+            "column": "Traits",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/character-bible/tsp/character-bible.tsp",
+            "line": 82,
+            "offset": 4256
+          }
+        }
+      ],
+      "proseSlots": [
+        {
+          "id": "personalityMotivation",
+          "labels": [
+            "성격 및 동기",
+            "Personality & Motivation"
+          ],
+          "column": "Personality & Motivation",
+          "format": "text",
+          "required": true,
+          "writable": true,
+          "description": "Character core personality, internal conflict, and driving motivation collected from heading"
+        }
+      ],
+      "connectivity": {
+        "identityUniqueness": "workspace",
+        "sectionRefPolicy": "error",
+        "resourcePathPolicy": "warn",
+        "proseLinkSync": "off"
+      },
+      "source": "pragma"
+    },
+    {
+      "id": "char-relation",
+      "name": "Character Relationship Recipe",
+      "description": "Declares directed relationship edges between grounded CharacterProfile entities with narrative tension and Axis A story prose.",
+      "purpose": "인물 간 관계 간선(fromCharacter → toCharacter)을 section-ref로 검증해 존재하지 않는 인물 참조(dangling ref)를 차단합니다.",
+      "version": "1.0.0",
+      "sectionModel": "CharacterRelationship",
+      "frontmatterModel": "CharacterBibleFrontmatter",
+      "canonicalId": "https://spec-platform.org/schemas/md-meta-recipes/char-relation.v1.json",
+      "whenToUse": "두 캐릭터 간의 동맹·라이벌·사제·배신 관계를 정의하고 관계 서사를 작성할 때 사용합니다.",
+      "authoringGuidelines": [
+        "fromCharacter와 toCharacter는 반드시 실존 CHAR-* ID(char-profile)를 참조해야 합니다.",
+        "#### 관계 서사(relationNarrative)는 Layer 1.5 산문 헤딩 소유이므로 YAML 안에 relationNarrative를 직접 쓰지 마세요."
+      ],
+      "tags": [
+        "character-bible",
+        "relationship",
+        "section-ref",
+        "tsp-ssot"
+      ],
+      "owner": "narrative/character-bible-ops",
+      "discriminators": [
+        "id",
+        "fromCharacter",
+        "toCharacter",
+        "relationKind"
+      ],
+      "filePatterns": [
+        "*relation*.md",
+        "*edge*.md"
+      ],
+      "graphRole": "root-observer",
+      "frontmatterFields": [
+        {
+          "name": "defaultSectionSchema",
+          "required": false,
+          "valueType": "string",
+          "description": "Default section recipe ID applied when YAML blocks omit schema=<id>",
+          "semantic": {
+            "column": "Default Schema",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/character-bible/tsp/character-bible.tsp",
+            "line": 30,
+            "offset": 1807
+          }
+        },
+        {
+          "name": "owner",
+          "required": true,
+          "valueType": "string",
+          "description": "Owning narrative designer or writing lead",
+          "minLength": 1,
+          "semantic": {
+            "column": "Owner",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/character-bible/tsp/character-bible.tsp",
+            "line": 34,
+            "offset": 1963
+          }
+        },
+        {
+          "name": "storyArc",
+          "required": true,
+          "valueType": "string",
+          "description": "Story arc or season identifier (e.g. 'act-1-eclipse')",
+          "minLength": 1,
+          "semantic": {
+            "column": "Story Arc",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/character-bible/tsp/character-bible.tsp",
+            "line": 25,
+            "offset": 1653
+          }
+        }
+      ],
+      "sectionFields": [
+        {
+          "name": "fromCharacter",
+          "required": true,
+          "valueType": "string",
+          "description": "Source character identity (section-ref -> char-profile)",
+          "pattern": "^CHAR-[A-Z0-9-]+$",
+          "semantic": {
+            "column": "From Character",
+            "role": "section-ref",
+            "refTarget": {
+              "kind": "section",
+              "targetSchemas": [
+                "char-profile"
+              ]
+            }
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/character-bible/tsp/character-bible.tsp",
+            "line": 105,
+            "offset": 5856
+          }
+        },
+        {
+          "name": "id",
+          "required": true,
+          "valueType": "string",
+          "description": "Immutable relationship identity (e.g. REL-SERA-KAEL)",
+          "pattern": "^REL-[A-Z0-9-]+$",
+          "semantic": {
+            "column": "Relation ID",
+            "role": "identity"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/character-bible/tsp/character-bible.tsp",
+            "line": 100,
+            "offset": 5648
+          }
+        },
+        {
+          "name": "relationKind",
+          "required": true,
+          "valueType": "enum",
+          "description": "Semantic relationship kind",
+          "enumValues": [
+            "ally",
+            "rival",
+            "mentor-student",
+            "family",
+            "betrayal"
+          ],
+          "semantic": {
+            "column": "Relation Kind",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/character-bible/tsp/character-bible.tsp",
+            "line": 115,
+            "offset": 6251
+          }
+        },
+        {
+          "name": "status",
+          "required": true,
+          "valueType": "enum",
+          "description": "Lifecycle status",
+          "enumValues": [
+            "draft",
+            "review",
+            "active",
+            "archived"
+          ],
+          "semantic": {
+            "column": "Status",
+            "role": "status",
+            "writable": true
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/character-bible/tsp/character-bible.tsp",
+            "line": 123,
+            "offset": 6494
+          }
+        },
+        {
+          "name": "tension",
+          "required": true,
+          "valueType": "enum",
+          "description": "Current narrative tension intensity",
+          "enumValues": [
+            "low",
+            "medium",
+            "high",
+            "critical"
+          ],
+          "semantic": {
+            "column": "Tension",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/character-bible/tsp/character-bible.tsp",
+            "line": 119,
+            "offset": 6365
+          }
+        },
+        {
+          "name": "toCharacter",
+          "required": true,
+          "valueType": "string",
+          "description": "Target character identity (section-ref -> char-profile)",
+          "pattern": "^CHAR-[A-Z0-9-]+$",
+          "semantic": {
+            "column": "To Character",
+            "role": "section-ref",
+            "refTarget": {
+              "kind": "section",
+              "targetSchemas": [
+                "char-profile"
+              ]
+            }
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/character-bible/tsp/character-bible.tsp",
+            "line": 110,
+            "offset": 6077
+          }
+        }
+      ],
+      "proseSlots": [
+        {
+          "id": "relationNarrative",
+          "labels": [
+            "관계 서사",
+            "Relation Narrative"
+          ],
+          "column": "Relation Narrative",
+          "format": "text",
+          "required": true,
+          "writable": true,
+          "description": "Narrative arc explaining the origin and evolution of the relationship"
+        }
+      ],
+      "connectivity": {
+        "identityUniqueness": "workspace",
+        "sectionRefPolicy": "error",
+        "resourcePathPolicy": "warn",
+        "proseLinkSync": "off"
+      },
+      "source": "pragma"
+    }
+  ],
+  "relations": [
+    {
+      "fromRecipeId": "char-relation",
+      "fromModel": "CharacterRelationship",
+      "fieldPath": "fromCharacter",
+      "refKind": "section",
+      "targetRecipeIds": [
+        "char-profile"
+      ],
+      "required": true
+    },
+    {
+      "fromRecipeId": "char-relation",
+      "fromModel": "CharacterRelationship",
+      "fieldPath": "toCharacter",
+      "refKind": "section",
+      "targetRecipeIds": [
+        "char-profile"
+      ],
+      "required": true
+    }
+  ],
+  "rootObserverRecipes": [
+    "char-relation"
+  ],
+  "parseDiagnostics": [],
+  "irDigest": "b3:d768cbe1ee68b8c32def34ef837821a10236c1ab06b6b133f3764827081285bd"
+}

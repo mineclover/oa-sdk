@@ -1,0 +1,226 @@
+{
+  "schemaVersion": "md-meta-schema-recipe/v1",
+  "id": "service-exposure",
+  "name": "ACP v2 & MCP Service Exposure Binding Recipe",
+  "description": "Root-observer binding connecting MCP discovery contracts with ACP v2 session control.",
+  "purpose": "MCP 발견(agentId/workflowId)과 ACP v2 지속형 세션/권한 브리지 노출 계약을 단일 매핑으로 고정합니다.",
+  "version": "1.0.0",
+  "canonicalId": "https://spec-platform.org/schemas/md-meta-recipes/service-exposure.v1.json",
+  "whenToUse": "전문 에이전트와 워크플로를 외부 클라이언트(IDE, Orchestrator, UI)에 ACP v2 및 MCP로 공개할 때 사용합니다.",
+  "authoringGuidelines": [
+    "targetAgent(AGENT-*)와 targetWorkflows(WF-*)는 반드시 실존 ID여야 합니다.",
+    "#### 노출 및 매핑 규약(exposureNotes)은 Axis A 산문 헤딩 소유입니다."
+  ],
+  "tags": [
+    "agent-catalog",
+    "acp-v2",
+    "mcp",
+    "service-interface",
+    "tsp-ssot"
+  ],
+  "owner": "platform/agent-orchestration",
+  "discriminators": [
+    "id",
+    "targetAgent",
+    "acpEnabled",
+    "mcpEnabled"
+  ],
+  "filePatterns": [
+    "*exposure*.md",
+    "*gateway*.md"
+  ],
+  "frontmatterFields": [
+    {
+      "path": "catalogScope",
+      "column": "Catalog Scope",
+      "source": "frontmatter",
+      "valueType": "string",
+      "required": true,
+      "role": "category",
+      "description": "Logical catalog scope or organization domain (e.g. 'architecture-governance')"
+    },
+    {
+      "path": "defaultSectionSchema",
+      "column": "Default Schema",
+      "source": "frontmatter",
+      "valueType": "string",
+      "role": "category",
+      "description": "Default section recipe ID applied when YAML blocks omit schema=<id>"
+    },
+    {
+      "path": "owner",
+      "column": "Owner",
+      "source": "frontmatter",
+      "valueType": "string",
+      "required": true,
+      "role": "category",
+      "description": "Owning engineering or platform team"
+    }
+  ],
+  "sectionFields": [
+    {
+      "path": "acpCapabilities",
+      "column": "ACP Capabilities",
+      "source": "section",
+      "valueType": "string[]",
+      "role": "category",
+      "description": "Negotiated ACP v2 capability object keys (e.g. session.resume, signals.steer, permission.bridge)"
+    },
+    {
+      "path": "acpEnabled",
+      "column": "ACP Enabled",
+      "source": "section",
+      "valueType": "boolean",
+      "required": true,
+      "role": "category",
+      "description": "Whether ACP v2 session control/observation is enabled"
+    },
+    {
+      "path": "acpProtocolVersion",
+      "column": "ACP Protocol Version",
+      "source": "section",
+      "valueType": "string",
+      "required": true,
+      "role": "category",
+      "description": "Target ACP protocol revision (e.g. v2-preview)"
+    },
+    {
+      "path": "id",
+      "column": "Exposure ID",
+      "source": "section",
+      "valueType": "string",
+      "required": true,
+      "role": "identity",
+      "pattern": "^EXP-[A-Z0-9-]+$",
+      "description": "Immutable exposure binding identity (e.g. EXP-ARCH-REVIEW-GATEWAY)"
+    },
+    {
+      "path": "mcpEnabled",
+      "column": "MCP Enabled",
+      "source": "section",
+      "valueType": "boolean",
+      "required": true,
+      "role": "category",
+      "description": "Whether Mastra MCP server discovery/invocation is enabled"
+    },
+    {
+      "path": "mcpExposedTools",
+      "column": "MCP Exposed Tools",
+      "source": "section",
+      "valueType": "string[]",
+      "role": "category",
+      "description": "MCP tool names published for discovery and direct invocation"
+    },
+    {
+      "path": "mcpTransport",
+      "column": "MCP Transport",
+      "source": "section",
+      "valueType": "enum",
+      "required": true,
+      "role": "category",
+      "enumValues": [
+        "streamable-http",
+        "stdio"
+      ],
+      "description": "MCP 2026-07-28 transport mode"
+    },
+    {
+      "path": "name",
+      "column": "Exposure Name",
+      "source": "section",
+      "valueType": "string",
+      "required": true,
+      "role": "category",
+      "description": "Human-readable gateway binding name"
+    },
+    {
+      "path": "permissionBridgeMode",
+      "column": "Permission Bridge",
+      "source": "section",
+      "valueType": "enum",
+      "required": true,
+      "role": "category",
+      "enumValues": [
+        "auto",
+        "hitl",
+        "permission-bridge"
+      ],
+      "description": "Approval policy bridging ACP session/request_permission to Mastra Tool Approval"
+    },
+    {
+      "path": "status",
+      "column": "Status",
+      "source": "section",
+      "valueType": "enum",
+      "required": true,
+      "role": "status",
+      "writable": true,
+      "enumValues": [
+        "draft",
+        "review",
+        "active",
+        "deprecated"
+      ],
+      "description": "Lifecycle status"
+    },
+    {
+      "path": "targetAgent",
+      "column": "Target Agent",
+      "source": "section",
+      "valueType": "string",
+      "required": true,
+      "role": "section-ref",
+      "pattern": "^AGENT-[A-Z0-9-]+$",
+      "refTarget": {
+        "kind": "section",
+        "targetSchemas": [
+          "agent-profile"
+        ]
+      },
+      "description": "Exposed AGENT-* identity"
+    },
+    {
+      "path": "targetWorkflows",
+      "column": "Target Workflows",
+      "source": "section",
+      "valueType": "string[]",
+      "required": true,
+      "role": "section-ref",
+      "refTarget": {
+        "kind": "section",
+        "targetSchemas": [
+          "workflow-contract"
+        ]
+      },
+      "description": "Exposed WF-* identities callable directly via MCP"
+    },
+    {
+      "path": "exposureNotes",
+      "column": "Exposure Notes",
+      "source": "section",
+      "valueType": "string",
+      "writable": true,
+      "description": "Explicit MCP agentId -> ACP v2 Session mapping and semantic gap rules"
+    }
+  ],
+  "proseSlots": [
+    {
+      "id": "exposureNotes",
+      "labels": [
+        "노출 및 매핑 규약",
+        "Exposure & Binding Notes"
+      ],
+      "column": "Exposure Notes",
+      "format": "text",
+      "required": true,
+      "writable": true,
+      "description": "Explicit MCP agentId -> ACP v2 Session mapping and semantic gap rules"
+    }
+  ],
+  "connectivity": {
+    "identityUniqueness": "workspace",
+    "sectionRefPolicy": "error",
+    "resourcePathPolicy": "error",
+    "proseLinkSync": "off"
+  }
+}

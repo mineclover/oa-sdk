@@ -1,0 +1,89 @@
+{
+  "format": "md-meta-domain-profile/v1",
+  "id": "oa-sdk-interface-ops",
+  "name": "OA-SDK Interface & Protocol Spec Operations Profile",
+  "version": "1.0.0",
+  "description": "Binds the interface-spec schema recipe, Layer 1.5 heading collection for verification scenarios, strict authoring/lineage checks, and 2-layer JSON IR / XLSX projections.",
+  "purpose": "Unify oa-sdk OpenAPI 3.2/TypeSpec contracts, protocol transport hot-swap specs, and ttsc-doc traceability under a deterministic md-meta domain profile.",
+  "owner": "platform-interface-team",
+  "tags": [
+    "oa-sdk",
+    "interface-spec",
+    "typespec",
+    "ttsc-doc",
+    "protocol-swap"
+  ],
+  "schemas": {
+    "schemasDir": "../schemas",
+    "registry": "../schemas/registry.json",
+    "defaultSchemaId": "interface-spec",
+    "includeBuiltIns": false
+  },
+  "headingDefaults": {
+    "subheadings": "exclude",
+    "stripQuotes": true,
+    "format": "text",
+    "collectHeadingsBySchema": {
+      "interface-spec": {
+        "scenariosList": {
+          "labels": [
+            "검증 시나리오",
+            "Test Scenarios"
+          ],
+          "to": "scenarios",
+          "format": "bullets",
+          "required": true,
+          "writable": true,
+          "column": "Test Scenarios"
+        },
+        "verificationNotes": {
+          "labels": [
+            "검증 메모",
+            "Verification Notes"
+          ],
+          "format": "text",
+          "writable": true,
+          "column": "Verification Notes"
+        }
+      }
+    }
+  },
+  "checks": {
+    "consumerProfile": "authoring",
+    "strict": true,
+    "domainHooks": []
+  },
+  "projections": [
+    {
+      "id": "compiled-interface-ir",
+      "name": "Compiled Read-Only Interface Graph IR",
+      "kind": "json-ir",
+      "direction": "read-only",
+      "writableSlotsAllowed": false,
+      "schemaIds": [
+        "interface-spec"
+      ],
+      "description": "Read-only normalized JSON IR projection consumed by OpenAPI parity and SLA reporting."
+    },
+    {
+      "id": "interface-matrix-xlsx",
+      "name": "Opt-In Interface Ledger Workbook",
+      "kind": "xlsx",
+      "direction": "roundtrip-opt-in",
+      "writableSlotsAllowed": true,
+      "schemaIds": [
+        "interface-spec"
+      ],
+      "description": "Opt-in spreadsheet projection allowing status and scenario notes round-trip sync."
+    }
+  ],
+  "pipelines": {
+    "verify-interfaces": {
+      "id": "verify-interfaces",
+      "description": "Validate interface-spec documents and emit read-only JSON IR projection.",
+      "projections": [
+        "compiled-interface-ir"
+      ]
+    }
+  }
+}

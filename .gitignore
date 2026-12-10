@@ -1,5 +1,9 @@
 node_modules
 dist/
+.DS_Store
+.spec-vault/
+.spec-scan-cache.json
+*.svpack.zst
 packages/schemas/src/.merged.yaml
 packages/schemas/src/.projected/
 packages/schemas/src/.merged.persona.yaml
@@ -13,6 +17,8 @@ packages/schemas/src/.builder/
 coverage/
 .oa-cache/
 .oa-sdk/
+crates/**/target/
+target/
 *.local
 .env
 .env.*

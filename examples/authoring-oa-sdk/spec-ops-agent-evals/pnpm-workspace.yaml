@@ -1,0 +1,11 @@
+minimumReleaseAgeExclude:
+  - '@langchain/core@1.5.4'
+  - '@ai-sdk/gateway@4.0.166'
+  - '@ai-sdk/openai@4.0.133'
+  - '@ai-sdk/provider-utils@5.0.91'
+  - '@mastra/core@1.89.0'
+  - '@mastra/schema-compat@1.4.3'
+  - ai@7.1.4
+allowBuilds:
+  esbuild: true
+  protobufjs: false

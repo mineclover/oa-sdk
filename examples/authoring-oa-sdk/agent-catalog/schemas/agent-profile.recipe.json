@@ -1,0 +1,302 @@
+{
+  "schemaVersion": "md-meta-schema-recipe/v1",
+  "id": "agent-profile",
+  "name": "Professional Agent Profile Recipe",
+  "description": "Declares a Professional Agent contract independent of ACP v2/MCP transport internals.",
+  "purpose": "전문 에이전트의 정체성·실행 자원·격리 정책·입출력 계약을 선언하고 Skill/Workflow/Subagent 참조 및 스키마 실존성을 검증합니다.",
+  "version": "1.0.0",
+  "canonicalId": "https://spec-platform.org/schemas/md-meta-recipes/agent-profile.v1.json",
+  "whenToUse": "새로운 Mastra 전문 에이전트 또는 외부 ACP v2 위임 에이전트를 정의할 때 사용합니다.",
+  "authoringGuidelines": [
+    "skills(SKILL-*), workflows(WF-*), subagents(AGENT-*)는 실존 ID를 참조해야 하며 inputSchemaPath/outputSchemaPath는 실존 JSON Schema 파일이어야 합니다.",
+    "#### 역할 및 판단 기준(instructionsProse)과 #### 금지 경계 및 승인 정책(policyNotes)은 Axis A 산문 헤딩 소유입니다."
+  ],
+  "tags": [
+    "agent-catalog",
+    "agent",
+    "mastra",
+    "acp-v2",
+    "tsp-ssot"
+  ],
+  "owner": "platform/agent-orchestration",
+  "discriminators": [
+    "id",
+    "name",
+    "role",
+    "runtimeKind"
+  ],
+  "filePatterns": [
+    "*agent*.md",
+    "*reviewer*.md"
+  ],
+  "frontmatterFields": [
+    {
+      "path": "catalogScope",
+      "column": "Catalog Scope",
+      "source": "frontmatter",
+      "valueType": "string",
+      "required": true,
+      "role": "category",
+      "description": "Logical catalog scope or organization domain (e.g. 'architecture-governance')"
+    },
+    {
+      "path": "defaultSectionSchema",
+      "column": "Default Schema",
+      "source": "frontmatter",
+      "valueType": "string",
+      "role": "category",
+      "description": "Default section recipe ID applied when YAML blocks omit schema=<id>"
+    },
+    {
+      "path": "owner",
+      "column": "Owner",
+      "source": "frontmatter",
+      "valueType": "string",
+      "required": true,
+      "role": "category",
+      "description": "Owning engineering or platform team"
+    }
+  ],
+  "sectionFields": [
+    {
+      "path": "id",
+      "column": "Agent ID",
+      "source": "section",
+      "valueType": "string",
+      "required": true,
+      "role": "identity",
+      "pattern": "^AGENT-[A-Z0-9-]+$",
+      "description": "Immutable professional agent identity (e.g. AGENT-ARCHITECTURE-REVIEWER)"
+    },
+    {
+      "path": "inputSchemaPath",
+      "column": "Input Schema",
+      "source": "section",
+      "valueType": "string",
+      "required": true,
+      "role": "resource-path",
+      "refTarget": {
+        "kind": "resource"
+      },
+      "description": "Relative path to structured input JSON Schema"
+    },
+    {
+      "path": "mcpServers",
+      "column": "MCP Servers",
+      "source": "section",
+      "valueType": "string[]",
+      "role": "category",
+      "description": "External MCP server identifiers consumed via MCPClient"
+    },
+    {
+      "path": "modelTier",
+      "column": "Model Tier",
+      "source": "section",
+      "valueType": "enum",
+      "required": true,
+      "role": "category",
+      "enumValues": [
+        "cost-first",
+        "balanced",
+        "high-quality"
+      ],
+      "description": "Default GPT-6 routing tier"
+    },
+    {
+      "path": "name",
+      "column": "Agent Name",
+      "source": "section",
+      "valueType": "string",
+      "required": true,
+      "role": "category",
+      "description": "Human-readable specialist name"
+    },
+    {
+      "path": "outputSchemaPath",
+      "column": "Output Schema",
+      "source": "section",
+      "valueType": "string",
+      "required": true,
+      "role": "resource-path",
+      "refTarget": {
+        "kind": "resource"
+      },
+      "description": "Relative path to structured output JSON Schema"
+    },
+    {
+      "path": "role",
+      "column": "Role",
+      "source": "section",
+      "valueType": "string",
+      "required": true,
+      "role": "category",
+      "description": "Primary professional specialty role"
+    },
+    {
+      "path": "runtimeKind",
+      "column": "Runtime Kind",
+      "source": "section",
+      "valueType": "enum",
+      "required": true,
+      "role": "category",
+      "enumValues": [
+        "mastra-local",
+        "acp-v2-external",
+        "hybrid"
+      ],
+      "description": "Execution host backend (Mastra local, external ACP v2, or hybrid)"
+    },
+    {
+      "path": "sessionMode",
+      "column": "Session Mode",
+      "source": "section",
+      "valueType": "enum",
+      "required": true,
+      "role": "category",
+      "enumValues": [
+        "ephemeral",
+        "persistent"
+      ],
+      "description": "Whether this agent runs ephemerally or via persistent AgentController Session"
+    },
+    {
+      "path": "skills",
+      "column": "Skills",
+      "source": "section",
+      "valueType": "string[]",
+      "required": true,
+      "role": "section-ref",
+      "refTarget": {
+        "kind": "section",
+        "targetSchemas": [
+          "skill-spec"
+        ]
+      },
+      "description": "Grounded SKILL-* identifiers attached to this agent"
+    },
+    {
+      "path": "status",
+      "column": "Status",
+      "source": "section",
+      "valueType": "enum",
+      "required": true,
+      "role": "status",
+      "writable": true,
+      "enumValues": [
+        "draft",
+        "review",
+        "active",
+        "deprecated"
+      ],
+      "description": "Lifecycle status"
+    },
+    {
+      "path": "subagents",
+      "column": "Subagents",
+      "source": "section",
+      "valueType": "string[]",
+      "role": "section-ref",
+      "refTarget": {
+        "kind": "section",
+        "targetSchemas": [
+          "agent-profile"
+        ]
+      },
+      "description": "Optional delegated specialist AGENT-* identifiers (Mastra local or @mastra/acp)"
+    },
+    {
+      "path": "tools",
+      "column": "Tools",
+      "source": "section",
+      "valueType": "string[]",
+      "role": "category",
+      "description": "Deterministic tool identifiers bound to this agent"
+    },
+    {
+      "path": "validationGates",
+      "column": "Validation Gates",
+      "source": "section",
+      "valueType": "string[]",
+      "required": true,
+      "role": "category",
+      "description": "Deterministic post-run validation gates (completion != correctness)"
+    },
+    {
+      "path": "workflows",
+      "column": "Workflows",
+      "source": "section",
+      "valueType": "string[]",
+      "required": true,
+      "role": "section-ref",
+      "refTarget": {
+        "kind": "section",
+        "targetSchemas": [
+          "workflow-contract"
+        ]
+      },
+      "description": "Grounded WF-* identifiers executable by this agent"
+    },
+    {
+      "path": "workspacePolicy",
+      "column": "Workspace Policy",
+      "source": "section",
+      "valueType": "enum",
+      "required": true,
+      "role": "category",
+      "enumValues": [
+        "read-only",
+        "isolated-write",
+        "workspace-write"
+      ],
+      "description": "Enforced workspace isolation policy (separate from ACP capability claims)"
+    },
+    {
+      "path": "instructionsProse",
+      "column": "Instructions",
+      "source": "section",
+      "valueType": "string",
+      "writable": true,
+      "description": "Role instructions and decision criteria compiled into Mastra Agent instructions"
+    },
+    {
+      "path": "policyNotes",
+      "column": "Policy Notes",
+      "source": "section",
+      "valueType": "string[]",
+      "writable": true,
+      "description": "Explicit guardrails, permission rules, and completion criteria"
+    }
+  ],
+  "proseSlots": [
+    {
+      "id": "instructionsProse",
+      "labels": [
+        "역할 및 판단 기준",
+        "Instructions & Judgment Criteria"
+      ],
+      "column": "Instructions",
+      "format": "text",
+      "required": true,
+      "writable": true,
+      "description": "Role instructions and decision criteria compiled into Mastra Agent instructions"
+    },
+    {
+      "id": "policyNotes",
+      "labels": [
+        "금지 경계 및 승인 정책",
+        "Policy & Guardrails"
+      ],
+      "column": "Policy Notes",
+      "format": "bullets",
+      "required": true,
+      "writable": true,
+      "description": "Explicit guardrails, permission rules, and completion criteria"
+    }
+  ],
+  "connectivity": {
+    "identityUniqueness": "workspace",
+    "sectionRefPolicy": "error",
+    "resourcePathPolicy": "error",
+    "proseLinkSync": "off"
+  }
+}

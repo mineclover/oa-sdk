@@ -1,0 +1,53 @@
+{
+  "format": "md-meta-procedure-blueprint/v1",
+  "id": "video-projection-workbench",
+  "version": "1.0.0",
+  "title": "Video Model Projection & Pinned Workbench Audit",
+  "description": "Enumerates upstream video model packs through isolated writing-mcp STDIO and verifies google-tools pinned vendor bundle integrity via md-workbench models --audit in strict pinned mode.",
+  "platform": {
+    "platformId": "video-workbench",
+    "platformKind": "video-workbench",
+    "docsSubdir": "docs",
+    "profileRelPath": "profile.json",
+    "schemasRelPath": "recipes",
+    "authoringMode": "hybrid",
+    "exportTargets": ["vendor-pin-audit", "projection-receipt"]
+  },
+  "stages": [
+    {
+      "id": "list-video-models",
+      "stageKind": "mcp-agent-step",
+      "title": "List Registered Video Models via writing-mcp",
+      "description": "Calls isolated STDIO writing-mcp writing_video_models_list to retrieve all 8 pinned video model packs.",
+      "order": 1,
+      "dependsOn": [],
+      "targetRecipes": ["md-preview-layout", "md-preview-output", "md-context-output"],
+      "approvalGate": "auto",
+      "mcpSpec": {
+        "server": "writing-mcp",
+        "toolName": "writing_video_models_list",
+        "arguments": {}
+      }
+    },
+    {
+      "id": "audit-pinned-models",
+      "stageKind": "cli-json-step",
+      "title": "Audit google-tools Pinned Model Bundle",
+      "description": "Executes md-workbench models --audit with VIDEO_MODEL_PROJECTION_SPEC_DIR / PIN_PATH overrides stripped (pinnedMode=true).",
+      "order": 2,
+      "dependsOn": ["list-video-models"],
+      "targetRecipes": ["md-preview-layout", "md-preview-output"],
+      "approvalGate": "auto",
+      "cliSpec": {
+        "binary": "md-workbench",
+        "args": ["models", "--audit"],
+        "pinnedMode": true,
+        "failOnHeld": true
+      }
+    }
+  ],
+  "metadata": {
+    "domain": "video-workbench",
+    "vendorPinCommit": "65840c040e5e86771815c8e9cb46a8dd8fb60d7f"
+  }
+}

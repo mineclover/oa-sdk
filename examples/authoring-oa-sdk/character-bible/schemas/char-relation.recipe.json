@@ -1,0 +1,178 @@
+{
+  "schemaVersion": "md-meta-schema-recipe/v1",
+  "id": "char-relation",
+  "name": "Character Relationship Recipe",
+  "description": "Declares directed relationship edges between grounded CharacterProfile entities with narrative tension and Axis A story prose.",
+  "purpose": "인물 간 관계 간선(fromCharacter → toCharacter)을 section-ref로 검증해 존재하지 않는 인물 참조(dangling ref)를 차단합니다.",
+  "version": "1.0.0",
+  "canonicalId": "https://spec-platform.org/schemas/md-meta-recipes/char-relation.v1.json",
+  "whenToUse": "두 캐릭터 간의 동맹·라이벌·사제·배신 관계를 정의하고 관계 서사를 작성할 때 사용합니다.",
+  "authoringGuidelines": [
+    "fromCharacter와 toCharacter는 반드시 실존 CHAR-* ID(char-profile)를 참조해야 합니다.",
+    "#### 관계 서사(relationNarrative)는 Layer 1.5 산문 헤딩 소유이므로 YAML 안에 relationNarrative를 직접 쓰지 마세요."
+  ],
+  "tags": [
+    "character-bible",
+    "relationship",
+    "section-ref",
+    "tsp-ssot"
+  ],
+  "owner": "narrative/character-bible-ops",
+  "discriminators": [
+    "id",
+    "fromCharacter",
+    "toCharacter",
+    "relationKind"
+  ],
+  "filePatterns": [
+    "*relation*.md",
+    "*edge*.md"
+  ],
+  "frontmatterFields": [
+    {
+      "path": "defaultSectionSchema",
+      "column": "Default Schema",
+      "source": "frontmatter",
+      "valueType": "string",
+      "role": "category",
+      "description": "Default section recipe ID applied when YAML blocks omit schema=<id>"
+    },
+    {
+      "path": "owner",
+      "column": "Owner",
+      "source": "frontmatter",
+      "valueType": "string",
+      "required": true,
+      "role": "category",
+      "description": "Owning narrative designer or writing lead"
+    },
+    {
+      "path": "storyArc",
+      "column": "Story Arc",
+      "source": "frontmatter",
+      "valueType": "string",
+      "required": true,
+      "role": "category",
+      "description": "Story arc or season identifier (e.g. 'act-1-eclipse')"
+    }
+  ],
+  "sectionFields": [
+    {
+      "path": "fromCharacter",
+      "column": "From Character",
+      "source": "section",
+      "valueType": "string",
+      "required": true,
+      "role": "section-ref",
+      "pattern": "^CHAR-[A-Z0-9-]+$",
+      "refTarget": {
+        "kind": "section",
+        "targetSchemas": [
+          "char-profile"
+        ]
+      },
+      "description": "Source character identity (section-ref -> char-profile)"
+    },
+    {
+      "path": "id",
+      "column": "Relation ID",
+      "source": "section",
+      "valueType": "string",
+      "required": true,
+      "role": "identity",
+      "pattern": "^REL-[A-Z0-9-]+$",
+      "description": "Immutable relationship identity (e.g. REL-SERA-KAEL)"
+    },
+    {
+      "path": "relationKind",
+      "column": "Relation Kind",
+      "source": "section",
+      "valueType": "enum",
+      "required": true,
+      "role": "category",
+      "enumValues": [
+        "ally",
+        "rival",
+        "mentor-student",
+        "family",
+        "betrayal"
+      ],
+      "description": "Semantic relationship kind"
+    },
+    {
+      "path": "status",
+      "column": "Status",
+      "source": "section",
+      "valueType": "enum",
+      "required": true,
+      "role": "status",
+      "writable": true,
+      "enumValues": [
+        "draft",
+        "review",
+        "active",
+        "archived"
+      ],
+      "description": "Lifecycle status"
+    },
+    {
+      "path": "tension",
+      "column": "Tension",
+      "source": "section",
+      "valueType": "enum",
+      "required": true,
+      "role": "category",
+      "enumValues": [
+        "low",
+        "medium",
+        "high",
+        "critical"
+      ],
+      "description": "Current narrative tension intensity"
+    },
+    {
+      "path": "toCharacter",
+      "column": "To Character",
+      "source": "section",
+      "valueType": "string",
+      "required": true,
+      "role": "section-ref",
+      "pattern": "^CHAR-[A-Z0-9-]+$",
+      "refTarget": {
+        "kind": "section",
+        "targetSchemas": [
+          "char-profile"
+        ]
+      },
+      "description": "Target character identity (section-ref -> char-profile)"
+    },
+    {
+      "path": "relationNarrative",
+      "column": "Relation Narrative",
+      "source": "section",
+      "valueType": "string",
+      "writable": true,
+      "description": "Narrative arc explaining the origin and evolution of the relationship"
+    }
+  ],
+  "proseSlots": [
+    {
+      "id": "relationNarrative",
+      "labels": [
+        "관계 서사",
+        "Relation Narrative"
+      ],
+      "column": "Relation Narrative",
+      "format": "text",
+      "required": true,
+      "writable": true,
+      "description": "Narrative arc explaining the origin and evolution of the relationship"
+    }
+  ],
+  "connectivity": {
+    "identityUniqueness": "workspace",
+    "sectionRefPolicy": "error",
+    "resourcePathPolicy": "warn",
+    "proseLinkSync": "off"
+  }
+}

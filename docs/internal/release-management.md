@@ -17,7 +17,7 @@ release candidate의 현재 판단 입력과 source/external 책임 경계는
 
 ## Current State
 
-현재 정책 스냅샷: v5 · 4 tracks · Core Platform 11 · Downstream 17 · release-tracked 28 · ignored 11 · distribution candidates 23.
+현재 정책 스냅샷: v5 · 4 tracks · Core Platform 11 · Downstream 18 · release-tracked 29 · ignored 11 · distribution candidates 23.
 
 - Root package manifest는 `private: true`이며 Changesets가 설치되어 있다. 저장소 자체는 public이다.
 - Root repository는 public이고 app/reference workspace와 비배포 package는 npm publication 관점에서
@@ -45,15 +45,15 @@ release candidate의 현재 판단 입력과 source/external 책임 경계는
   candidate의 실제 registry 배포는 별도 artifact repository의 승인된 workflow만 수행한다.
 - Internal dependencies는 모두 `workspace:` protocol을 사용한다. Changesets config는 내부 의존성
   bump를 `patch`로 전파한다.
-- Release policy v5는 Core Platform 11개와 Downstream Integration 17개, 총 28개 release-tracked package와
+- Release policy v5는 Core Platform 11개와 Downstream Integration 18개, 총 29개 release-tracked package와
   11개 ignored workspace를 관리한다. Release
   tracking은 제품 scope와 일치시키되, Core Platform과 Downstream Integration을 서로 다른
   architecture tier로 유지한다.
 
 ## Release-Tracked Packages
 
-아래 28개 패키지는 package-level versioning 후보로 유지한다. Core Platform 열한 패키지가
-schema/spec 관리 제품을 소유하고, Downstream Integration 열일곱 패키지는 그 계약의 소비 가능성을
+아래 29개 패키지는 package-level versioning 후보로 유지한다. Core Platform 열한 패키지가
+schema/spec 관리 제품을 소유하고, Downstream Integration 열여덟 패키지는 그 계약의 소비 가능성을
 증명한다.
 
 | Tier | Package | Current version | Role |
@@ -86,6 +86,7 @@ schema/spec 관리 제품을 소유하고, Downstream Integration 열일곱 패�
 | Downstream Integration | `@oa-sdk/rpc` | `0.2.0` | Private RPC runtime over the Surface IR RPC contract: typed client/server, JSON-RPC 2.0 and REST binding |
 | Downstream Integration | `@oa-sdk/popup-bridge` | `0.1.0` | Private popup bridge: origin-verified handshake, symmetric JSON-RPC over `MessageChannel`, contract-first type declarations and RPC generation utilities |
 | Downstream Integration | `@oa-sdk/ftp-contract` | `0.3.0` | Publicly distributable Functional Test Platform exchange declarations (`RunEvidence` v1, `TestDefinition` v1/v2, `LockedPlan` v1, `Evaluation` v1); no FTP runtime, target or runner dependency |
+| Downstream Integration | `@oa-sdk/authoring-kit` | `0.1.0` | Standardized `md-meta-authoring-guide/v1` spec/renderer/sync/drift library, Section 6.4 `hash-spec/v1` (RapidHash V3 + BLAKE3), contract pin verifier, 4-transport executors, prompt packs, procedure blueprints, and `oa-authoring` CLI |
 
 ## Ignored Workspaces
 

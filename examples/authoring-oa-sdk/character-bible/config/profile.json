@@ -1,0 +1,72 @@
+{
+  "format": "md-meta-domain-profile/v1",
+  "id": "character-bible",
+  "name": "Character Bible & Relationship Continuity Profile",
+  "version": "1.0.0",
+  "description": "TypeSpec (.tsp) SSOT-derived Character Profiles and Relationship Edges with Axis A prose ownership and section-ref integrity.",
+  "purpose": "등장인물 프로필(char-profile)과 인물 간 관계 간선(char-relation)을 단일 TypeSpec SSOT에서 컴파일하고, spec-platform meta check로 깨진 인물 참조(dangling section-ref)와 Axis A 위반을 차단합니다.",
+  "owner": "narrative/character-bible-ops",
+  "tags": [
+    "character-bible",
+    "narrative",
+    "md-meta",
+    "tsp-ssot"
+  ],
+  "schemas": {
+    "schemasDir": "../schemas",
+    "registry": "../schemas/registry.json",
+    "defaultSchemaId": "char-profile",
+    "includeBuiltIns": false
+  },
+  "headingDefaults": {
+    "subheadings": "exclude",
+    "stripQuotes": true,
+    "format": "text",
+    "collectHeadingsBySchema": {
+      "char-profile": {
+        "personalityMotivation": {
+          "labels": [
+            "성격 및 동기",
+            "Personality & Motivation"
+          ],
+          "to": "personalityMotivation",
+          "format": "text",
+          "required": true,
+          "writable": true,
+          "column": "Personality & Motivation"
+        }
+      },
+      "char-relation": {
+        "relationNarrative": {
+          "labels": [
+            "관계 서사",
+            "Relation Narrative"
+          ],
+          "to": "relationNarrative",
+          "format": "text",
+          "required": true,
+          "writable": true,
+          "column": "Relation Narrative"
+        }
+      }
+    }
+  },
+  "checks": {
+    "consumerProfile": "authoring",
+    "strict": true
+  },
+  "projections": [
+    {
+      "id": "character-bible-graph-ir",
+      "name": "Compiled Read-Only character-bible Graph IR",
+      "kind": "json-ir",
+      "direction": "read-only",
+      "writableSlotsAllowed": false,
+      "schemaIds": [
+        "char-profile",
+        "char-relation"
+      ],
+      "description": "Read-only normalized entity and relationship graph IR."
+    }
+  ]
+}

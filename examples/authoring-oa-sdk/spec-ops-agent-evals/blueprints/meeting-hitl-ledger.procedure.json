@@ -1,0 +1,87 @@
+{
+  "format": "md-meta-procedure-blueprint/v1",
+  "id": "meeting-hitl-ledger",
+  "version": "1.0.0",
+  "title": "Meeting Engine .md SSOT HITL Ledger Procedure",
+  "description": "Initializes an isolated project knowledge ledger via meeting-cli, pauses at a human-in-the-loop .md feedback checkpoint before running ledger sync + verify via @spec-platform/md-meta-core, and queries ledger status over isolated STDIO meeting-mcp.",
+  "platform": {
+    "platformId": "meeting-engine",
+    "platformKind": "meeting-engine",
+    "docsSubdir": "ledger",
+    "profileRelPath": "profile.json",
+    "schemasRelPath": "recipes",
+    "authoringMode": "hybrid",
+    "exportTargets": ["meeting-ledger-json", "md-meta-core-verify"]
+  },
+  "stages": [
+    {
+      "id": "ledger-init",
+      "stageKind": "cli-json-step",
+      "title": "Initialize Isolated Project Knowledge Ledger",
+      "description": "Runs meeting-cli ledger --action init inside {{artifactDir}}/ledger without polluting upstream repo roots.",
+      "order": 1,
+      "dependsOn": [],
+      "targetRecipes": [
+        "meeting-convention",
+        "meeting-item",
+        "meeting-decision",
+        "meeting-conflict",
+        "meeting-feedback"
+      ],
+      "approvalGate": "auto",
+      "cliSpec": {
+        "binary": "meeting-cli",
+        "args": [
+          "ledger",
+          "--action",
+          "init",
+          "--dir",
+          "{{artifactDir}}/ledger",
+          "--project-id",
+          "PROJ-HITL-01",
+          "--project-title",
+          "Meeting HITL Procedure Ledger"
+        ],
+        "pinnedMode": true,
+        "failOnHeld": true
+      }
+    },
+    {
+      "id": "ledger-hitl-review",
+      "stageKind": "md-hitl-ledger",
+      "title": "Human-in-the-Loop .md Feedback Review & Reconcile",
+      "description": "Suspends for stakeholder edits in 05-feedback-queue.md, then executes meeting-cli ledger sync and @spec-platform/md-meta-core verify upon resume.",
+      "order": 2,
+      "dependsOn": ["ledger-init"],
+      "targetRecipes": ["meeting-feedback", "meeting-decision", "meeting-conflict"],
+      "approvalGate": "hitl",
+      "ledgerHitlSpec": {
+        "ledgerDir": "{{artifactDir}}/ledger",
+        "feedbackFileName": "05-feedback-queue.md",
+        "verifyWithMdMetaCore": true
+      }
+    },
+    {
+      "id": "ledger-mcp-status",
+      "stageKind": "mcp-agent-step",
+      "title": "Read Reconciled Ledger Status via meeting-mcp",
+      "description": "Verifies reconciled ledger state via isolated STDIO meeting-mcp meeting_ledger_ops status.",
+      "order": 3,
+      "dependsOn": ["ledger-hitl-review"],
+      "targetRecipes": ["meeting-convention", "meeting-decision"],
+      "approvalGate": "auto",
+      "mcpSpec": {
+        "server": "meeting-mcp",
+        "toolName": "meeting_ledger_ops",
+        "arguments": {
+          "action": "status",
+          "ledger_dir": "{{artifactDir}}/ledger"
+        }
+      }
+    }
+  ],
+  "metadata": {
+    "domain": "meeting-engine",
+    "confNamespace": "meeting-internal-CONF-NN"
+  }
+}

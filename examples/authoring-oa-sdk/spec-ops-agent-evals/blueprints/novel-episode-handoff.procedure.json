@@ -1,0 +1,64 @@
+{
+  "format": "md-meta-procedure-blueprint/v1",
+  "id": "novel-episode-handoff",
+  "version": "1.0.0",
+  "title": "Novel Studio PM Dispatch & CLI Catalog Verification",
+  "description": "Executes domain-opaque L2 PM dispatchCompilePacket/dispatchEvaluateReturn with CONF-ART PM namespace isolation followed by novel-cli catalog-list JSON verification.",
+  "platform": {
+    "platformId": "novel-studio",
+    "platformKind": "novel-studio",
+    "docsSubdir": "docs",
+    "profileRelPath": "profile.json",
+    "schemasRelPath": "recipes",
+    "authoringMode": "hybrid",
+    "exportTargets": ["pm-conformance-report", "episode-packet"]
+  },
+  "stages": [
+    {
+      "id": "pm-packet-eval",
+      "stageKind": "pm-dispatch-eval",
+      "title": "L2 Domain-Opaque PM Dispatch & 2-Axis Conformance",
+      "description": "Compiles a TailoredWorkPacket with process_id correlation and evaluates the produced StandardReturnEnvelope against READY/MATCHED conformance gates.",
+      "order": 1,
+      "dependsOn": [],
+      "targetRecipes": [
+        "pm-artifact-requirement",
+        "pm-handoff-style-guide",
+        "pm-work-packet",
+        "pm-return-envelope",
+        "pm-conformance-report"
+      ],
+      "approvalGate": "auto",
+      "pmSpec": {
+        "domain": "novel",
+        "inputTemplate": {
+          "workflowId": "{{workflowId}}",
+          "processId": "{{processId}}",
+          "runId": "{{runId}}",
+          "artifactDir": "{{artifactDir}}",
+          "unitId": "ep-01"
+        }
+      }
+    },
+    {
+      "id": "novel-cli-catalog",
+      "stageKind": "cli-json-step",
+      "title": "Inspect novel-cli Catalog Manifest",
+      "description": "Runs novel-cli catalog-list --json to verify upstream catalog accessibility in pinned subprocess mode.",
+      "order": 2,
+      "dependsOn": ["pm-packet-eval"],
+      "targetRecipes": ["pm-conformance-report"],
+      "approvalGate": "auto",
+      "cliSpec": {
+        "binary": "novel-cli",
+        "args": ["catalog-list", "--json"],
+        "pinnedMode": true,
+        "failOnHeld": true
+      }
+    }
+  ],
+  "metadata": {
+    "domain": "novel-studio",
+    "confNamespace": "pm-CONF-ART"
+  }
+}

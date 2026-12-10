@@ -1,0 +1,2369 @@
+{
+  "format": "authoring-tsp-ir/v1",
+  "entrypoint": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+  "sourceFiles": [
+    "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp"
+  ],
+  "sourceSeals": {
+    "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp": "b3:c8e16d6e2371ed729d957d22afbbabebb9477baf260c5eb742356b3529537470"
+  },
+  "domain": {
+    "id": "agent-catalog",
+    "name": "Mastra + ACP v2 + MCP Professional Agent Catalog",
+    "version": "1.0.0",
+    "description": "TypeSpec (.tsp) SSOT-derived Professional Agent, Skill, Workflow Contract, and ACP v2/MCP Service Exposure recipes with section-ref/resource-path grounding and Axis A prose ownership.",
+    "purpose": "Mastra Runtime(AgentController/Workflows/Skills/Workspace)와 ACP v2 + MCP 외부 인터페이스를 md-meta 문서 포맷으로 선언·검증·버전 관리하기 위한 범용 전문 에이전트 카탈로그 SSOT입니다.",
+    "owner": "platform/agent-orchestration",
+    "sourceLabel": "oa-sdk/examples/authoring-oa-sdk/agent-catalog/schemas",
+    "canonicalArtifacts": "examples/authoring-oa-sdk/agent-catalog/schemas",
+    "registryFileName": "registry.json",
+    "defaultSchemaId": "agent-profile",
+    "consumerProfile": "authoring",
+    "updatedAt": "2026-12-10T00:00:00.000Z",
+    "tags": [
+      "mastra",
+      "acp-v2",
+      "mcp",
+      "agent-catalog",
+      "md-meta",
+      "tsp-ssot"
+    ]
+  },
+  "aliases": [
+    {
+      "name": "AgentModelTier",
+      "kind": "string-union",
+      "tsType": "'cost-first' | 'balanced' | 'high-quality'",
+      "literals": [
+        "cost-first",
+        "balanced",
+        "high-quality"
+      ],
+      "doc": "Model tier preference aligned with"
+    },
+    {
+      "name": "AgentRuntimeKind",
+      "kind": "string-union",
+      "tsType": "'mastra-local' | 'acp-v2-external' | 'hybrid'",
+      "literals": [
+        "mastra-local",
+        "acp-v2-external",
+        "hybrid"
+      ],
+      "doc": "Primary runtime execution backend for a professional agent."
+    },
+    {
+      "name": "AgentSessionMode",
+      "kind": "string-union",
+      "tsType": "'ephemeral' | 'persistent'",
+      "literals": [
+        "ephemeral",
+        "persistent"
+      ],
+      "doc": "Session lifecycle mode mapped onto Mastra AgentController / ACP v2."
+    },
+    {
+      "name": "AgentWorkspacePolicy",
+      "kind": "string-union",
+      "tsType": "'read-only' | 'isolated-write' | 'workspace-write'",
+      "literals": [
+        "read-only",
+        "isolated-write",
+        "workspace-write"
+      ],
+      "doc": "Workspace filesystem and execution isolation policy."
+    },
+    {
+      "name": "ApprovalPolicy",
+      "kind": "string-union",
+      "tsType": "'auto' | 'hitl' | 'permission-bridge'",
+      "literals": [
+        "auto",
+        "hitl",
+        "permission-bridge"
+      ],
+      "doc": "Approval gate policy for workflows and service exposures."
+    },
+    {
+      "name": "CatalogStatus",
+      "kind": "string-union",
+      "tsType": "'draft' | 'review' | 'active' | 'deprecated'",
+      "literals": [
+        "draft",
+        "review",
+        "active",
+        "deprecated"
+      ],
+      "doc": "Lifecycle status for agent catalog declarations."
+    },
+    {
+      "name": "McpTransportKind",
+      "kind": "string-union",
+      "tsType": "'streamable-http' | 'stdio'",
+      "literals": [
+        "streamable-http",
+        "stdio"
+      ],
+      "doc": "MCP server transport protocol (MCP 2026-07-28)."
+    },
+    {
+      "name": "WorkflowExecutionKind",
+      "kind": "string-union",
+      "tsType": "'mastra-workflow' | 'procedure-dag' | 'controller-session'",
+      "literals": [
+        "mastra-workflow",
+        "procedure-dag",
+        "controller-session"
+      ],
+      "doc": "Execution strategy for a workflow contract."
+    }
+  ],
+  "models": [
+    {
+      "name": "AgentCatalogFrontmatter",
+      "description": "Document-level YAML frontmatter inherited by Agent Catalog sections",
+      "fields": [
+        {
+          "name": "catalogScope",
+          "required": true,
+          "valueType": "string",
+          "description": "Logical catalog scope or organization domain (e.g. 'architecture-governance')",
+          "minLength": 1,
+          "semantic": {
+            "column": "Catalog Scope",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 31,
+            "offset": 2092
+          }
+        },
+        {
+          "name": "defaultSectionSchema",
+          "required": false,
+          "valueType": "string",
+          "description": "Default section recipe ID applied when YAML blocks omit schema=<id>",
+          "semantic": {
+            "column": "Default Schema",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 36,
+            "offset": 2274
+          }
+        },
+        {
+          "name": "owner",
+          "required": true,
+          "valueType": "string",
+          "description": "Owning engineering or platform team",
+          "minLength": 1,
+          "semantic": {
+            "column": "Owner",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 40,
+            "offset": 2430
+          }
+        }
+      ],
+      "location": {
+        "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+        "line": 28,
+        "offset": 1930
+      }
+    },
+    {
+      "name": "AgentProfile",
+      "description": "Declares a Professional Agent contract independent of ACP v2/MCP transport internals.",
+      "fields": [
+        {
+          "name": "id",
+          "required": true,
+          "valueType": "string",
+          "description": "Immutable professional agent identity (e.g. AGENT-ARCHITECTURE-REVIEWER)",
+          "pattern": "^AGENT-[A-Z0-9-]+$",
+          "semantic": {
+            "column": "Agent ID",
+            "role": "identity"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 152,
+            "offset": 8493
+          }
+        },
+        {
+          "name": "inputSchemaPath",
+          "required": true,
+          "valueType": "string",
+          "description": "Relative path to structured input JSON Schema",
+          "minLength": 1,
+          "semantic": {
+            "column": "Input Schema",
+            "role": "resource-path",
+            "refTarget": {
+              "kind": "resource"
+            }
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 207,
+            "offset": 10516
+          }
+        },
+        {
+          "name": "mcpServers",
+          "required": false,
+          "valueType": "string[]",
+          "description": "External MCP server identifiers consumed via MCPClient",
+          "semantic": {
+            "column": "MCP Servers",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 203,
+            "offset": 10352
+          }
+        },
+        {
+          "name": "modelTier",
+          "required": true,
+          "valueType": "enum",
+          "description": "Default GPT-6 routing tier",
+          "enumValues": [
+            "cost-first",
+            "balanced",
+            "high-quality"
+          ],
+          "semantic": {
+            "column": "Model Tier",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 179,
+            "offset": 9362
+          }
+        },
+        {
+          "name": "name",
+          "required": true,
+          "valueType": "string",
+          "description": "Human-readable specialist name",
+          "minLength": 1,
+          "semantic": {
+            "column": "Agent Name",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 157,
+            "offset": 8673
+          }
+        },
+        {
+          "name": "outputSchemaPath",
+          "required": true,
+          "valueType": "string",
+          "description": "Relative path to structured output JSON Schema",
+          "minLength": 1,
+          "semantic": {
+            "column": "Output Schema",
+            "role": "resource-path",
+            "refTarget": {
+              "kind": "resource"
+            }
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 212,
+            "offset": 10690
+          }
+        },
+        {
+          "name": "role",
+          "required": true,
+          "valueType": "string",
+          "description": "Primary professional specialty role",
+          "minLength": 1,
+          "semantic": {
+            "column": "Role",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 162,
+            "offset": 8790
+          }
+        },
+        {
+          "name": "runtimeKind",
+          "required": true,
+          "valueType": "enum",
+          "description": "Execution host backend (Mastra local, external ACP v2, or hybrid)",
+          "enumValues": [
+            "mastra-local",
+            "acp-v2-external",
+            "hybrid"
+          ],
+          "semantic": {
+            "column": "Runtime Kind",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 171,
+            "offset": 9030
+          }
+        },
+        {
+          "name": "sessionMode",
+          "required": true,
+          "valueType": "enum",
+          "description": "Whether this agent runs ephemerally or via persistent AgentController Session",
+          "enumValues": [
+            "ephemeral",
+            "persistent"
+          ],
+          "semantic": {
+            "column": "Session Mode",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 175,
+            "offset": 9191
+          }
+        },
+        {
+          "name": "skills",
+          "required": true,
+          "valueType": "string[]",
+          "description": "Grounded SKILL-* identifiers attached to this agent",
+          "semantic": {
+            "column": "Skills",
+            "role": "section-ref",
+            "refTarget": {
+              "kind": "section",
+              "targetSchemas": [
+                "skill-spec"
+              ]
+            }
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 187,
+            "offset": 9699
+          }
+        },
+        {
+          "name": "status",
+          "required": true,
+          "valueType": "enum",
+          "description": "Lifecycle status",
+          "enumValues": [
+            "draft",
+            "review",
+            "active",
+            "deprecated"
+          ],
+          "semantic": {
+            "column": "Status",
+            "role": "status",
+            "writable": true
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 167,
+            "offset": 8926
+          }
+        },
+        {
+          "name": "subagents",
+          "required": false,
+          "valueType": "string[]",
+          "description": "Optional delegated specialist AGENT-* identifiers (Mastra local or @mastra/acp)",
+          "semantic": {
+            "column": "Subagents",
+            "role": "section-ref",
+            "refTarget": {
+              "kind": "section",
+              "targetSchemas": [
+                "agent-profile"
+              ]
+            }
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 195,
+            "offset": 10061
+          }
+        },
+        {
+          "name": "tools",
+          "required": false,
+          "valueType": "string[]",
+          "description": "Deterministic tool identifiers bound to this agent",
+          "semantic": {
+            "column": "Tools",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 199,
+            "offset": 10220
+          }
+        },
+        {
+          "name": "validationGates",
+          "required": true,
+          "valueType": "string[]",
+          "description": "Deterministic post-run validation gates (completion != correctness)",
+          "semantic": {
+            "column": "Validation Gates",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 217,
+            "offset": 10847
+          }
+        },
+        {
+          "name": "workflows",
+          "required": true,
+          "valueType": "string[]",
+          "description": "Grounded WF-* identifiers executable by this agent",
+          "semantic": {
+            "column": "Workflows",
+            "role": "section-ref",
+            "refTarget": {
+              "kind": "section",
+              "targetSchemas": [
+                "workflow-contract"
+              ]
+            }
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 191,
+            "offset": 9881
+          }
+        },
+        {
+          "name": "workspacePolicy",
+          "required": true,
+          "valueType": "enum",
+          "description": "Enforced workspace isolation policy (separate from ACP capability claims)",
+          "enumValues": [
+            "read-only",
+            "isolated-write",
+            "workspace-write"
+          ],
+          "semantic": {
+            "column": "Workspace Policy",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 183,
+            "offset": 9484
+          }
+        }
+      ],
+      "location": {
+        "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+        "line": 149,
+        "offset": 8329
+      },
+      "recipePragma": {
+        "id": "agent-profile",
+        "name": "Professional Agent Profile Recipe",
+        "version": "1.0.0",
+        "frontmatterModel": "AgentCatalogFrontmatter",
+        "purpose": "전문 에이전트의 정체성·실행 자원·격리 정책·입출력 계약을 선언하고 Skill/Workflow/Subagent 참조 및 스키마 실존성을 검증합니다.",
+        "whenToUse": "새로운 Mastra 전문 에이전트 또는 외부 ACP v2 위임 에이전트를 정의할 때 사용합니다.",
+        "canonicalId": "https://spec-platform.org/schemas/md-meta-recipes/agent-profile.v1.json",
+        "tags": [
+          "agent-catalog",
+          "agent",
+          "mastra",
+          "acp-v2",
+          "tsp-ssot"
+        ],
+        "discriminators": [
+          "id",
+          "name",
+          "role",
+          "runtimeKind"
+        ],
+        "filePatterns": [
+          "*agent*.md",
+          "*reviewer*.md"
+        ],
+        "authoringGuidelines": [
+          "skills(SKILL-*), workflows(WF-*), subagents(AGENT-*)는 실존 ID를 참조해야 하며 inputSchemaPath/outputSchemaPath는 실존 JSON Schema 파일이어야 합니다.",
+          "#### 역할 및 판단 기준(instructionsProse)과 #### 금지 경계 및 승인 정책(policyNotes)은 Axis A 산문 헤딩 소유입니다."
+        ]
+      }
+    },
+    {
+      "name": "ServiceExposure",
+      "description": "Root-observer binding connecting MCP discovery contracts with ACP v2 session control.",
+      "fields": [
+        {
+          "name": "acpCapabilities",
+          "required": false,
+          "valueType": "string[]",
+          "description": "Negotiated ACP v2 capability object keys (e.g. session.resume, signals.steer, permission.bridge)",
+          "semantic": {
+            "column": "ACP Capabilities",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 267,
+            "offset": 13327
+          }
+        },
+        {
+          "name": "acpEnabled",
+          "required": true,
+          "valueType": "boolean",
+          "description": "Whether ACP v2 session control/observation is enabled",
+          "semantic": {
+            "column": "ACP Enabled",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 258,
+            "offset": 13021
+          }
+        },
+        {
+          "name": "acpProtocolVersion",
+          "required": true,
+          "valueType": "string",
+          "description": "Target ACP protocol revision (e.g. v2-preview)",
+          "minLength": 1,
+          "semantic": {
+            "column": "ACP Protocol Version",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 262,
+            "offset": 13168
+          }
+        },
+        {
+          "name": "id",
+          "required": true,
+          "valueType": "string",
+          "description": "Immutable exposure binding identity (e.g. EXP-ARCH-REVIEW-GATEWAY)",
+          "pattern": "^EXP-[A-Z0-9-]+$",
+          "semantic": {
+            "column": "Exposure ID",
+            "role": "identity"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 235,
+            "offset": 12221
+          }
+        },
+        {
+          "name": "mcpEnabled",
+          "required": true,
+          "valueType": "boolean",
+          "description": "Whether Mastra MCP server discovery/invocation is enabled",
+          "semantic": {
+            "column": "MCP Enabled",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 271,
+            "offset": 13515
+          }
+        },
+        {
+          "name": "mcpExposedTools",
+          "required": false,
+          "valueType": "string[]",
+          "description": "MCP tool names published for discovery and direct invocation",
+          "semantic": {
+            "column": "MCP Exposed Tools",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 279,
+            "offset": 13790
+          }
+        },
+        {
+          "name": "mcpTransport",
+          "required": true,
+          "valueType": "enum",
+          "description": "MCP 2026-07-28 transport mode",
+          "enumValues": [
+            "streamable-http",
+            "stdio"
+          ],
+          "semantic": {
+            "column": "MCP Transport",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 275,
+            "offset": 13659
+          }
+        },
+        {
+          "name": "name",
+          "required": true,
+          "valueType": "string",
+          "description": "Human-readable gateway binding name",
+          "minLength": 1,
+          "semantic": {
+            "column": "Exposure Name",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 240,
+            "offset": 12396
+          }
+        },
+        {
+          "name": "permissionBridgeMode",
+          "required": true,
+          "valueType": "enum",
+          "description": "Approval policy bridging ACP session/request_permission to Mastra Tool Approval",
+          "enumValues": [
+            "auto",
+            "hitl",
+            "permission-bridge"
+          ],
+          "semantic": {
+            "column": "Permission Bridge",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 283,
+            "offset": 13948
+          }
+        },
+        {
+          "name": "status",
+          "required": true,
+          "valueType": "enum",
+          "description": "Lifecycle status",
+          "enumValues": [
+            "draft",
+            "review",
+            "active",
+            "deprecated"
+          ],
+          "semantic": {
+            "column": "Status",
+            "role": "status",
+            "writable": true
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 245,
+            "offset": 12532
+          }
+        },
+        {
+          "name": "targetAgent",
+          "required": true,
+          "valueType": "string",
+          "description": "Exposed AGENT-* identity",
+          "pattern": "^AGENT-[A-Z0-9-]+$",
+          "semantic": {
+            "column": "Target Agent",
+            "role": "section-ref",
+            "refTarget": {
+              "kind": "section",
+              "targetSchemas": [
+                "agent-profile"
+              ]
+            }
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 249,
+            "offset": 12683
+          }
+        },
+        {
+          "name": "targetWorkflows",
+          "required": true,
+          "valueType": "string[]",
+          "description": "Exposed WF-* identities callable directly via MCP",
+          "semantic": {
+            "column": "Target Workflows",
+            "role": "section-ref",
+            "refTarget": {
+              "kind": "section",
+              "targetSchemas": [
+                "workflow-contract"
+              ]
+            }
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 254,
+            "offset": 12881
+          }
+        }
+      ],
+      "location": {
+        "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+        "line": 232,
+        "offset": 12051
+      },
+      "recipePragma": {
+        "id": "service-exposure",
+        "name": "ACP v2 & MCP Service Exposure Binding Recipe",
+        "version": "1.0.0",
+        "frontmatterModel": "AgentCatalogFrontmatter",
+        "graphRole": "root-observer",
+        "purpose": "MCP 발견(agentId/workflowId)과 ACP v2 지속형 세션/권한 브리지 노출 계약을 단일 매핑으로 고정합니다.",
+        "whenToUse": "전문 에이전트와 워크플로를 외부 클라이언트(IDE, Orchestrator, UI)에 ACP v2 및 MCP로 공개할 때 사용합니다.",
+        "canonicalId": "https://spec-platform.org/schemas/md-meta-recipes/service-exposure.v1.json",
+        "tags": [
+          "agent-catalog",
+          "acp-v2",
+          "mcp",
+          "service-interface",
+          "tsp-ssot"
+        ],
+        "discriminators": [
+          "id",
+          "targetAgent",
+          "acpEnabled",
+          "mcpEnabled"
+        ],
+        "filePatterns": [
+          "*exposure*.md",
+          "*gateway*.md"
+        ],
+        "authoringGuidelines": [
+          "targetAgent(AGENT-*)와 targetWorkflows(WF-*)는 반드시 실존 ID여야 합니다.",
+          "#### 노출 및 매핑 규약(exposureNotes)은 Axis A 산문 헤딩 소유입니다."
+        ]
+      }
+    },
+    {
+      "name": "SkillSpec",
+      "description": "Declares reusable domain skills referenced by Professional Agents via section-ref.",
+      "fields": [
+        {
+          "name": "domain",
+          "required": true,
+          "valueType": "string",
+          "description": "Specialty domain tag",
+          "minLength": 1,
+          "semantic": {
+            "column": "Domain",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 70,
+            "offset": 4162
+          }
+        },
+        {
+          "name": "id",
+          "required": true,
+          "valueType": "string",
+          "description": "Immutable skill identity (e.g. SKILL-CONTRACT-REVIEW)",
+          "pattern": "^SKILL-[A-Z0-9-]+$",
+          "semantic": {
+            "column": "Skill ID",
+            "role": "identity"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 60,
+            "offset": 3886
+          }
+        },
+        {
+          "name": "name",
+          "required": true,
+          "valueType": "string",
+          "description": "Human-readable skill title",
+          "minLength": 1,
+          "semantic": {
+            "column": "Skill Name",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 65,
+            "offset": 4047
+          }
+        },
+        {
+          "name": "requiredTools",
+          "required": false,
+          "valueType": "string[]",
+          "description": "Deterministic tool IDs expected by this skill",
+          "semantic": {
+            "column": "Required Tools",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 84,
+            "offset": 4549
+          }
+        },
+        {
+          "name": "status",
+          "required": true,
+          "valueType": "enum",
+          "description": "Lifecycle status",
+          "enumValues": [
+            "draft",
+            "review",
+            "active",
+            "deprecated"
+          ],
+          "semantic": {
+            "column": "Status",
+            "role": "status",
+            "writable": true
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 80,
+            "offset": 4443
+          }
+        },
+        {
+          "name": "version",
+          "required": true,
+          "valueType": "string",
+          "description": "Semantic version of the skill definition",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+          "semantic": {
+            "column": "Version",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 75,
+            "offset": 4274
+          }
+        }
+      ],
+      "location": {
+        "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+        "line": 57,
+        "offset": 3728
+      },
+      "recipePragma": {
+        "id": "skill-spec",
+        "name": "Professional Skill Spec Recipe",
+        "version": "1.0.0",
+        "frontmatterModel": "AgentCatalogFrontmatter",
+        "purpose": "전문 에이전트가 장착하는 Skill(업무 수행 지식 및 방법)을 구조화 메타데이터와 Axis A 산문 절차로 고정합니다.",
+        "whenToUse": "재사용 가능한 전문 업무 스킬(예: 계약 검토, 의존성 분석)을 정의하거나 개정할 때 사용합니다.",
+        "canonicalId": "https://spec-platform.org/schemas/md-meta-recipes/skill-spec.v1.json",
+        "tags": [
+          "agent-catalog",
+          "skill",
+          "mastra",
+          "tsp-ssot"
+        ],
+        "discriminators": [
+          "id",
+          "name",
+          "domain"
+        ],
+        "filePatterns": [
+          "*skill*.md"
+        ],
+        "authoringGuidelines": [
+          "Frontmatter에 catalogScope, defaultSectionSchema: skill-spec, owner를 선언하세요.",
+          "#### 수행 방법(methodProse)과 #### 검증 기준(verificationProse)은 Axis A 산문 헤딩 소유이므로 YAML 안에 직접 쓰지 마세요."
+        ]
+      }
+    },
+    {
+      "name": "WorkflowContract",
+      "description": "Declares structured workflow contracts grounded to real ProcedureBlueprint artifacts.",
+      "fields": [
+        {
+          "name": "approvalPolicy",
+          "required": true,
+          "valueType": "enum",
+          "description": "Human approval / permission policy",
+          "enumValues": [
+            "auto",
+            "hitl",
+            "permission-bridge"
+          ],
+          "semantic": {
+            "column": "Approval Policy",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 125,
+            "offset": 6581
+          }
+        },
+        {
+          "name": "blueprintPath",
+          "required": true,
+          "valueType": "string",
+          "description": "Relative path to the executable ProcedureBlueprint JSON artifact",
+          "minLength": 1,
+          "semantic": {
+            "column": "Blueprint Path",
+            "role": "resource-path",
+            "refTarget": {
+              "kind": "resource"
+            }
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 120,
+            "offset": 6410
+          }
+        },
+        {
+          "name": "executionKind",
+          "required": true,
+          "valueType": "enum",
+          "description": "Mastra execution topology",
+          "enumValues": [
+            "mastra-workflow",
+            "procedure-dag",
+            "controller-session"
+          ],
+          "semantic": {
+            "column": "Execution Kind",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 116,
+            "offset": 6258
+          }
+        },
+        {
+          "name": "featuredMcpTool",
+          "required": false,
+          "valueType": "string",
+          "description": "Optional MCP tool name exposed when published as a Featured Workflow",
+          "semantic": {
+            "column": "Featured MCP Tool",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 129,
+            "offset": 6717
+          }
+        },
+        {
+          "name": "id",
+          "required": true,
+          "valueType": "string",
+          "description": "Immutable workflow contract identity (e.g. WF-ARCHITECTURE-REVIEW)",
+          "pattern": "^WF-[A-Z0-9-]+$",
+          "semantic": {
+            "column": "Workflow ID",
+            "role": "identity"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 102,
+            "offset": 5849
+          }
+        },
+        {
+          "name": "name",
+          "required": true,
+          "valueType": "string",
+          "description": "Human-readable workflow name",
+          "minLength": 1,
+          "semantic": {
+            "column": "Workflow Name",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 107,
+            "offset": 6023
+          }
+        },
+        {
+          "name": "status",
+          "required": true,
+          "valueType": "enum",
+          "description": "Lifecycle status",
+          "enumValues": [
+            "draft",
+            "review",
+            "active",
+            "deprecated"
+          ],
+          "semantic": {
+            "column": "Status",
+            "role": "status",
+            "writable": true
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 112,
+            "offset": 6152
+          }
+        },
+        {
+          "name": "validationGates",
+          "required": true,
+          "valueType": "string[]",
+          "description": "Deterministic post-execution validation gate IDs",
+          "semantic": {
+            "column": "Validation Gates",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 133,
+            "offset": 6880
+          }
+        }
+      ],
+      "location": {
+        "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+        "line": 99,
+        "offset": 5678
+      },
+      "recipePragma": {
+        "id": "workflow-contract",
+        "name": "Professional Workflow Contract Recipe",
+        "version": "1.0.0",
+        "frontmatterModel": "AgentCatalogFrontmatter",
+        "purpose": "정형 업무 절차(Mastra Workflow / ProcedureBlueprint DAG)의 실행 모드, 승인 정책, 검증 게이트와 블루프린트 경로를 연결합니다.",
+        "whenToUse": "에이전트가 준수해야 하는 정형 절차 또는 MCP Featured Workflow 계약을 정의할 때 사용합니다.",
+        "canonicalId": "https://spec-platform.org/schemas/md-meta-recipes/workflow-contract.v1.json",
+        "tags": [
+          "agent-catalog",
+          "workflow",
+          "blueprint",
+          "mastra",
+          "tsp-ssot"
+        ],
+        "discriminators": [
+          "id",
+          "name",
+          "executionKind"
+        ],
+        "filePatterns": [
+          "*workflow*.md"
+        ],
+        "authoringGuidelines": [
+          "blueprintPath는 실존하는 *.procedure.json 경로여야 합니다(resource-path 검증).",
+          "#### 절차 요약(procedureSummary)은 Axis A 산문 헤딩 소유이므로 YAML 안에 직접 쓰지 마세요."
+        ]
+      }
+    }
+  ],
+  "recipes": [
+    {
+      "id": "agent-profile",
+      "name": "Professional Agent Profile Recipe",
+      "description": "Declares a Professional Agent contract independent of ACP v2/MCP transport internals.",
+      "purpose": "전문 에이전트의 정체성·실행 자원·격리 정책·입출력 계약을 선언하고 Skill/Workflow/Subagent 참조 및 스키마 실존성을 검증합니다.",
+      "version": "1.0.0",
+      "sectionModel": "AgentProfile",
+      "frontmatterModel": "AgentCatalogFrontmatter",
+      "canonicalId": "https://spec-platform.org/schemas/md-meta-recipes/agent-profile.v1.json",
+      "whenToUse": "새로운 Mastra 전문 에이전트 또는 외부 ACP v2 위임 에이전트를 정의할 때 사용합니다.",
+      "authoringGuidelines": [
+        "skills(SKILL-*), workflows(WF-*), subagents(AGENT-*)는 실존 ID를 참조해야 하며 inputSchemaPath/outputSchemaPath는 실존 JSON Schema 파일이어야 합니다.",
+        "#### 역할 및 판단 기준(instructionsProse)과 #### 금지 경계 및 승인 정책(policyNotes)은 Axis A 산문 헤딩 소유입니다."
+      ],
+      "tags": [
+        "agent-catalog",
+        "agent",
+        "mastra",
+        "acp-v2",
+        "tsp-ssot"
+      ],
+      "owner": "platform/agent-orchestration",
+      "discriminators": [
+        "id",
+        "name",
+        "role",
+        "runtimeKind"
+      ],
+      "filePatterns": [
+        "*agent*.md",
+        "*reviewer*.md"
+      ],
+      "graphRole": "entity",
+      "frontmatterFields": [
+        {
+          "name": "catalogScope",
+          "required": true,
+          "valueType": "string",
+          "description": "Logical catalog scope or organization domain (e.g. 'architecture-governance')",
+          "minLength": 1,
+          "semantic": {
+            "column": "Catalog Scope",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 31,
+            "offset": 2092
+          }
+        },
+        {
+          "name": "defaultSectionSchema",
+          "required": false,
+          "valueType": "string",
+          "description": "Default section recipe ID applied when YAML blocks omit schema=<id>",
+          "semantic": {
+            "column": "Default Schema",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 36,
+            "offset": 2274
+          }
+        },
+        {
+          "name": "owner",
+          "required": true,
+          "valueType": "string",
+          "description": "Owning engineering or platform team",
+          "minLength": 1,
+          "semantic": {
+            "column": "Owner",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 40,
+            "offset": 2430
+          }
+        }
+      ],
+      "sectionFields": [
+        {
+          "name": "id",
+          "required": true,
+          "valueType": "string",
+          "description": "Immutable professional agent identity (e.g. AGENT-ARCHITECTURE-REVIEWER)",
+          "pattern": "^AGENT-[A-Z0-9-]+$",
+          "semantic": {
+            "column": "Agent ID",
+            "role": "identity"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 152,
+            "offset": 8493
+          }
+        },
+        {
+          "name": "inputSchemaPath",
+          "required": true,
+          "valueType": "string",
+          "description": "Relative path to structured input JSON Schema",
+          "minLength": 1,
+          "semantic": {
+            "column": "Input Schema",
+            "role": "resource-path",
+            "refTarget": {
+              "kind": "resource"
+            }
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 207,
+            "offset": 10516
+          }
+        },
+        {
+          "name": "mcpServers",
+          "required": false,
+          "valueType": "string[]",
+          "description": "External MCP server identifiers consumed via MCPClient",
+          "semantic": {
+            "column": "MCP Servers",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 203,
+            "offset": 10352
+          }
+        },
+        {
+          "name": "modelTier",
+          "required": true,
+          "valueType": "enum",
+          "description": "Default GPT-6 routing tier",
+          "enumValues": [
+            "cost-first",
+            "balanced",
+            "high-quality"
+          ],
+          "semantic": {
+            "column": "Model Tier",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 179,
+            "offset": 9362
+          }
+        },
+        {
+          "name": "name",
+          "required": true,
+          "valueType": "string",
+          "description": "Human-readable specialist name",
+          "minLength": 1,
+          "semantic": {
+            "column": "Agent Name",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 157,
+            "offset": 8673
+          }
+        },
+        {
+          "name": "outputSchemaPath",
+          "required": true,
+          "valueType": "string",
+          "description": "Relative path to structured output JSON Schema",
+          "minLength": 1,
+          "semantic": {
+            "column": "Output Schema",
+            "role": "resource-path",
+            "refTarget": {
+              "kind": "resource"
+            }
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 212,
+            "offset": 10690
+          }
+        },
+        {
+          "name": "role",
+          "required": true,
+          "valueType": "string",
+          "description": "Primary professional specialty role",
+          "minLength": 1,
+          "semantic": {
+            "column": "Role",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 162,
+            "offset": 8790
+          }
+        },
+        {
+          "name": "runtimeKind",
+          "required": true,
+          "valueType": "enum",
+          "description": "Execution host backend (Mastra local, external ACP v2, or hybrid)",
+          "enumValues": [
+            "mastra-local",
+            "acp-v2-external",
+            "hybrid"
+          ],
+          "semantic": {
+            "column": "Runtime Kind",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 171,
+            "offset": 9030
+          }
+        },
+        {
+          "name": "sessionMode",
+          "required": true,
+          "valueType": "enum",
+          "description": "Whether this agent runs ephemerally or via persistent AgentController Session",
+          "enumValues": [
+            "ephemeral",
+            "persistent"
+          ],
+          "semantic": {
+            "column": "Session Mode",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 175,
+            "offset": 9191
+          }
+        },
+        {
+          "name": "skills",
+          "required": true,
+          "valueType": "string[]",
+          "description": "Grounded SKILL-* identifiers attached to this agent",
+          "semantic": {
+            "column": "Skills",
+            "role": "section-ref",
+            "refTarget": {
+              "kind": "section",
+              "targetSchemas": [
+                "skill-spec"
+              ]
+            }
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 187,
+            "offset": 9699
+          }
+        },
+        {
+          "name": "status",
+          "required": true,
+          "valueType": "enum",
+          "description": "Lifecycle status",
+          "enumValues": [
+            "draft",
+            "review",
+            "active",
+            "deprecated"
+          ],
+          "semantic": {
+            "column": "Status",
+            "role": "status",
+            "writable": true
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 167,
+            "offset": 8926
+          }
+        },
+        {
+          "name": "subagents",
+          "required": false,
+          "valueType": "string[]",
+          "description": "Optional delegated specialist AGENT-* identifiers (Mastra local or @mastra/acp)",
+          "semantic": {
+            "column": "Subagents",
+            "role": "section-ref",
+            "refTarget": {
+              "kind": "section",
+              "targetSchemas": [
+                "agent-profile"
+              ]
+            }
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 195,
+            "offset": 10061
+          }
+        },
+        {
+          "name": "tools",
+          "required": false,
+          "valueType": "string[]",
+          "description": "Deterministic tool identifiers bound to this agent",
+          "semantic": {
+            "column": "Tools",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 199,
+            "offset": 10220
+          }
+        },
+        {
+          "name": "validationGates",
+          "required": true,
+          "valueType": "string[]",
+          "description": "Deterministic post-run validation gates (completion != correctness)",
+          "semantic": {
+            "column": "Validation Gates",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 217,
+            "offset": 10847
+          }
+        },
+        {
+          "name": "workflows",
+          "required": true,
+          "valueType": "string[]",
+          "description": "Grounded WF-* identifiers executable by this agent",
+          "semantic": {
+            "column": "Workflows",
+            "role": "section-ref",
+            "refTarget": {
+              "kind": "section",
+              "targetSchemas": [
+                "workflow-contract"
+              ]
+            }
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 191,
+            "offset": 9881
+          }
+        },
+        {
+          "name": "workspacePolicy",
+          "required": true,
+          "valueType": "enum",
+          "description": "Enforced workspace isolation policy (separate from ACP capability claims)",
+          "enumValues": [
+            "read-only",
+            "isolated-write",
+            "workspace-write"
+          ],
+          "semantic": {
+            "column": "Workspace Policy",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 183,
+            "offset": 9484
+          }
+        }
+      ],
+      "proseSlots": [
+        {
+          "id": "instructionsProse",
+          "labels": [
+            "역할 및 판단 기준",
+            "Instructions & Judgment Criteria"
+          ],
+          "column": "Instructions",
+          "format": "text",
+          "required": true,
+          "writable": true,
+          "description": "Role instructions and decision criteria compiled into Mastra Agent instructions"
+        },
+        {
+          "id": "policyNotes",
+          "labels": [
+            "금지 경계 및 승인 정책",
+            "Policy & Guardrails"
+          ],
+          "column": "Policy Notes",
+          "format": "bullets",
+          "required": true,
+          "writable": true,
+          "description": "Explicit guardrails, permission rules, and completion criteria"
+        }
+      ],
+      "connectivity": {
+        "identityUniqueness": "workspace",
+        "sectionRefPolicy": "error",
+        "resourcePathPolicy": "error",
+        "proseLinkSync": "off"
+      },
+      "source": "pragma"
+    },
+    {
+      "id": "service-exposure",
+      "name": "ACP v2 & MCP Service Exposure Binding Recipe",
+      "description": "Root-observer binding connecting MCP discovery contracts with ACP v2 session control.",
+      "purpose": "MCP 발견(agentId/workflowId)과 ACP v2 지속형 세션/권한 브리지 노출 계약을 단일 매핑으로 고정합니다.",
+      "version": "1.0.0",
+      "sectionModel": "ServiceExposure",
+      "frontmatterModel": "AgentCatalogFrontmatter",
+      "canonicalId": "https://spec-platform.org/schemas/md-meta-recipes/service-exposure.v1.json",
+      "whenToUse": "전문 에이전트와 워크플로를 외부 클라이언트(IDE, Orchestrator, UI)에 ACP v2 및 MCP로 공개할 때 사용합니다.",
+      "authoringGuidelines": [
+        "targetAgent(AGENT-*)와 targetWorkflows(WF-*)는 반드시 실존 ID여야 합니다.",
+        "#### 노출 및 매핑 규약(exposureNotes)은 Axis A 산문 헤딩 소유입니다."
+      ],
+      "tags": [
+        "agent-catalog",
+        "acp-v2",
+        "mcp",
+        "service-interface",
+        "tsp-ssot"
+      ],
+      "owner": "platform/agent-orchestration",
+      "discriminators": [
+        "id",
+        "targetAgent",
+        "acpEnabled",
+        "mcpEnabled"
+      ],
+      "filePatterns": [
+        "*exposure*.md",
+        "*gateway*.md"
+      ],
+      "graphRole": "root-observer",
+      "frontmatterFields": [
+        {
+          "name": "catalogScope",
+          "required": true,
+          "valueType": "string",
+          "description": "Logical catalog scope or organization domain (e.g. 'architecture-governance')",
+          "minLength": 1,
+          "semantic": {
+            "column": "Catalog Scope",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 31,
+            "offset": 2092
+          }
+        },
+        {
+          "name": "defaultSectionSchema",
+          "required": false,
+          "valueType": "string",
+          "description": "Default section recipe ID applied when YAML blocks omit schema=<id>",
+          "semantic": {
+            "column": "Default Schema",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 36,
+            "offset": 2274
+          }
+        },
+        {
+          "name": "owner",
+          "required": true,
+          "valueType": "string",
+          "description": "Owning engineering or platform team",
+          "minLength": 1,
+          "semantic": {
+            "column": "Owner",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 40,
+            "offset": 2430
+          }
+        }
+      ],
+      "sectionFields": [
+        {
+          "name": "acpCapabilities",
+          "required": false,
+          "valueType": "string[]",
+          "description": "Negotiated ACP v2 capability object keys (e.g. session.resume, signals.steer, permission.bridge)",
+          "semantic": {
+            "column": "ACP Capabilities",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 267,
+            "offset": 13327
+          }
+        },
+        {
+          "name": "acpEnabled",
+          "required": true,
+          "valueType": "boolean",
+          "description": "Whether ACP v2 session control/observation is enabled",
+          "semantic": {
+            "column": "ACP Enabled",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 258,
+            "offset": 13021
+          }
+        },
+        {
+          "name": "acpProtocolVersion",
+          "required": true,
+          "valueType": "string",
+          "description": "Target ACP protocol revision (e.g. v2-preview)",
+          "minLength": 1,
+          "semantic": {
+            "column": "ACP Protocol Version",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 262,
+            "offset": 13168
+          }
+        },
+        {
+          "name": "id",
+          "required": true,
+          "valueType": "string",
+          "description": "Immutable exposure binding identity (e.g. EXP-ARCH-REVIEW-GATEWAY)",
+          "pattern": "^EXP-[A-Z0-9-]+$",
+          "semantic": {
+            "column": "Exposure ID",
+            "role": "identity"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 235,
+            "offset": 12221
+          }
+        },
+        {
+          "name": "mcpEnabled",
+          "required": true,
+          "valueType": "boolean",
+          "description": "Whether Mastra MCP server discovery/invocation is enabled",
+          "semantic": {
+            "column": "MCP Enabled",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 271,
+            "offset": 13515
+          }
+        },
+        {
+          "name": "mcpExposedTools",
+          "required": false,
+          "valueType": "string[]",
+          "description": "MCP tool names published for discovery and direct invocation",
+          "semantic": {
+            "column": "MCP Exposed Tools",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 279,
+            "offset": 13790
+          }
+        },
+        {
+          "name": "mcpTransport",
+          "required": true,
+          "valueType": "enum",
+          "description": "MCP 2026-07-28 transport mode",
+          "enumValues": [
+            "streamable-http",
+            "stdio"
+          ],
+          "semantic": {
+            "column": "MCP Transport",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 275,
+            "offset": 13659
+          }
+        },
+        {
+          "name": "name",
+          "required": true,
+          "valueType": "string",
+          "description": "Human-readable gateway binding name",
+          "minLength": 1,
+          "semantic": {
+            "column": "Exposure Name",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 240,
+            "offset": 12396
+          }
+        },
+        {
+          "name": "permissionBridgeMode",
+          "required": true,
+          "valueType": "enum",
+          "description": "Approval policy bridging ACP session/request_permission to Mastra Tool Approval",
+          "enumValues": [
+            "auto",
+            "hitl",
+            "permission-bridge"
+          ],
+          "semantic": {
+            "column": "Permission Bridge",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 283,
+            "offset": 13948
+          }
+        },
+        {
+          "name": "status",
+          "required": true,
+          "valueType": "enum",
+          "description": "Lifecycle status",
+          "enumValues": [
+            "draft",
+            "review",
+            "active",
+            "deprecated"
+          ],
+          "semantic": {
+            "column": "Status",
+            "role": "status",
+            "writable": true
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 245,
+            "offset": 12532
+          }
+        },
+        {
+          "name": "targetAgent",
+          "required": true,
+          "valueType": "string",
+          "description": "Exposed AGENT-* identity",
+          "pattern": "^AGENT-[A-Z0-9-]+$",
+          "semantic": {
+            "column": "Target Agent",
+            "role": "section-ref",
+            "refTarget": {
+              "kind": "section",
+              "targetSchemas": [
+                "agent-profile"
+              ]
+            }
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 249,
+            "offset": 12683
+          }
+        },
+        {
+          "name": "targetWorkflows",
+          "required": true,
+          "valueType": "string[]",
+          "description": "Exposed WF-* identities callable directly via MCP",
+          "semantic": {
+            "column": "Target Workflows",
+            "role": "section-ref",
+            "refTarget": {
+              "kind": "section",
+              "targetSchemas": [
+                "workflow-contract"
+              ]
+            }
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 254,
+            "offset": 12881
+          }
+        }
+      ],
+      "proseSlots": [
+        {
+          "id": "exposureNotes",
+          "labels": [
+            "노출 및 매핑 규약",
+            "Exposure & Binding Notes"
+          ],
+          "column": "Exposure Notes",
+          "format": "text",
+          "required": true,
+          "writable": true,
+          "description": "Explicit MCP agentId -> ACP v2 Session mapping and semantic gap rules"
+        }
+      ],
+      "connectivity": {
+        "identityUniqueness": "workspace",
+        "sectionRefPolicy": "error",
+        "resourcePathPolicy": "error",
+        "proseLinkSync": "off"
+      },
+      "source": "pragma"
+    },
+    {
+      "id": "skill-spec",
+      "name": "Professional Skill Spec Recipe",
+      "description": "Declares reusable domain skills referenced by Professional Agents via section-ref.",
+      "purpose": "전문 에이전트가 장착하는 Skill(업무 수행 지식 및 방법)을 구조화 메타데이터와 Axis A 산문 절차로 고정합니다.",
+      "version": "1.0.0",
+      "sectionModel": "SkillSpec",
+      "frontmatterModel": "AgentCatalogFrontmatter",
+      "canonicalId": "https://spec-platform.org/schemas/md-meta-recipes/skill-spec.v1.json",
+      "whenToUse": "재사용 가능한 전문 업무 스킬(예: 계약 검토, 의존성 분석)을 정의하거나 개정할 때 사용합니다.",
+      "authoringGuidelines": [
+        "Frontmatter에 catalogScope, defaultSectionSchema: skill-spec, owner를 선언하세요.",
+        "#### 수행 방법(methodProse)과 #### 검증 기준(verificationProse)은 Axis A 산문 헤딩 소유이므로 YAML 안에 직접 쓰지 마세요."
+      ],
+      "tags": [
+        "agent-catalog",
+        "skill",
+        "mastra",
+        "tsp-ssot"
+      ],
+      "owner": "platform/agent-orchestration",
+      "discriminators": [
+        "id",
+        "name",
+        "domain"
+      ],
+      "filePatterns": [
+        "*skill*.md"
+      ],
+      "graphRole": "entity",
+      "frontmatterFields": [
+        {
+          "name": "catalogScope",
+          "required": true,
+          "valueType": "string",
+          "description": "Logical catalog scope or organization domain (e.g. 'architecture-governance')",
+          "minLength": 1,
+          "semantic": {
+            "column": "Catalog Scope",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 31,
+            "offset": 2092
+          }
+        },
+        {
+          "name": "defaultSectionSchema",
+          "required": false,
+          "valueType": "string",
+          "description": "Default section recipe ID applied when YAML blocks omit schema=<id>",
+          "semantic": {
+            "column": "Default Schema",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 36,
+            "offset": 2274
+          }
+        },
+        {
+          "name": "owner",
+          "required": true,
+          "valueType": "string",
+          "description": "Owning engineering or platform team",
+          "minLength": 1,
+          "semantic": {
+            "column": "Owner",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 40,
+            "offset": 2430
+          }
+        }
+      ],
+      "sectionFields": [
+        {
+          "name": "domain",
+          "required": true,
+          "valueType": "string",
+          "description": "Specialty domain tag",
+          "minLength": 1,
+          "semantic": {
+            "column": "Domain",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 70,
+            "offset": 4162
+          }
+        },
+        {
+          "name": "id",
+          "required": true,
+          "valueType": "string",
+          "description": "Immutable skill identity (e.g. SKILL-CONTRACT-REVIEW)",
+          "pattern": "^SKILL-[A-Z0-9-]+$",
+          "semantic": {
+            "column": "Skill ID",
+            "role": "identity"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 60,
+            "offset": 3886
+          }
+        },
+        {
+          "name": "name",
+          "required": true,
+          "valueType": "string",
+          "description": "Human-readable skill title",
+          "minLength": 1,
+          "semantic": {
+            "column": "Skill Name",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 65,
+            "offset": 4047
+          }
+        },
+        {
+          "name": "requiredTools",
+          "required": false,
+          "valueType": "string[]",
+          "description": "Deterministic tool IDs expected by this skill",
+          "semantic": {
+            "column": "Required Tools",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 84,
+            "offset": 4549
+          }
+        },
+        {
+          "name": "status",
+          "required": true,
+          "valueType": "enum",
+          "description": "Lifecycle status",
+          "enumValues": [
+            "draft",
+            "review",
+            "active",
+            "deprecated"
+          ],
+          "semantic": {
+            "column": "Status",
+            "role": "status",
+            "writable": true
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 80,
+            "offset": 4443
+          }
+        },
+        {
+          "name": "version",
+          "required": true,
+          "valueType": "string",
+          "description": "Semantic version of the skill definition",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+          "semantic": {
+            "column": "Version",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 75,
+            "offset": 4274
+          }
+        }
+      ],
+      "proseSlots": [
+        {
+          "id": "methodProse",
+          "labels": [
+            "수행 방법",
+            "Execution Method"
+          ],
+          "column": "Execution Method",
+          "format": "text",
+          "required": true,
+          "writable": true,
+          "description": "Step-by-step domain methodology collected from heading"
+        },
+        {
+          "id": "verificationProse",
+          "labels": [
+            "검증 기준",
+            "Verification Checklist"
+          ],
+          "column": "Verification Checklist",
+          "format": "bullets",
+          "required": true,
+          "writable": true,
+          "description": "Bullet checklist confirming skill outputs meet domain standards"
+        }
+      ],
+      "connectivity": {
+        "identityUniqueness": "workspace",
+        "sectionRefPolicy": "error",
+        "resourcePathPolicy": "error",
+        "proseLinkSync": "off"
+      },
+      "source": "pragma"
+    },
+    {
+      "id": "workflow-contract",
+      "name": "Professional Workflow Contract Recipe",
+      "description": "Declares structured workflow contracts grounded to real ProcedureBlueprint artifacts.",
+      "purpose": "정형 업무 절차(Mastra Workflow / ProcedureBlueprint DAG)의 실행 모드, 승인 정책, 검증 게이트와 블루프린트 경로를 연결합니다.",
+      "version": "1.0.0",
+      "sectionModel": "WorkflowContract",
+      "frontmatterModel": "AgentCatalogFrontmatter",
+      "canonicalId": "https://spec-platform.org/schemas/md-meta-recipes/workflow-contract.v1.json",
+      "whenToUse": "에이전트가 준수해야 하는 정형 절차 또는 MCP Featured Workflow 계약을 정의할 때 사용합니다.",
+      "authoringGuidelines": [
+        "blueprintPath는 실존하는 *.procedure.json 경로여야 합니다(resource-path 검증).",
+        "#### 절차 요약(procedureSummary)은 Axis A 산문 헤딩 소유이므로 YAML 안에 직접 쓰지 마세요."
+      ],
+      "tags": [
+        "agent-catalog",
+        "workflow",
+        "blueprint",
+        "mastra",
+        "tsp-ssot"
+      ],
+      "owner": "platform/agent-orchestration",
+      "discriminators": [
+        "id",
+        "name",
+        "executionKind"
+      ],
+      "filePatterns": [
+        "*workflow*.md"
+      ],
+      "graphRole": "entity",
+      "frontmatterFields": [
+        {
+          "name": "catalogScope",
+          "required": true,
+          "valueType": "string",
+          "description": "Logical catalog scope or organization domain (e.g. 'architecture-governance')",
+          "minLength": 1,
+          "semantic": {
+            "column": "Catalog Scope",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 31,
+            "offset": 2092
+          }
+        },
+        {
+          "name": "defaultSectionSchema",
+          "required": false,
+          "valueType": "string",
+          "description": "Default section recipe ID applied when YAML blocks omit schema=<id>",
+          "semantic": {
+            "column": "Default Schema",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 36,
+            "offset": 2274
+          }
+        },
+        {
+          "name": "owner",
+          "required": true,
+          "valueType": "string",
+          "description": "Owning engineering or platform team",
+          "minLength": 1,
+          "semantic": {
+            "column": "Owner",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 40,
+            "offset": 2430
+          }
+        }
+      ],
+      "sectionFields": [
+        {
+          "name": "approvalPolicy",
+          "required": true,
+          "valueType": "enum",
+          "description": "Human approval / permission policy",
+          "enumValues": [
+            "auto",
+            "hitl",
+            "permission-bridge"
+          ],
+          "semantic": {
+            "column": "Approval Policy",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 125,
+            "offset": 6581
+          }
+        },
+        {
+          "name": "blueprintPath",
+          "required": true,
+          "valueType": "string",
+          "description": "Relative path to the executable ProcedureBlueprint JSON artifact",
+          "minLength": 1,
+          "semantic": {
+            "column": "Blueprint Path",
+            "role": "resource-path",
+            "refTarget": {
+              "kind": "resource"
+            }
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 120,
+            "offset": 6410
+          }
+        },
+        {
+          "name": "executionKind",
+          "required": true,
+          "valueType": "enum",
+          "description": "Mastra execution topology",
+          "enumValues": [
+            "mastra-workflow",
+            "procedure-dag",
+            "controller-session"
+          ],
+          "semantic": {
+            "column": "Execution Kind",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 116,
+            "offset": 6258
+          }
+        },
+        {
+          "name": "featuredMcpTool",
+          "required": false,
+          "valueType": "string",
+          "description": "Optional MCP tool name exposed when published as a Featured Workflow",
+          "semantic": {
+            "column": "Featured MCP Tool",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 129,
+            "offset": 6717
+          }
+        },
+        {
+          "name": "id",
+          "required": true,
+          "valueType": "string",
+          "description": "Immutable workflow contract identity (e.g. WF-ARCHITECTURE-REVIEW)",
+          "pattern": "^WF-[A-Z0-9-]+$",
+          "semantic": {
+            "column": "Workflow ID",
+            "role": "identity"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 102,
+            "offset": 5849
+          }
+        },
+        {
+          "name": "name",
+          "required": true,
+          "valueType": "string",
+          "description": "Human-readable workflow name",
+          "minLength": 1,
+          "semantic": {
+            "column": "Workflow Name",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 107,
+            "offset": 6023
+          }
+        },
+        {
+          "name": "status",
+          "required": true,
+          "valueType": "enum",
+          "description": "Lifecycle status",
+          "enumValues": [
+            "draft",
+            "review",
+            "active",
+            "deprecated"
+          ],
+          "semantic": {
+            "column": "Status",
+            "role": "status",
+            "writable": true
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 112,
+            "offset": 6152
+          }
+        },
+        {
+          "name": "validationGates",
+          "required": true,
+          "valueType": "string[]",
+          "description": "Deterministic post-execution validation gate IDs",
+          "semantic": {
+            "column": "Validation Gates",
+            "role": "category"
+          },
+          "location": {
+            "filePath": "/Users/junwoobang/workflow/oa-sdk/examples/authoring-oa-sdk/agent-catalog/tsp/agent-catalog.tsp",
+            "line": 133,
+            "offset": 6880
+          }
+        }
+      ],
+      "proseSlots": [
+        {
+          "id": "procedureSummary",
+          "labels": [
+            "절차 요약",
+            "Procedure Summary"
+          ],
+          "column": "Procedure Summary",
+          "format": "text",
+          "required": true,
+          "writable": true,
+          "description": "Summary of deterministic stages, escalation, and HITL gates"
+        }
+      ],
+      "connectivity": {
+        "identityUniqueness": "workspace",
+        "sectionRefPolicy": "error",
+        "resourcePathPolicy": "error",
+        "proseLinkSync": "off"
+      },
+      "source": "pragma"
+    }
+  ],
+  "relations": [
+    {
+      "fromRecipeId": "agent-profile",
+      "fromModel": "AgentProfile",
+      "fieldPath": "inputSchemaPath",
+      "refKind": "resource",
+      "targetRecipeIds": [],
+      "required": true
+    },
+    {
+      "fromRecipeId": "agent-profile",
+      "fromModel": "AgentProfile",
+      "fieldPath": "outputSchemaPath",
+      "refKind": "resource",
+      "targetRecipeIds": [],
+      "required": true
+    },
+    {
+      "fromRecipeId": "agent-profile",
+      "fromModel": "AgentProfile",
+      "fieldPath": "skills",
+      "refKind": "section",
+      "targetRecipeIds": [
+        "skill-spec"
+      ],
+      "required": true
+    },
+    {
+      "fromRecipeId": "agent-profile",
+      "fromModel": "AgentProfile",
+      "fieldPath": "subagents",
+      "refKind": "section",
+      "targetRecipeIds": [
+        "agent-profile"
+      ],
+      "required": false
+    },
+    {
+      "fromRecipeId": "agent-profile",
+      "fromModel": "AgentProfile",
+      "fieldPath": "workflows",
+      "refKind": "section",
+      "targetRecipeIds": [
+        "workflow-contract"
+      ],
+      "required": true
+    },
+    {
+      "fromRecipeId": "service-exposure",
+      "fromModel": "ServiceExposure",
+      "fieldPath": "targetAgent",
+      "refKind": "section",
+      "targetRecipeIds": [
+        "agent-profile"
+      ],
+      "required": true
+    },
+    {
+      "fromRecipeId": "service-exposure",
+      "fromModel": "ServiceExposure",
+      "fieldPath": "targetWorkflows",
+      "refKind": "section",
+      "targetRecipeIds": [
+        "workflow-contract"
+      ],
+      "required": true
+    },
+    {
+      "fromRecipeId": "workflow-contract",
+      "fromModel": "WorkflowContract",
+      "fieldPath": "blueprintPath",
+      "refKind": "resource",
+      "targetRecipeIds": [],
+      "required": true
+    }
+  ],
+  "rootObserverRecipes": [
+    "service-exposure"
+  ],
+  "parseDiagnostics": [],
+  "irDigest": "b3:7d1a685254bd54c91f272dd0d0b2273ed6b6b7531c185626082559e625a07f02"
+}

@@ -1,0 +1,5 @@
+flowchart LR
+  char_profile["char-profile (CharacterProfile) | id: ^CHAR-[A-Z0-9-]+$ | prose: personalityMotivation"]
+  char_relation["char-relation (CharacterRelationship) [root-observer] | id: ^REL-[A-Z0-9-]+$ | prose: relationNarrative"]
+  char_relation -->|"fromCharacter (section)"| char_profile
+  char_relation -->|"toCharacter (section)"| char_profile

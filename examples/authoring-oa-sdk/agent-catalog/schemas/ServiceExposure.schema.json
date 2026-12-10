@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ServiceExposure",
+  "description": "Root-observer binding connecting MCP discovery contracts with ACP v2 session control.",
+  "type": "object",
+  "properties": {
+    "acpCapabilities": {
+      "description": "Negotiated ACP v2 capability object keys (e.g. session.resume, signals.steer, permission.bridge)",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "acpEnabled": {
+      "description": "Whether ACP v2 session control/observation is enabled",
+      "type": "boolean"
+    },
+    "acpProtocolVersion": {
+      "description": "Target ACP protocol revision (e.g. v2-preview)",
+      "type": "string",
+      "minLength": 1
+    },
+    "id": {
+      "description": "Immutable exposure binding identity (e.g. EXP-ARCH-REVIEW-GATEWAY)",
+      "type": "string",
+      "pattern": "^EXP-[A-Z0-9-]+$"
+    },
+    "mcpEnabled": {
+      "description": "Whether Mastra MCP server discovery/invocation is enabled",
+      "type": "boolean"
+    },
+    "mcpExposedTools": {
+      "description": "MCP tool names published for discovery and direct invocation",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "mcpTransport": {
+      "description": "MCP 2026-07-28 transport mode",
+      "type": "string",
+      "enum": [
+        "streamable-http",
+        "stdio"
+      ]
+    },
+    "name": {
+      "description": "Human-readable gateway binding name",
+      "type": "string",
+      "minLength": 1
+    },
+    "permissionBridgeMode": {
+      "description": "Approval policy bridging ACP session/request_permission to Mastra Tool Approval",
+      "type": "string",
+      "enum": [
+        "auto",
+        "hitl",
+        "permission-bridge"
+      ]
+    },
+    "status": {
+      "description": "Lifecycle status",
+      "type": "string",
+      "enum": [
+        "draft",
+        "review",
+        "active",
+        "deprecated"
+      ]
+    },
+    "targetAgent": {
+      "description": "Exposed AGENT-* identity",
+      "type": "string",
+      "pattern": "^AGENT-[A-Z0-9-]+$"
+    },
+    "targetWorkflows": {
+      "description": "Exposed WF-* identities callable directly via MCP",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "acpEnabled",
+    "acpProtocolVersion",
+    "id",
+    "mcpEnabled",
+    "mcpTransport",
+    "name",
+    "permissionBridgeMode",
+    "status",
+    "targetAgent",
+    "targetWorkflows"
+  ],
+  "additionalProperties": false
+}

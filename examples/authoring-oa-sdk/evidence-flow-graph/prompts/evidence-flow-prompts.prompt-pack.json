@@ -1,0 +1,40 @@
+{
+  "$schema": "../../spec-ops-agent-evals/schemas/prompt-pack.v1.schema.json",
+  "format": "md-meta-prompt-pack/v1",
+  "id": "evidence-flow-prompts",
+  "version": "1.0.0",
+  "title": "Evidence Flow Shared Prompt Pack",
+  "description": "Extends core-md-meta-pack with Evidence Flow port-wiring discipline and release-gate prose-link parity rules.",
+  "extendsPackId": "core-md-meta-pack",
+  "fragments": [
+    {
+      "id": "ef-port-contract-discipline",
+      "role": "system",
+      "title": "Evidence Flow Port Parity & Release-Gate Discipline",
+      "tags": ["evidence-flow", "ports", "release-gate"],
+      "content": "EVIDENCE FLOW PORT & BINDING DISCIPLINE:\n- Edge ports (`fromPort`, `toPort`) MUST match declared `inPorts`, `outPorts`, `sideInPorts`, or `sideEffectPorts` on the referenced `fromNode` / `toNode`.\n- Do NOT emit dead-end or unwired data ports: every `node` inPorts/outPorts (outside boundary ingress/egress terminals) should align with wired `ef-edge` connectors.\n- For `ef-evidence-binding`, keep `targetNodes` and `targetEdges` aligned with scenario bullets in `#### 검증 시나리오`."
+    }
+  ],
+  "templates": [
+    {
+      "id": "slot-fill-patch",
+      "description": "Evidence Flow slot-filling template combining core Axis-A/ref rules with port contract discipline",
+      "kind": "slot-fill",
+      "systemFragmentIds": [
+        "slot-fill-patch-contract",
+        "axis-a-ownership",
+        "section-ref-grounding",
+        "no-placeholder-policy",
+        "ef-port-contract-discipline"
+      ],
+      "userFragmentIds": [],
+      "bodyTemplate": "{{body}}"
+    }
+  ],
+  "langfusePromptMapping": {
+    "slot-fill-patch": {
+      "name": "evidence-flow/slot-fill-patch",
+      "label": "production"
+    }
+  }
+}

@@ -1,0 +1,124 @@
+{
+  "$schema": "../../spec-ops-agent-evals/schemas/procedure-blueprint.v1.schema.json",
+  "format": "md-meta-procedure-blueprint/v1",
+  "id": "evidence-flow-procedure",
+  "version": "1.0.0",
+  "title": "Evidence Flow Graph 4-Stage Slot-Filling Procedure",
+  "description": "4-stage topological procedure blueprint for filling Evidence Flow nodes, port-bound edges, stores/FSMs, and conformance evidence bindings with Axis-A prose ownership and strict Missing-Link Gate verification.",
+  "platform": {
+    "platformId": "evidence-flow-graph",
+    "platformKind": "evidence-flow-graph",
+    "docsSubdir": "docs",
+    "profileRelPath": "config/profile.json",
+    "schemasRelPath": "schemas",
+    "authoringMode": "hybrid",
+    "exportTargets": [
+      "scripts/project-evidence-flow.mjs",
+      "evidence-studio-cli"
+    ]
+  },
+  "defaultGateProfile": "authoring",
+  "promptPackId": "evidence-flow-prompts",
+  "defaultPromptRef": {
+    "packId": "evidence-flow-prompts",
+    "templateId": "slot-fill-patch"
+  },
+  "stages": [
+    {
+      "id": "stage-1-nodes",
+      "title": "Step 1 · Define Flow Nodes & Ports",
+      "description": "Complete core FlowNode metadata, typed input/output port declarations, and the Axis-A '역할 요약' (roleSummary) prose section for each node.",
+      "order": 1,
+      "dependsOn": [],
+      "targetRecipes": ["ef-node"],
+      "requiredSlots": {
+        "frontmatterPaths": ["flowModule", "owner"],
+        "sectionPaths": ["id", "dslName", "nodeKind", "status"],
+        "proseSlots": ["roleSummary"]
+      },
+      "contextSlice": {
+        "includeUpstreamEntities": false,
+        "includeSchemaSummary": true,
+        "maxUpstreamEntities": 24,
+        "upstreamFieldPaths": ["identity", "dslName", "nodeKind", "inPorts", "outPorts", "status"]
+      },
+      "approvalGate": "auto",
+      "qualityTier": "cost-first",
+      "maxEscalationAttempts": 2,
+      "instructions": "Define each node's dslName, nodeKind, active/draft status, and ports matching connected edges. Write 'roleSummary' via proseUpdates (never sectionSets)."
+    },
+    {
+      "id": "stage-2-edges",
+      "title": "Step 2 · Wire Directed Edges & Guards",
+      "description": "Bind directed dataflow/control/side-effect edges to valid upstream ef-node IDs and declared port names, plus write '전이 근거' (edgeRationale).",
+      "order": 2,
+      "dependsOn": ["stage-1-nodes"],
+      "targetRecipes": ["ef-edge"],
+      "requiredSlots": {
+        "frontmatterPaths": ["flowModule", "owner"],
+        "sectionPaths": ["id", "edgeKind", "fromNode", "fromPort", "toNode", "toPort", "transformOp", "status"],
+        "proseSlots": ["edgeRationale"]
+      },
+      "contextSlice": {
+        "includeUpstreamEntities": true,
+        "includeSchemaSummary": true,
+        "maxUpstreamEntities": 32,
+        "upstreamFieldPaths": ["identity", "dslName", "nodeKind", "inPorts", "outPorts", "sideEffectPorts", "status"]
+      },
+      "approvalGate": "hitl",
+      "qualityTier": "cost-first",
+      "maxEscalationAttempts": 2,
+      "instructions": "Select fromNode and toNode ONLY from existing ef-node IDs in candidateTargets/upstreamEntities, and align fromPort/toPort with declared node ports. Write 'edgeRationale' via proseUpdates."
+    },
+    {
+      "id": "stage-3-stores",
+      "title": "Step 3 · Specify State Stores & FSM Invariants",
+      "description": "Bind state stores and FSM registers to their owning ef-node, specify state transitions if fsm-register, and write '상태 불변식' (stateInvariants).",
+      "order": 3,
+      "dependsOn": ["stage-1-nodes", "stage-2-edges"],
+      "targetRecipes": ["ef-store-fsm"],
+      "requiredSlots": {
+        "frontmatterPaths": ["flowModule", "owner"],
+        "sectionPaths": ["id", "storeKind", "scope", "ownerNode", "status"],
+        "proseSlots": ["stateInvariants"]
+      },
+      "contextSlice": {
+        "includeUpstreamEntities": true,
+        "includeSchemaSummary": true,
+        "maxUpstreamEntities": 24,
+        "upstreamFieldPaths": ["identity", "nodeKind", "fromNode", "toNode", "status"]
+      },
+      "approvalGate": "auto",
+      "qualityTier": "cost-first",
+      "maxEscalationAttempts": 2,
+      "instructions": "Ensure ownerNode points to a valid ef-node and stateInvariants uses bullet list prose."
+    },
+    {
+      "id": "stage-4-evidence",
+      "title": "Step 4 · Bind Conformance Evidence & Scenarios",
+      "description": "Link purpose goals, test plans, and security conformance evidence to valid nodes and edges, plus write '검증 시나리오' (scenariosList) with release-gate prose-link parity.",
+      "order": 4,
+      "dependsOn": ["stage-1-nodes", "stage-2-edges", "stage-3-stores"],
+      "targetRecipes": ["ef-evidence-binding"],
+      "requiredSlots": {
+        "frontmatterPaths": ["flowModule", "owner"],
+        "sectionPaths": ["id", "bindingKind", "targetNodes", "sourceArtifact", "assuranceLevel", "verdict", "status"],
+        "proseSlots": ["scenariosList"]
+      },
+      "contextSlice": {
+        "includeUpstreamEntities": true,
+        "includeSchemaSummary": true,
+        "maxUpstreamEntities": 36,
+        "upstreamFieldPaths": ["identity", "title", "nodeKind", "edgeKind", "fromNode", "toNode", "status"]
+      },
+      "approvalGate": "hitl",
+      "qualityTier": "cost-first",
+      "maxEscalationAttempts": 2,
+      "instructions": "Ensure targetNodes and targetEdges contain only existing upstream IDs and mention those IDs or wiki links in 'scenariosList' bullets so release-gate prose-link parity passes."
+    }
+  ],
+  "metadata": {
+    "specDoc": "../PROCEDURE-BLUEPRINT-SPEC.md",
+    "owner": "evidence-flow/graph-ops"
+  }
+}

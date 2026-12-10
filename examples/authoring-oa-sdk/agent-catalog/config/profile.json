@@ -1,0 +1,124 @@
+{
+  "format": "md-meta-domain-profile/v1",
+  "id": "agent-catalog",
+  "name": "Mastra + ACP v2 + MCP Professional Agent Catalog",
+  "version": "1.0.0",
+  "description": "TypeSpec (.tsp) SSOT-derived Professional Agent, Skill, Workflow Contract, and ACP v2/MCP Service Exposure recipes with section-ref/resource-path grounding and Axis A prose ownership.",
+  "purpose": "Mastra Runtime(AgentController/Workflows/Skills/Workspace)와 ACP v2 + MCP 외부 인터페이스를 md-meta 문서 포맷으로 선언·검증·버전 관리하기 위한 범용 전문 에이전트 카탈로그 SSOT입니다.",
+  "owner": "platform/agent-orchestration",
+  "tags": [
+    "mastra",
+    "acp-v2",
+    "mcp",
+    "agent-catalog",
+    "md-meta",
+    "tsp-ssot"
+  ],
+  "schemas": {
+    "schemasDir": "../schemas",
+    "registry": "../schemas/registry.json",
+    "defaultSchemaId": "agent-profile",
+    "includeBuiltIns": false
+  },
+  "headingDefaults": {
+    "subheadings": "exclude",
+    "stripQuotes": true,
+    "format": "text",
+    "collectHeadingsBySchema": {
+      "agent-profile": {
+        "instructionsProse": {
+          "labels": [
+            "역할 및 판단 기준",
+            "Instructions & Judgment Criteria"
+          ],
+          "to": "instructionsProse",
+          "format": "text",
+          "required": true,
+          "writable": true,
+          "column": "Instructions"
+        },
+        "policyNotes": {
+          "labels": [
+            "금지 경계 및 승인 정책",
+            "Policy & Guardrails"
+          ],
+          "to": "policyNotes",
+          "format": "bullets",
+          "required": true,
+          "writable": true,
+          "column": "Policy Notes"
+        }
+      },
+      "service-exposure": {
+        "exposureNotes": {
+          "labels": [
+            "노출 및 매핑 규약",
+            "Exposure & Binding Notes"
+          ],
+          "to": "exposureNotes",
+          "format": "text",
+          "required": true,
+          "writable": true,
+          "column": "Exposure Notes"
+        }
+      },
+      "skill-spec": {
+        "methodProse": {
+          "labels": [
+            "수행 방법",
+            "Execution Method"
+          ],
+          "to": "methodProse",
+          "format": "text",
+          "required": true,
+          "writable": true,
+          "column": "Execution Method"
+        },
+        "verificationProse": {
+          "labels": [
+            "검증 기준",
+            "Verification Checklist"
+          ],
+          "to": "verificationProse",
+          "format": "bullets",
+          "required": true,
+          "writable": true,
+          "column": "Verification Checklist"
+        }
+      },
+      "workflow-contract": {
+        "procedureSummary": {
+          "labels": [
+            "절차 요약",
+            "Procedure Summary"
+          ],
+          "to": "procedureSummary",
+          "format": "text",
+          "required": true,
+          "writable": true,
+          "column": "Procedure Summary"
+        }
+      }
+    }
+  },
+  "checks": {
+    "consumerProfile": "authoring",
+    "strict": true
+  },
+  "projections": [
+    {
+      "id": "agent-catalog-graph-ir",
+      "name": "Compiled Read-Only agent-catalog Graph IR",
+      "kind": "json-ir",
+      "direction": "read-only",
+      "writableSlotsAllowed": false,
+      "schemaIds": [
+        "agent-profile",
+        "service-exposure",
+        "skill-spec",
+        "workflow-contract"
+      ],
+      "description": "Read-only normalized entity and relationship graph IR."
+    }
+  ]
+}

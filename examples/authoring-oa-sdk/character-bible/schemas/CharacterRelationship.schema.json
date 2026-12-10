@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CharacterRelationship",
+  "description": "Declares directed relationship edges between grounded CharacterProfile entities with narrative tension and Axis A story prose.",
+  "type": "object",
+  "properties": {
+    "fromCharacter": {
+      "description": "Source character identity (section-ref -> char-profile)",
+      "type": "string",
+      "pattern": "^CHAR-[A-Z0-9-]+$"
+    },
+    "id": {
+      "description": "Immutable relationship identity (e.g. REL-SERA-KAEL)",
+      "type": "string",
+      "pattern": "^REL-[A-Z0-9-]+$"
+    },
+    "relationKind": {
+      "description": "Semantic relationship kind",
+      "type": "string",
+      "enum": [
+        "ally",
+        "rival",
+        "mentor-student",
+        "family",
+        "betrayal"
+      ]
+    },
+    "status": {
+      "description": "Lifecycle status",
+      "type": "string",
+      "enum": [
+        "draft",
+        "review",
+        "active",
+        "archived"
+      ]
+    },
+    "tension": {
+      "description": "Current narrative tension intensity",
+      "type": "string",
+      "enum": [
+        "low",
+        "medium",
+        "high",
+        "critical"
+      ]
+    },
+    "toCharacter": {
+      "description": "Target character identity (section-ref -> char-profile)",
+      "type": "string",
+      "pattern": "^CHAR-[A-Z0-9-]+$"
+    }
+  },
+  "required": [
+    "fromCharacter",
+    "id",
+    "relationKind",
+    "status",
+    "tension",
+    "toCharacter"
+  ],
+  "additionalProperties": false
+}

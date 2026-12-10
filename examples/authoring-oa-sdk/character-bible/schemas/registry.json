@@ -1,0 +1,72 @@
+{
+  "format": "md-meta-recipe-registry/v1",
+  "source": "oa-sdk/examples/authoring-oa-sdk/character-bible/schemas",
+  "description": "TypeSpec (.tsp) SSOT-derived Character Profiles and Relationship Edges with Axis A prose ownership and section-ref integrity.",
+  "policy": {
+    "runtimeFetch": false,
+    "canonicalArtifacts": "examples/authoring-oa-sdk/character-bible/schemas",
+    "conflictPolicy": "override"
+  },
+  "entries": [
+    {
+      "id": "char-profile",
+      "version": "1.0.0",
+      "name": "Character Profile Recipe",
+      "description": "Declares canonical character identities, roles, archetypes, factions, traits, and Axis A personality/motivation prose.",
+      "purpose": "등장인물의 정체성·역할·소속·핵심 동기를 TypeSpec SSOT에서 파생한 md-meta 스키마 레시피로 고정하고 관계 간선의 참조 무결성을 보장합니다.",
+      "whenToUse": "새로운 인물 설정 카드를 작성하거나 캐릭터 상태·특성을 관리할 때 사용합니다.",
+      "canonicalId": "https://spec-platform.org/schemas/md-meta-recipes/char-profile.v1.json",
+      "file": "char-profile.recipe.json",
+      "sha256": "c312741406a4ef598fd2651372307094052a3e656d75f57441daf2f9a9650969",
+      "bytes": 4921,
+      "discriminators": [
+        "id",
+        "displayName",
+        "role"
+      ],
+      "filePatterns": [
+        "*cast*.md",
+        "*character*.md",
+        "*char-profile*.md"
+      ],
+      "tags": [
+        "character-bible",
+        "narrative",
+        "character",
+        "tsp-ssot"
+      ],
+      "owner": "narrative/character-bible-ops",
+      "updatedAt": "2026-12-10T00:00:00.000Z"
+    },
+    {
+      "id": "char-relation",
+      "version": "1.0.0",
+      "name": "Character Relationship Recipe",
+      "description": "Declares directed relationship edges between grounded CharacterProfile entities with narrative tension and Axis A story prose.",
+      "purpose": "인물 간 관계 간선(fromCharacter → toCharacter)을 section-ref로 검증해 존재하지 않는 인물 참조(dangling ref)를 차단합니다.",
+      "whenToUse": "두 캐릭터 간의 동맹·라이벌·사제·배신 관계를 정의하고 관계 서사를 작성할 때 사용합니다.",
+      "canonicalId": "https://spec-platform.org/schemas/md-meta-recipes/char-relation.v1.json",
+      "file": "char-relation.recipe.json",
+      "sha256": "48a10a099dece5457f18e0a12df4cd4430f70e23efb37790a72393a6ca8751cf",
+      "bytes": 4988,
+      "discriminators": [
+        "id",
+        "fromCharacter",
+        "toCharacter",
+        "relationKind"
+      ],
+      "filePatterns": [
+        "*relation*.md",
+        "*edge*.md"
+      ],
+      "tags": [
+        "character-bible",
+        "relationship",
+        "section-ref",
+        "tsp-ssot"
+      ],
+      "owner": "narrative/character-bible-ops",
+      "updatedAt": "2026-12-10T00:00:00.000Z"
+    }
+  ]
+}

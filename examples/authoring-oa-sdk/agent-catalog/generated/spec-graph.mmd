@@ -1,0 +1,10 @@
+flowchart LR
+  agent_profile["agent-profile (AgentProfile) | id: ^AGENT-[A-Z0-9-]+$ | prose: instructionsProse, policyNotes"]
+  service_exposure["service-exposure (ServiceExposure) [root-observer] | id: ^EXP-[A-Z0-9-]+$ | prose: exposureNotes"]
+  skill_spec["skill-spec (SkillSpec) | id: ^SKILL-[A-Z0-9-]+$ | prose: methodProse, verificationProse"]
+  workflow_contract["workflow-contract (WorkflowContract) | id: ^WF-[A-Z0-9-]+$ | prose: procedureSummary"]
+  agent_profile -->|"skills (section)"| skill_spec
+  agent_profile -->|"subagents (section)"| agent_profile
+  agent_profile -->|"workflows (section)"| workflow_contract
+  service_exposure -->|"targetAgent (section)"| agent_profile
+  service_exposure -->|"targetWorkflows (section)"| workflow_contract
