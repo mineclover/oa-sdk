@@ -12,14 +12,14 @@
 
 ---
 
-## 1. 현재 검증 완료 기준선 (2026-12-10 Round 1 통합 완료 스냅샷)
+## 1. 현재 검증 완료 기준선 (2026-12-10 Round 2 + Round 3 `S7` 통합 완료 스냅샷)
 
 | 검증 스위트 | 실행 커맨드 | 실측 결과 |
 | :--- | :--- | :--- |
-| **통합 CI 운영 게이트 (`T-12`)** | `pnpm run ci:ops-gate` | **31/31 ALL PASS** (123.6s: L1 TS 7/40, Rust 8/8, 4도메인+업스트림 핀, L2 8/44 + `ops:smoke` 7/7, `check:docs` 465+24, `check:api-index` 30p, 음성 1-byte 드리프트/변조 4/4 차단) |
+| **통합 CI 운영 게이트 (`T-12`)** | `pnpm run ci:ops-gate` | **31/31 ALL PASS** (L1 TS 7/40, Rust 8/8, 4도메인+업스트림 핀, L2 회귀 + `ops:smoke` 7/7, `check:docs` 465+24, `check:api-index` 30p, 음성 1-byte 드리프트/변조 4/4 차단) |
 | **L1 `@oa-sdk/authoring-kit`** | `pnpm --filter @oa-sdk/authoring-kit build && pnpm --filter @oa-sdk/authoring-kit run tsp:check && pnpm --filter @oa-sdk/authoring-kit typecheck && pnpm --filter @oa-sdk/authoring-kit test` | **7 스위트 / 40 테스트 PASS** (`T-04` TS↔Rust CAS 스트레스 · `T-05` Cloudflare `vault-edge` Workers 포함, 0 `.tsp` 드리프트) |
 | **L1 Rust `spec-vault-rs`** | `cargo test --manifest-path crates/spec-vault-rs/Cargo.toml` | **8 테스트 PASS** (`concurrent_cas_stress` 포함) |
-| **L2 `spec-ops-agent-evals` 오프라인 회귀** | `cd examples/authoring-oa-sdk/spec-ops-agent-evals && pnpm run typecheck && pnpm run test` | **8 스위트 / 44 테스트 PASS** (`T-06` `AgentController` 동적 로더 · `T-07` MCP 2026-07-28 게이트웨이 · Zero-LangChain 가드 포함) |
+| **L2 `spec-ops-agent-evals` 오프라인 회귀** | `cd examples/authoring-oa-sdk/spec-ops-agent-evals && pnpm run typecheck && pnpm run test` | **12 스위트 / 62 PASS (+3 optional skipped)** (`T-06` `AgentController` 로더 · `T-07` MCP 2026-07-28 · `T-08` ACP v2 Server Adapter · `T-09` `@mastra/acp` 브리지 · `T-10` Two-Store SQLite 재기동 HITL · `S7` Full-Stack E2E · Zero-LangChain 가드 포함) |
 | **라이브 멀티서버 + Vault DAG + 외부 4대 트랜스포트** | `cd examples/authoring-oa-sdk/spec-ops-agent-evals && pnpm run ops:smoke && pnpm run ops:vault:dag && pnpm run ops:transports` | **`ops:smoke` 7/7 PASS**, **`ops:vault:dag` 5/5 PASS** (Rust `draft/<runId>` → `gc --apply` → 2-부모 `main` 병합 + Langfuse `scores=18`), **`ops:transports` 6/6 PASS** (0 SKIP, Zero Root Pollution) |
 | **라이브 OpenAI `/v1/responses` + Langfuse Cloud** | `cd examples/authoring-oa-sdk/spec-ops-agent-evals && pnpm run ops:smoke:live` (및 4도메인 `pnpm run ops:live:domains`) | **`OP-5.1` PASS** (`gpt-6-luna`, `cost-first`, 17.8s, 4-게이트 PASS, HITL `suspend→completed`, Langfuse `VERIFIED` trace `c01704bd..`, `scores=4`) |
 | **저장소 문서 · API 정합성 게이트** | `pnpm run check:docs && pnpm run check:api-index` | **465 Markdown + 24 OAS OK**, **30개 패키지 API 인덱스 100% 정합** |
@@ -196,16 +196,16 @@ flowchart TB
 
     G1["통합 체크포인트 1 ✓ 완료<br/>ci:ops-gate 31/31 · ops:vault:dag 5/5 · ops:transports 6/6 · Round 2 deps 사전 설치"]
 
-    subgraph R2["Round 2 — 3세션 병렬 실행 (착수 준비 완료)"]
-        S4["S4: Track C (T-08)<br/>src/acp-v2-adapter/* (ACP v2 Server)"]
-        S5["S5: Track C (T-09)<br/>src/acp-client-bridge.ts (@mastra/acp 위임)"]
-        S6["S6: Track D (T-10)<br/>src/studio-storage.ts · studio-server.ts · studio-workflows.ts · procedure-dag-compiler.ts · slot-filler-workflow.ts"]
+    subgraph R2["Round 2 — 3세션 병렬 실행 (완료 · 커밋됨)"]
+        S4["S4: Track C (T-08) ✓ 완료<br/>src/acp-v2-adapter/* (ACP v2 Server)"]
+        S5["S5: Track C (T-09) ✓ 완료<br/>src/acp-client-bridge.ts (@mastra/acp 위임)"]
+        S6["S6: Track D (T-10) ✓ 완료<br/>src/studio-storage.ts · studio-server.ts · Two-Store SQLite HITL"]
     end
 
-    G2["통합 체크포인트 2<br/>ACP Server↔Client 실연결 준비 · Round 2 커밋"]
+    G2["통합 체크포인트 2 ✓ 완료<br/>12 스위트 검증 · 문서 3종 동기화 · origin/main 푸시"]
 
-    subgraph R3["Round 3 — 단독 통합 & 선택 리팩토링"]
-        S7["S7: Full-Stack 통합 E2E<br/>MCP 발견 → ACP v2 협업 → 검증 게이트 → Vault 커밋 → 재기동 복구"]
+    subgraph R3["Round 3 — 단독 통합 완료 & 선택 리팩토링 대기"]
+        S7["S7: Full-Stack 통합 E2E ✓ 완료<br/>tests/fullstack-orchestration-e2e.test.ts · 가이드 3종 동기화"]
         S8["S8: Track D (T-11 · 선택 단독)<br/>1,500줄+ 대형 파일 모듈 분할"]
     end
 

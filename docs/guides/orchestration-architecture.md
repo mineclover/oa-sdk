@@ -26,12 +26,15 @@ flowchart TB
     end
 
     subgraph L2["L2. 오케스트레이션 · Studio · Eval (examples/authoring-oa-sdk/spec-ops-agent-evals/)"]
-        subgraph L2P["프로덕션 경로 (Zero @langchain/* · /v1/responses)"]
+        subgraph L2P["프로덕션 경로 (Zero @langchain/* · /v1/responses · Async Only)"]
             WR["workspace-registry.ts · studio-ui.ts<br/>동적 도메인 레지스트리 · UI 뷰 분리"]
+            CAT["agent-catalog-loader.ts · mastra-mcp-gateway.ts<br/>md-meta 동적 로더 · AgentController · MCP 2026-07-28"]
+            ACP["acp-v2-adapter/* · acp-client-bridge.ts<br/>ACP v2 STDIO 서버 · @mastra/acp 외부 위임 브리지"]
             DAG["procedure-dag-compiler.ts<br/>Mastra .then/.parallel/.branch + HITL + SpecVault"]
             SW["studio-workflows.ts · slot-filler-workflow.ts · recipe-studio.ts<br/>authorDocument / createRecipe / SlotFilling (.dountil)"]
+            ST["studio-storage.ts<br/>Two-Store Locking (LibSQLStore + node:sqlite)"]
             RUN["aisdk-runner.ts / mastra-runner.ts · authoring-eval-core.ts<br/>Vercel AI SDK v7 + Mastra (ModelMessage)"]
-            SRV["studio-server.ts<br/>UIMessageStream SSE · /api/studio/* · Pins · SSE Proxy"]
+            SRV["studio-server.ts<br/>UIMessageStream SSE · /api/studio/* · Pins · SSE Proxy · Restart HITL"]
         end
         subgraph L2E["프레임워크 비교 Eval 하네스 (격리 계층)"]
             EV["cli.ts · orchestration.ts · shared-llm.ts<br/>direct / langchain / langgraph / omp · Langfuse"]
@@ -39,7 +42,7 @@ flowchart TB
     end
 
     subgraph L3["L3. 도메인 워크스페이스 & 외부 엔진 · 클라우드"]
-        DOM["도메인 워크스페이스<br/>spec-ops · evidence-flow-graph · character-bible · custom"]
+        DOM["도메인 워크스페이스<br/>spec-ops · evidence-flow-graph · character-bible · agent-catalog · custom"]
         EXT["외부 계약/실행 엔진<br/>spec-management-platform · ttsc-doc · novel-engine-ts · google-tools · bun-graph-db"]
         CLOUD["외부 서비스<br/>OpenAI /v1/responses · Langfuse Cloud · Spec Vault HTTP / Cloudflare DO+R2"]
     end
@@ -64,7 +67,7 @@ flowchart TB
 | :--- | :--- | :--- | :--- |
 | **`@oa-sdk/authoring-kit`** (L1 TS 코어) | [package.json](../../packages/authoring-kit/package.json) | **`@oa-sdk/codegen` (`workspace:*`)**, **`zod` (`^4.6.7`)** 2개 + Node 26 내장 `node:sqlite` | `@mastra/core`, `ai`, `@langchain/*`, OpenAI SDK에 **완전 비의존**. `./vault-edge`는 `node:*`·`Buffer`마저 0개 |
 | **`spec-vault-rs`** (L1 Rust Data-Plane, 선택) | [Cargo.toml](../../crates/spec-vault-rs/Cargo.toml) | `axum`, `blake3`, `rusqlite`(bundled), `zstd`, `rayon`, `tokio`, `reqwest`(`rustls-tls`) | Stage-1 `.tsp` 프론트엔드(TS `@typespec/compiler`)를 복제하지 않고 `authoring-tsp-ir/v1` · `.spec-vault/` · `spec-vault-sync/v1`만 비트 일치 공유 |
-| **`spec-ops-agent-evals` 프로덕션 경로** (L2) | [package.json](../../examples/authoring-oa-sdk/spec-ops-agent-evals/package.json) | `@mastra/core@^1.89.0`, `ai@^7.1.4`, `@ai-sdk/openai@^4.0.133`, `@langfuse/{client,otel,tracing}@^6.2.0`, `@opentelemetry/*`, `zod@^4.6.7` | **Zero `@langchain/*` 임포트**, **Zero `../../spec-ops/src/model-routing` 우회 임포트**, 레거시 `provider.chat(` 호출 금지 (`studio-pipeline.test.ts`에서 자동 회귀 차단) |
+| **`spec-ops-agent-evals` 프로덕션 경로** (L2) | [package.json](../../examples/authoring-oa-sdk/spec-ops-agent-evals/package.json) | `@mastra/core@^1.89.0`, **`@mastra/acp@^0.4.5`**, **`@mastra/libsql@^1.34.0`**, `ai@^7.1.4`, `@ai-sdk/openai@^4.0.133`, `@langfuse/{client,otel,tracing}@^6.2.0`, `@opentelemetry/*`, `zod@^4.6.7`, Node 26 내장 `node:sqlite` | **Zero `@langchain/*` 임포트**, **Zero `../../spec-ops/src/model-routing` 우회 임포트**, 레거시 `provider.chat(` · 동기 `execFileSync` · deprecated `startSSE` 호출 금지, **`@libsql/client` 직접 임포트 금지**, 실시간 상태의 `md-meta` 역기록 금지 (`studio-pipeline.test.ts` 및 E2E 테스트에서 회귀 차단) |
 | **`spec-ops-agent-evals` Eval 비교 경로** (L2) | [shared-llm.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/shared-llm.ts) | `@langchain/{core,langgraph,openai}`, `@langfuse/langchain` (프로덕션 경로와 모듈 분리) | LangChain/LangGraph/Direct/`omp` 비교 실행 전용. 프로덕션 `studio-server`·`mastra-runner`·`aisdk-runner`에서 임포트 금지 |
 | **외부 CLI / MCP / 검증 엔진** (L3) | 환경변수 오버라이드 가능 | `spec-platform` CLI, `ttsc-doc`, `novel-engine-ts`(CLI 3종·MCP 3종), `google-tools`(`md-workbench`, `pin.json` `65840c0` 84/84) | **Zero Root Pollution**: `novel-engine-ts/`·`google-tools/` 루트 직접 쓰기 차단(임시 디렉터리 또는 `artifacts/runs/<runId>/`만 허용) |
 
@@ -86,6 +89,14 @@ flowchart TB
    - HTML/CSS/클라이언트 스크립트 렌더링을 HTTP 라우터([studio-server.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/studio-server.ts))에서 분리하고, 워크스페이스 목록을 `GET /api/studio/workspaces`로 동적 로드합니다.
 5. **환경변수 기반 외부 경로 분리**:
    - [pins.ts](../../packages/authoring-kit/src/pins.ts), [transports.ts](../../packages/authoring-kit/src/transports.ts), [recipe-studio.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/recipe-studio.ts), [env-loader.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/env-loader.ts)의 외부 저장소/CLI 경로는 모두 환경변수(`NOVEL_ENGINE_ROOT`, `GOOGLE_TOOLS_ROOT`, `GOOGLE_TOOLS_PIN_PATH`, `SPEC_MANAGEMENT_PLATFORM_ROOT`, `SPEC_PLATFORM_CLI_PATH`, `MD_META_CORE_ENTRY`, `LANGFUSE_ENV_CANDIDATES`)로 오버라이드할 수 있습니다.
+6. **동적 에이전트 카탈로그 · MCP 2026-07-28 게이트웨이 분리 ([agent-catalog-loader.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/agent-catalog-loader.ts) · [mastra-mcp-gateway.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/mastra-mcp-gateway.ts))**:
+   - `loadAgentCatalog()`가 비동기 `execFileAsync` (`spec-platform meta query --json`)로 `agent-catalog/docs/*.md`의 `skill-spec` · `workflow-contract` · `agent-profile` · `service-exposure`를 읽기 전용 로드하고, `CatalogAgentRuntime`이 Mastra `Agent` + `Workspace<LocalFilesystem>` + `AgentController<CatalogControllerState>`를 정책 격리 상태로 바인딩합니다.
+   - `AgentBindingRegistry` 및 `MastraAgentCatalogMcpServer`(`MCPServerBase`, `mcpVersion: 2`, `protocolVersion: '2026-07-28'`)가 `list_agents` · `get_agent` · `call_agent` · 추천 워크플로 도구(`run_architecture_review`)를 Streamable HTTP / STDIO로 노출합니다(`startSSE` 미사용).
+7. **ACP v2 서버 어댑터 & 외부 ACP 위임 브리지 격리 ([acp-v2-adapter/index.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/acp-v2-adapter/index.ts) · [acp-client-bridge.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/acp-client-bridge.ts))**:
+   - `src/acp-v2-adapter/`(`protocol-handler.ts`, `session-mapper.ts`, `event-mapper.ts`, `entity-replay-manager.ts`, `permission-bridge.ts`, `cli.ts`)가 `@mastra/core/agent-controller` · `@mastra/core/signals` 위에서 JSON-RPC 2.0 STDIO 서버와 4대 의미 불변식을 격리 구현합니다.
+   - `acp-client-bridge.ts`는 `@mastra/acp@^0.4.5`(`AcpAgent`, `createACPTool`)를 `AgentDelegationBridge`(`protocol: 'acp-v2'`) 및 `createCompositeAgentDelegationBridge`로 감싸며, `ProcedureDagRuntime`이 `read-only` `LocalFilesystem` 격리·요청 권한 차단(`onPermissionRequest`)·결정적 스키마 검증(`review-result.schema.json`)을 강제하도록 연결합니다.
+8. **이중 저장소 잠금 규칙(Two-Store Locking) 기반 영속 스토리지 ([studio-storage.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/studio-storage.ts))**:
+   - `storagePath`가 지정되면 Mastra `MastraCompositeStore`(`workflows`, `memory`)는 `@mastra/libsql@^1.34.0` `LibSQLStore`(`file:<absPath>`)가 단독 점유하고, Studio 실행 인덱스(`studio_runs` 테이블)는 Node 내장 `node:sqlite` `DatabaseSync`가 전용 동반 파일 `<absPath>.studio.db`(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;`)로 분리 관리하여 동일 `.db` 파일 동시 오픈으로 인한 `SQLITE_BUSY`를 원천 차단합니다(`@libsql/client` 직접 임포트 없음). `storagePath` 미지정 또는 `':memory:'`일 때는 `InMemoryStore` + 메모리 `Map`을 사용합니다.
 
 ---
 

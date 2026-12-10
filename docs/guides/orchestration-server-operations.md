@@ -4,6 +4,7 @@ Studio 오케스트레이션 서버, Spec Vault 원격 동기화 서버(TypeScri
 
 - 시스템 구조 · 의존성 경계: [오케스트레이션 시스템 아키텍처](./orchestration-architecture.md)
 - 에이전트 실행 · HITL · DAG 운영: [오케스트레이션 에이전트 운영 가이드](./orchestration-agent-operations.md)
+- Mastra + ACP v2 + MCP + `md-meta` 개념 정본: [Mastra + ACP v2 + MCP + `md-meta` 개념 정본](./orchestration-mastra-acp-md-meta.md)
 - Spec Vault 프로토콜 상세: [Spec Vault & Workspace Scanner](./spec-vault-vcs.md) · [Rust Data-Plane (`spec-vault-rs`)](../../crates/spec-vault-rs/README.md)
 
 ---
@@ -49,11 +50,13 @@ cargo build --manifest-path ../../../crates/spec-vault-rs/Cargo.toml
 
 | 서버 | 역할 | 기본 바인딩 | 권장 동시 포트 | 기동 명령 |
 | :--- | :--- | :--- | :--- | :--- |
-| **Studio 오케스트레이션 서버** | Mastra 워크플로·DAG 실행, AI SDK v7 `UIMessageStream` SSE, HITL 승인 UI/API, 핀 검증, Meeting SSE 프록시 | `127.0.0.1:8788` (CLI `--port` 지원) | **`8788`** | `cd examples/authoring-oa-sdk/spec-ops-agent-evals && pnpm run studio:serve -- --port 8788` |
+| **Studio 오케스트레이션 서버** | Mastra 워크플로·DAG 실행, AI SDK v7 `UIMessageStream` SSE, HITL 승인 UI/API, 핀 검증, Meeting SSE 프록시, 영속 SQLite 재기동 복구 | `127.0.0.1:8788` (`--host`, `--port`, `--storage-path`, `--vault-dir`) | **`8788`** | `cd examples/authoring-oa-sdk/spec-ops-agent-evals && pnpm run studio:serve -- --port 8788 --storage-path .studio/studio.db --vault-dir ../agent-catalog` |
 | **Spec Vault HTTP 서버 (TS)** | `.spec-vault` 원격 동기화 서버(`spec-vault-sync/v1`, CAS Ref + BLAKE3 블롭) | `127.0.0.1:8788` (`--host`, `--port`, `--auth-env`) | **`8789`** | `node packages/authoring-kit/dist/cli/index.js vault serve --vault-dir <dir>/.spec-vault --host 127.0.0.1 --port 8789 --auth-env VAULT_TOKEN` |
 | **Spec Vault HTTP 서버 (Rust 대안)** | 고동시성 `axum` 무잠금 블롭 서버 (TS와 100% 프로토콜 호환) | `127.0.0.1:8788` | **`8789`** (TS 대체) | `crates/spec-vault-rs/target/debug/spec-vault serve --vault-dir <dir>/.spec-vault --host 127.0.0.1 --port 8789 --json` |
+| **Mastra MCP 2026-07-28 서버** | `MastraAgentCatalogMcpServer` (`mcpVersion: 2`, `list_agents` · `get_agent` · `call_agent` · 추천 워크플로) | Streamable HTTP `127.0.0.1:<port>/mcp` (`port: 0` 권장) 또는 STDIO | **`0` (임시 포트)** / STDIO | `startMastraMcpHttpServer({ gateway, port: 0 })` 또는 `startMastraMcpStdioServer({ gateway })` |
+| **ACP v2 Adapter STDIO 서버** | JSON-RPC 2.0 STDIO 서버 (`src/acp-v2-adapter/cli.ts`: `initialize` · `session/new` · `session/resume` · `session/prompt` · `session/cancel` · `session/close`) | 없음 (STDIO NDJSON, 로그는 `stderr`) | — | `cd examples/authoring-oa-sdk/spec-ops-agent-evals && node --import tsx src/acp-v2-adapter/cli.ts --agent-id AGENT-ARCHITECTURE-REVIEWER` |
 | **Meeting Dashboard SSE 업스트림** | Studio `/api/studio/meeting-events/proxy`가 릴레이하는 루프백 SSE 원본 | `http://127.0.0.1:4173` | **`4173`** | 외부 `meeting-cli dashboard` 실행 (비루프백 URL은 HTTP `400` 차단) |
-| **STDIO MCP 서버** | `novel-mcp` · `writing-mcp` · `meeting-mcp` · `spec-vault mcp` | 없음 (STDIO) | — | DAG `mcp-agent-step`이 단계별 격리 기동/종료, 또는 `spec-vault mcp --workspace <dir>` |
+| **STDIO MCP 도구 서버** | `novel-mcp` · `writing-mcp` · `meeting-mcp` · `spec-vault mcp` | 없음 (STDIO) | — | DAG `mcp-agent-step`이 단계별 격리 기동/종료, 또는 `spec-vault mcp --workspace <dir>` |
 
 ---
 
@@ -66,22 +69,36 @@ cargo build --manifest-path ../../../crates/spec-vault-rs/Cargo.toml
 lsof -iTCP:8788,8789 -sTCP:LISTEN || echo "8788/8789 free"
 
 cd examples/authoring-oa-sdk/spec-ops-agent-evals
-pnpm run studio:serve -- --port 8788
-# [studio] Listening on http://127.0.0.1:8788 (langfuse=true, modelPolicy=cost-first)
 
-# 상태 · 등록 워크스페이스 · 업스트림 핀 확인
+# (개발·일회성) 기본 인메모리 기동
+pnpm run studio:serve -- --port 8788
+# [studio] Listening on http://127.0.0.1:8788 (langfuse=true, persistentStorage=false, vault=false, modelPolicy=cost-first)
+
+# (프로덕션·재기동 안전 HITL) 영속 SQLite Storage + SpecVault 연결 기동
+pnpm run studio:serve -- \
+  --host 127.0.0.1 \
+  --port 8788 \
+  --storage-path .studio/studio.db \
+  --vault-dir /abs/path/to/workspace
+# [studio] Listening on http://127.0.0.1:8788 (langfuse=true, persistentStorage=true, vault=true, modelPolicy=cost-first)
+
+# 상태(persistentStorage 플래그 포함) · 등록 워크스페이스 · 업스트림 핀 · 영속 실행 목록 확인
 curl -s http://127.0.0.1:8788/api/studio/health
 curl -s http://127.0.0.1:8788/api/studio/workspaces
 curl -s http://127.0.0.1:8788/api/studio/pins
+curl -s http://127.0.0.1:8788/api/studio/runs
 ```
 
-- 브라우저에서 `http://127.0.0.1:8788/`에 접속하면 Zero-Build Studio 콘솔([studio-ui.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/studio-ui.ts))이 열리며, `GET /api/studio/workspaces`로 등록된 워크스페이스(`spec-ops`, `evidence-flow-graph`, `character-bible`, 커스텀)를 자동 로드합니다.
+- CLI 플래그는 `--flag value`와 `--flag=value` 형식을 모두 지원합니다(`--port`, `--host`, `--storage-path`, `--vault-dir`).
+- `--vault-dir`은 워크스페이스 루트(`<dir>`, 내부 `.spec-vault/` 자동 열기·초기화) 또는 `.spec-vault` 디렉터리 경로(`basename === '.spec-vault'` 자동 감지) 모두 허용하며, 초기화된 `SpecVaultManager`가 `ProcedureDagRuntime`에 자동 연결됩니다.
+- `GET /api/studio/health`는 `status`, `engine`, `defaultQualityMode`, `langfuseEnabled`, `persistentStorage` (`boolean`), `activeRuns`, `workspaces`를 반환합니다.
+- 브라우저에서 `http://127.0.0.1:8788/`에 접속하면 Zero-Build Studio 콘솔([studio-ui.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/studio-ui.ts))이 열리며, `GET /api/studio/workspaces`로 등록된 워크스페이스(`spec-ops`, `evidence-flow-graph`, `character-bible`, `agent-catalog`, 커스텀)를 자동 로드합니다.
 
 ### 3.2 전체 HTTP / `UIMessageStream` SSE 엔드포인트
 
 | 분류 | Method & Path | 설명 |
 | :--- | :--- | :--- |
-| **UI · 헬스** | `GET /` · `GET /api/studio/health` | Studio HTML 콘솔 · 엔진(`mastra+ai-sdk-v7`)/품질 정책/Langfuse/활성 워크스페이스 조회 |
+| **UI · 헬스** | `GET /` · `GET /api/studio/health` | Studio HTML 콘솔 · 엔진(`mastra+ai-sdk-v7`)/품질 정책/Langfuse/`persistentStorage`/활성 워크스페이스 조회 |
 | **워크스페이스 · 카탈로그** | `GET /api/studio/workspaces` | 등록된 도메인 워크스페이스 메타데이터 목록 조회 |
 | **워크스페이스 · 카탈로그** | `GET /api/studio/recipes?workspace=<id>` | 워크스페이스 레시피 카탈로그 및 Layer 1.5 수집 헤딩 조회 |
 | **워크스페이스 · 카탈로그** | `GET /api/studio/graph?workspace=<id>` | `meta graph` 및 2계층 미싱링크 리포트 + Mermaid 조회 |
@@ -94,15 +111,25 @@ curl -s http://127.0.0.1:8788/api/studio/pins
 | **스트리밍 실행** | `POST /api/studio/recipes/stream` | `createRecipe` 마커 프로필 작성 → `sync-marker` 검증 → 샘플 스캐폴드 → HITL `suspend` 스트리밍 |
 | **스트리밍 실행** | `POST /api/studio/procedures/run/stream` | 청사진 전체 DAG(`.then`/`.parallel`/`.branch` + 4대 트랜스포트) 스트리밍 실행 |
 | **스트리밍 실행** | `POST /api/studio/stages/fill/stream` | `mode: "llm" \| "manual"` 단일 단계 슬롯 필링 스트리밍 |
-| **실행 조회 · HITL 재개** | `GET /api/studio/runs` · `GET /api/studio/runs/:runId` | 실행 목록 및 상세(`suspendPayload`, `finalResult`) 조회 |
-| **실행 조회 · HITL 재개** | `POST /api/studio/runs/:runId/resume` | `authorDocument` / `createRecipe` HITL 승인·반려(`{ approved, commitToTarget, reviewerNote }`) |
-| **실행 조회 · HITL 재개** | `POST /api/studio/procedures/runs/:runId/resume` | 일시 정지된 DAG HITL 단계 승인·반려 후 후속 단계 완료 및 원자적 커밋 |
-| **실행 조회 · HITL 재개** | `POST /api/studio/stages/runs/:runId/resume` | 단일 단계 슬롯 필링 HITL 승인·반려 및 원자적 커밋 |
+| **실행 조회 · HITL 재개** | `GET /api/studio/runs` · `GET /api/studio/runs/:runId` | 4종 런타임(`author`, `recipe`, `procedure-stage`, `procedure-dag`) 및 `studioStorage`(`studio_runs`) 통합 조회 (재기동 후에도 `suspended`/`completed` 복원 조회) |
+| **실행 조회 · HITL 재개** | `POST /api/studio/runs/:runId/resume` | `authorDocument` / `createRecipe` HITL 승인·반려(`{ approved, commitToTarget, reviewerNote }`, 재기동 복구 포함) |
+| **실행 조회 · HITL 재개** | `POST /api/studio/procedures/runs/:runId/resume` | 일시 정지된 DAG HITL 단계 승인·반려 후 후속 단계 완료 및 원자적 커밋 (재기동 후 `studioStorage`에서 블루프린트·`preSuspendByStage` 복구 및 `SpecVault` `main` 병합 지원) |
+| **실행 조회 · HITL 재개** | `POST /api/studio/stages/runs/:runId/resume` | 단일 단계 슬롯 필링 HITL 승인·반려 및 원자적 커밋 (재기동 복구 포함) |
 
-### 3.3 운영 제약 및 영속화 전략
+### 3.3 영속 SQLite Storage & 재기동 안전 HITL (구현·검증 완료)
 
-1. **`InMemoryStore` 휘발성**: CLI 직접 기동 시 Mastra 런 상태는 메모리에 보관되므로 **서버 재기동 시 미승인 `runId` 핸들이 소실됩니다(`404 Run not found`).** 장시간 대기하는 HITL 초안은 `ProcedureDagRuntime`에 `vault: SpecVaultManager`를 연결해 `suspend` 시 `draft/<runId>` 브랜치로 자동 체크포인트 커밋하세요.
-2. **커스텀 도메인 워크스페이스 추가**: 기본 내장 워크스페이스는 `spec-ops`, `evidence-flow-graph`, `character-bible` 3종이며, 외부 도메인은 `createSpecOpsStudioRuntime({ workspaceDirs: { 'my-domain': '/abs/path' } })`로 등록하면 Studio·SlotFiller·DAG 런타임 전체에 자동 전파됩니다.
+1. **Two-Store Locking 영속 아키텍처 ([studio-storage.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/studio-storage.ts))**:
+   - `--storage-path`를 생략하거나 `':memory:'`로 지정하면 `InMemoryStore` + 메모리 `Map`(`isPersistent: false`)으로 기동합니다.
+   - `--storage-path <abs-or-rel-db-path>`를 지정하면 **이중 저장소 잠금 규칙(Zero `SQLITE_BUSY`)**에 따라 저장소를 분리합니다:
+     - Mastra 워크플로/메모리 상태(`MastraCompositeStore`): `@mastra/libsql@^1.34.0` `LibSQLStore`가 `file:<absPath>`를 단독 점유합니다(`@libsql/client` 직접 임포트 금지).
+     - Studio 실행 인덱스(`studio_runs` 테이블): Node 26 내장 `node:sqlite`(`DatabaseSync`)가 전용 동반 파일 `<absPath>.studio.db`(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;`)로 관리합니다.
+   - 두 엔진이 동일한 `.db` 파일을 동시에 열지 않으므로 경합 잠금(`SQLITE_BUSY`) 없이 모든 4종 런타임(`author`, `recipe`, `procedure-stage`, `procedure-dag`)의 상태·스냅샷이 영속화됩니다.
+2. **서버 재기동 후 HITL 복구 절차 (`GET /api/studio/runs/:runId` → `POST .../resume`)**:
+   - 서버가 `suspended` 상태에서 종료되더라도 `isPersistent: true`일 때는 `dispose()`가 미완료 `suspended` 실행의 `tempRoot`/`stagedDir`을 삭제하지 않고 보존합니다.
+   - 동일 `--storage-path`(및 필요 시 `--vault-dir`)로 Studio를 재기동하면 `GET /api/studio/runs/:runId`에서 `status: "suspended"`와 `suspendPayload`가 즉시 조회됩니다.
+   - `POST /api/studio/procedures/runs/:runId/resume` 호출 시 `ProcedureDagRuntime.resumeProcedureDag(runId, resumeData, serviceOverrides?)`가 `studioStorage`에서 블루프린트, `suspendedStepPath`, `preSuspendByStage` 캐시를 재수화하고 `resumeData.commitToTarget ?? state.commitToTarget`을 전파해 후속 단계 완료 및 `SpecVault` `main` 2-부모 병합 커밋을 완결합니다.
+   - 재기동 후 후속 단계가 외부 트랜스포트 브리지(`agent-delegate`, `cli-json-step`, `mcp-agent-step`, `pm-dispatch-eval`)를 실행해야 할 경우 `ProcedureDagRuntimeConfig` 또는 `resumeProcedureDag(..., serviceOverrides)`에 `agentBridge`, `cliBinaryPaths`, `mcpServerPaths`, `pmBridge`, `pmProducer`, `vault`를 주입합니다([studio-persistence-hitl.test.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/tests/studio-persistence-hitl.test.ts) 검증 완료).
+3. **커스텀 도메인 워크스페이스 추가**: 기본 내장 워크스페이스는 `spec-ops`, `evidence-flow-graph`, `character-bible`, `agent-catalog`이며, 외부 도메인은 `createSpecOpsStudioRuntime({ workspaceDirs: { 'my-domain': '/abs/path' } })`로 등록하면 Studio·SlotFiller·DAG 런타임 전체에 자동 전파됩니다.
 
 ---
 
@@ -133,3 +160,63 @@ node packages/authoring-kit/dist/cli/index.js vault gc --workspace examples/auth
 
 - **Cloudflare Workers / Durable Objects 배포**: `@oa-sdk/authoring-kit/vault-edge`의 `createCloudflareDurableObjectVault` / `createCloudflareVaultWorker`로 Node 프로세스 없이 동일 `spec-vault-sync/v1` 서버를 엣지에 배포할 수 있습니다([Spec Vault 가이드 6절](./spec-vault-vcs.md#6-3-런타임-이식-포트--bun-graph-db-시맨틱-그래프-투영)).
 - **Rust 서버 전환 & 팩파일 백업**: 동시 푸시 부하가 크거나 `zstd` 바이너리 백업(`spec-vault pack`/`unpack`)이 필요할 때는 동일 `.spec-vault/`에 대해 `spec-vault serve --port 8789`로 대체합니다.
+
+---
+
+## 5. MCP 2026-07-28 게이트웨이 (`MastraAgentCatalogMcpServer`) & ACP v2 STDIO 어댑터 (`acp-v2-adapter`)
+
+### 5.1 `MastraAgentCatalogMcpServer` (Streamable HTTP / STDIO)
+
+[mastra-mcp-gateway.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/mastra-mcp-gateway.ts)는 `agent-catalog/docs/*.md`의 `service-exposure`(`EXP-*`, `mcpEnabled: true`) 계약을 읽어 Mastra `@mastra/core/mcp` `MCPServerBase`(`mcpVersion: 2`, `protocolVersion: '2026-07-28'`)로 노출합니다. 레거시 `startSSE`는 구현하지 않으며 거부합니다.
+
+- **노출 도구**: `list_agents` · `get_agent` · `call_agent` 및 Bound `WF-*` 레코드의 `featuredMcpTool`(예: `run_architecture_review`).
+- **Streamable HTTP 기동 (`port: 0` 권장)**:
+  ```ts
+  import { loadMastraMcpGateway, startMastraMcpHttpServer } from './src/mastra-mcp-gateway.js'
+
+  const gateway = await loadMastraMcpGateway({
+    catalogDir: '../agent-catalog',
+    model, // 또는 modelByAgentId
+  })
+  const mcpServer = await startMastraMcpHttpServer({
+    gateway,
+    host: '127.0.0.1',
+    port: 0,
+    httpPath: '/mcp',
+  })
+  // mcpServer.endpointUrl -> http://127.0.0.1:<port>/mcp
+  ```
+- **STDIO 기동**:
+  ```ts
+  import { loadMastraMcpGateway, startMastraMcpStdioServer } from './src/mastra-mcp-gateway.js'
+
+  const gateway = await loadMastraMcpGateway({ catalogDir: '../agent-catalog', model })
+  const stdioTransport = await startMastraMcpStdioServer({ gateway })
+  ```
+
+### 5.2 `acp-v2-adapter` STDIO 서버 ([cli.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/acp-v2-adapter/cli.ts))
+
+`@mastra/acp@^0.4.5` (`AcpAgent`) 또는 표준 JSON-RPC 2.0 ACP v2 클라이언트가 서브프로세스로 스폰하는 STDIO NDJSON 서버입니다. **표준 출력(`stdout`)은 순수 NDJSON 프레임만 전송**하며 모든 진단 로그는 `stderr`로만 기록합니다.
+
+```bash
+cd examples/authoring-oa-sdk/spec-ops-agent-evals
+
+# 1. 라이브 OpenAI 모델 연결 + 영속 LibSQLStore 스레드 저장 기동
+node --import tsx src/acp-v2-adapter/cli.ts \
+  --catalog-dir ../agent-catalog \
+  --agent-id AGENT-ARCHITECTURE-REVIEWER \
+  --storage-path .studio/acp-threads.db
+
+# 2. 오프라인 결정적 검증 모드 (--mock-mode / OA_ACP_V2_MOCK_MODE)
+node --import tsx src/acp-v2-adapter/cli.ts \
+  --catalog-dir ../agent-catalog \
+  --agent-id AGENT-ARCHITECTURE-REVIEWER \
+  --mock-mode permission-then-review
+```
+
+| CLI 플래그 / 환경변수 | 기본값 | 설명 |
+| :--- | :--- | :--- |
+| `--catalog-dir <path>` (`AGENT_CATALOG_DIR`) | 내장 `agent-catalog` 경로 | `md-meta` 에이전트 카탈로그 디렉터리 지정 |
+| `--agent-id <id>` | 첫 활성 `acp.enabled` 바인딩 | `session/new`에서 `agentId` 생략 시 사용할 기본 에이전트 |
+| `--storage-path <path>` | `InMemoryStore` (`:memory:`) | 지정 시 `@mastra/libsql` `LibSQLStore`(`file:<absPath>`)로 스레드 메시지 영속화 |
+| `--mock-mode <mode>` (`OA_ACP_V2_MOCK_MODE`) | 미설정(라이브 모델) | 오프라인 `MockLanguageModelV3` 모드: `valid-review` \| `permission-then-review` \| `invalid-review` \| `mutate-attempt` |
