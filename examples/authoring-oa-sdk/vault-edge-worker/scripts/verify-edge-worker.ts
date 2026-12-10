@@ -4,7 +4,7 @@
  *
  * Modes:
  *   - `--local`: Spawns `wrangler dev --local --port 0` against local DO SQLite + R2 (zero nodejs_compat).
- *   - `--url <https://...> [--auth-env VAULT_TOKEN] [--vault-key <key>]`: Verifies a deployed staging Worker.
+ *   - `--url <https://...> [--auth-env VAULT_TOKEN] [--vault-key <key>]`: Verifies a deployed production Worker.
  */
 
 import { spawn, type ChildProcess } from 'node:child_process'

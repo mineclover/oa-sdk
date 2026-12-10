@@ -1,16 +1,15 @@
 # External Document Interoperability and Autocomplete Metadata Plan
 
-Status: **offline harness + LibreOffice 25.8.2.2 external-e2e verified; Office/Google/Notion lanes deferred**
+Status: **offline harness + codec fixes complete; primary product lanes (Excel / Google Sheets / Notion) deferred**
 
-This plan defines the work that remains after the local table-file regressions. The
-`LibreOffice 25.8.2.2` (`soffice`) XLSX/CSV external-e2e lane is implemented and verified in
-`test/integration/tools-document-interop/libreoffice-interop.test.ts` (evidence recorded in
-[tools-document-interop-2026-12-11.json](../reports/tools-document-interop-2026-12-11.json),
-which also reproduced and fixed 3 native codec issues in `packages/tools/src/table-file-io.ts`:
-XML numeric entity decoding `&#10;`/`&#x0A;`, styled empty/merged cell `s="..."` preservation on
-patch, and CSV UTF-8 BOM + CRLF roundtrip). The aggregate `external-document-interop` verification
-claim stays `unverified` until Microsoft Office, Google Sheets, and Notion product execution
-evidence is also captured.
+This plan defines the work that remains after the local table-file regressions. Three native codec
+issues in `packages/tools/src/table-file-io.ts` (XML numeric entity decoding `&#10;`/`&#x0A;`,
+styled empty/merged cell `s="..."` preservation on patch, and CSV UTF-8 BOM + CRLF roundtrip) have
+been fixed with unit regressions and optional local `soffice` verification
+([tools-document-interop-2026-12-11.json](../reports/tools-document-interop-2026-12-11.json)).
+LibreOffice is treated strictly as an optional local auxiliary harness rather than a primary user
+target; the aggregate `external-document-interop` verification claim stays `unverified` until
+primary real-world product evidence (**Microsoft Excel, Google Sheets, Notion**) is captured.
 
 The harness is implemented under
 `test/integration/tools-document-interop/`: CSV and XLSX oracle adapters, LibreOffice `soffice`
