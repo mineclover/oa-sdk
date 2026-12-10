@@ -31,6 +31,7 @@
     "test:internal": "turbo run test --filter=@oa-sdk/playground --filter=@oa-sdk/preview --filter=@oa-sdk/spec-lens-ui",
     "test:internal:ci": "turbo run test:ci --concurrency=1 --filter=@oa-sdk/playground --filter=@oa-sdk/preview --filter=@oa-sdk/spec-lens-ui",
     "ci:local": "bash scripts/local-ci.sh",
+    "ci:ops-gate": "node --import tsx scripts/ci-ops-gate.ts",
     "typecheck": "pnpm typecheck:core",
     "check:ts5": "pnpm typecheck:all",
     "check:ts7": "node --import tsx scripts/check-ts7.ts && pnpm --filter @oa-sdk/codegen run test:ts7",
