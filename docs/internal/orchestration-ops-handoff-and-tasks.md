@@ -12,16 +12,17 @@
 
 ---
 
-## 1. 현재 검증 완료 기준선 (2026-12-10 실측 스냅샷)
+## 1. 현재 검증 완료 기준선 (2026-12-10 Round 1 통합 완료 스냅샷)
 
 | 검증 스위트 | 실행 커맨드 | 실측 결과 |
 | :--- | :--- | :--- |
-| **L1 `@oa-sdk/authoring-kit`** | `pnpm --filter @oa-sdk/authoring-kit build && pnpm --filter @oa-sdk/authoring-kit run tsp:check && pnpm --filter @oa-sdk/authoring-kit typecheck && pnpm --filter @oa-sdk/authoring-kit test` | **5 스위트 / 34 테스트 PASS** (0 `.tsp` 드리프트) |
-| **L1 Rust `spec-vault-rs`** | `cargo test --manifest-path crates/spec-vault-rs/Cargo.toml` | **6 테스트 PASS** (0.05s) |
-| **L2 `spec-ops-agent-evals` 오프라인 회귀** | `cd examples/authoring-oa-sdk/spec-ops-agent-evals && pnpm run typecheck && pnpm run test` | **7 스위트 / 38 테스트 PASS** (Zero-LangChain·`agent-delegate`·경계 가드 포함) |
-| **라이브 멀티서버 + Rust + 음성 장애 스모크** | `cd examples/authoring-oa-sdk/spec-ops-agent-evals && pnpm run ops:smoke` | **7/7 PASS** (`OP-1.1`~`OP-4.1`: Studio+Vault 이중 기동, 4도메인, 핀 검증, SSRF 400, 미등록 워크스페이스 400, Vault 미인증 401, 1바이트 변조 탐지, `.tsp` Breaking 차단, TS→Rust `axum` push, CAS 409 충돌 차단, `zstd` pack/unpack, Rust STDIO MCP `vault_scan`, 음성 `meta check`) |
-| **라이브 OpenAI `/v1/responses` + Langfuse Cloud** | `cd examples/authoring-oa-sdk/spec-ops-agent-evals && pnpm run ops:smoke:live` | **`OP-5.1` PASS** (`gpt-6-luna`, `cost-first`, 17.8s, 4-게이트 PASS, HITL `suspend→completed`, Langfuse `VERIFIED` trace `c01704bd..`, `scores=4`) |
-| **저장소 문서 · API 정합성 게이트** | `pnpm run check:docs && pnpm run check:api-index` | **464 Markdown + 24 OAS OK**, **30개 패키지 API 인덱스 100% 정합** |
+| **통합 CI 운영 게이트 (`T-12`)** | `pnpm run ci:ops-gate` | **31/31 ALL PASS** (123.6s: L1 TS 7/40, Rust 8/8, 4도메인+업스트림 핀, L2 8/44 + `ops:smoke` 7/7, `check:docs` 465+24, `check:api-index` 30p, 음성 1-byte 드리프트/변조 4/4 차단) |
+| **L1 `@oa-sdk/authoring-kit`** | `pnpm --filter @oa-sdk/authoring-kit build && pnpm --filter @oa-sdk/authoring-kit run tsp:check && pnpm --filter @oa-sdk/authoring-kit typecheck && pnpm --filter @oa-sdk/authoring-kit test` | **7 스위트 / 40 테스트 PASS** (`T-04` TS↔Rust CAS 스트레스 · `T-05` Cloudflare `vault-edge` Workers 포함, 0 `.tsp` 드리프트) |
+| **L1 Rust `spec-vault-rs`** | `cargo test --manifest-path crates/spec-vault-rs/Cargo.toml` | **8 테스트 PASS** (`concurrent_cas_stress` 포함) |
+| **L2 `spec-ops-agent-evals` 오프라인 회귀** | `cd examples/authoring-oa-sdk/spec-ops-agent-evals && pnpm run typecheck && pnpm run test` | **8 스위트 / 44 테스트 PASS** (`T-06` `AgentController` 동적 로더 · `T-07` MCP 2026-07-28 게이트웨이 · Zero-LangChain 가드 포함) |
+| **라이브 멀티서버 + Vault DAG + 외부 4대 트랜스포트** | `cd examples/authoring-oa-sdk/spec-ops-agent-evals && pnpm run ops:smoke && pnpm run ops:vault:dag && pnpm run ops:transports` | **`ops:smoke` 7/7 PASS**, **`ops:vault:dag` 5/5 PASS** (Rust `draft/<runId>` → `gc --apply` → 2-부모 `main` 병합 + Langfuse `scores=18`), **`ops:transports` 6/6 PASS** (0 SKIP, Zero Root Pollution) |
+| **라이브 OpenAI `/v1/responses` + Langfuse Cloud** | `cd examples/authoring-oa-sdk/spec-ops-agent-evals && pnpm run ops:smoke:live` (및 4도메인 `pnpm run ops:live:domains`) | **`OP-5.1` PASS** (`gpt-6-luna`, `cost-first`, 17.8s, 4-게이트 PASS, HITL `suspend→completed`, Langfuse `VERIFIED` trace `c01704bd..`, `scores=4`) |
+| **저장소 문서 · API 정합성 게이트** | `pnpm run check:docs && pnpm run check:api-index` | **465 Markdown + 24 OAS OK**, **30개 패키지 API 인덱스 100% 정합** |
 
 ---
 
@@ -187,18 +188,18 @@ flowchart LR
 flowchart TB
     BASE["기준선 커밋 d81b9330<br/>(L1 authoring-kit · spec-vault-rs · agent-catalog · 운영 문서)"]
 
-    subgraph R1["Round 1 — 3세션 병렬 실행 (진행 중)"]
-        S1["S1: Track A (T-01 · T-02 · T-03)<br/>scripts/ops-*.ts · evals package.json"]
-        S2["S2: Track B+D (T-04 · T-05 · T-12)<br/>packages/authoring-kit/test · crates/tests · scripts/ci-ops-gate"]
-        S3["S3: Track C 진입 (T-06 · T-07)<br/>src/agent-catalog-loader.ts · src/mastra-mcp-gateway.ts"]
+    subgraph R1["Round 1 — 3세션 병렬 실행 (완료 · 커밋됨)"]
+        S1["S1: Track A (T-01 · T-02 · T-03) ✓ 94017fdf<br/>scripts/ops-*.ts · evals package.json"]
+        S2["S2: Track B+D (T-04 · T-05 · T-12) ✓ 4b3fca69<br/>packages/authoring-kit/test · crates/tests · scripts/ci-ops-gate"]
+        S3["S3: Track C 진입 (T-06 · T-07) ✓ d1785f0d<br/>src/agent-catalog-loader.ts · src/mastra-mcp-gateway.ts"]
     end
 
-    G1["통합 체크포인트 1<br/>충돌 점검 · ci:ops-gate + ops:smoke · Round 1 커밋"]
+    G1["통합 체크포인트 1 ✓ 완료<br/>ci:ops-gate 31/31 · ops:vault:dag 5/5 · ops:transports 6/6 · Round 2 deps 사전 설치"]
 
-    subgraph R2["Round 2 — 3세션 병렬 실행 (다음 라운드)"]
+    subgraph R2["Round 2 — 3세션 병렬 실행 (착수 준비 완료)"]
         S4["S4: Track C (T-08)<br/>src/acp-v2-adapter/* (ACP v2 Server)"]
         S5["S5: Track C (T-09)<br/>src/acp-client-bridge.ts (@mastra/acp 위임)"]
-        S6["S6: Track D (T-10)<br/>src/studio-storage.ts · studio-server.ts (영속 SQLite HITL)"]
+        S6["S6: Track D (T-10)<br/>src/studio-storage.ts · studio-server.ts · studio-workflows.ts · procedure-dag-compiler.ts · slot-filler-workflow.ts"]
     end
 
     G2["통합 체크포인트 2<br/>ACP Server↔Client 실연결 준비 · Round 2 커밋"]
@@ -227,16 +228,16 @@ flowchart TB
    - `test(vault,ci): add Rust CAS stress, Cloudflare vault-edge smoke, and unified CI ops gate` (`S2`)
    - `feat(orchestration): add md-meta agent-catalog Mastra AgentController loader and MCP 2026-07-28 gateway` (`S3`)
 
-### 5.2 Round 2 병렬 세션 3개 설계 (파일 비충돌 매트릭스)
+### 5.2 Round 2 병렬 세션 3개 설계 (파일 비충돌 매트릭스 · `@mastra/acp@0.4.5` & `@mastra/libsql@1.34.0` 사전 설치 완료)
 
 | 세션 | 태스크 | 선행 조건 | 독점 소유 파일 | 핵심 완료 기준 |
 | :--- | :--- | :--- | :--- | :--- |
-| **`S4`** | `T-08` ACP v2 Server Adapter | `S3` 커밋 완료 | `examples/authoring-oa-sdk/spec-ops-agent-evals/src/acp-v2-adapter/*`, `tests/acp-v2-adapter.test.ts` | JSON-RPC 2.0 STDIO 핸들러 + 4대 의미 불변식(입력 수락 ≠ 메시지 삽입, 취소 수신 ≠ 실행 종료, Thread 복원 ≠ 활성 Run 복원, 완료 ≠ 검증 통과) 단위/프로토콜 테스트 증명 |
-| **`S5`** | `T-09` 외부 ACP Agent 위임 브리지 | `S3` 커밋 완료 | `examples/authoring-oa-sdk/spec-ops-agent-evals/src/acp-client-bridge.ts`, `tests/acp-client-bridge.test.ts`, `spec-ops-agent-evals/package.json` (`@mastra/acp` 추가 시) | `@mastra/acp`(또는 표준 JSON-RPC STDIO 클라이언트) → `AgentDelegationBridge(protocol: 'acp-v2')` 구현, 경량 모의 ACP 서버 픽스처로 `architecture-review.procedure.json` 위임 실행 + `validationPassed: false` fail-closed 차단 증명 |
-| **`S6`** | `T-10` Studio 영속 SQLite Storage | Round 1 통합 완료 | `examples/authoring-oa-sdk/spec-ops-agent-evals/src/studio-storage.ts`, `src/studio-server.ts`, `src/studio-workflows.ts`, `tests/studio-persistence-hitl.test.ts` | `--storage-path` / `--vault-dir` 옵션 추가, Studio 프로세스 종료 → 재기동 → 기존 `runId` `POST /api/studio/procedures/runs/:runId/resume` 정상 완료 E2E 통과 |
+| **`S4`** | `T-08` ACP v2 Server Adapter | `S3` (`d1785f0d`) 완료 | `examples/authoring-oa-sdk/spec-ops-agent-evals/src/acp-v2-adapter/*`, `tests/acp-v2-adapter.test.ts` | `AgentBindingRegistry` / `CatalogAgentRuntime` 위에서 JSON-RPC 2.0 STDIO 핸들러 + **4대 의미 불변식**(입력 수락 ≠ 메시지 삽입, 취소 수신 ≠ 실행 종료, Thread 복원 ≠ 활성 Run 복원, 완료 ≠ 검증 통과) 단위/프로토콜 테스트 증명 |
+| **`S5`** | `T-09` 외부 ACP Agent 위임 브리지 | `S3` (`d1785f0d`) 완료 | `examples/authoring-oa-sdk/spec-ops-agent-evals/src/acp-client-bridge.ts`, `tests/acp-client-bridge.test.ts` | `@mastra/acp@0.4.5`(`AcpAgent`, `createACPTool`) 및 표준 JSON-RPC 2.0 STDIO 클라이언트 → `AgentDelegationBridge(protocol: 'acp-v2')` 구현, 경량 모의 ACP 서버 픽스처로 `architecture-review.procedure.json` 위임 실행 + `validationPassed: false` fail-closed 차단 증명 |
+| **`S6`** | `T-10` Studio 영속 SQLite Storage | Round 1 통합 완료 | `examples/authoring-oa-sdk/spec-ops-agent-evals/src/studio-storage.ts`, `src/studio-server.ts`, `src/studio-workflows.ts`, `src/procedure-dag-compiler.ts`, `src/slot-filler-workflow.ts`, `tests/studio-persistence-hitl.test.ts` | `storage?: MastraCompositeStore` 확장 + `@mastra/libsql@1.34.0`(`LibSQLStore`) 기반 `--storage-path` / `--vault-dir` 연결, Studio 종료 → 재기동 → 기존 `runId` `POST /api/studio/procedures/runs/:runId/resume` 정상 완료 E2E 통과 |
 
 > [!NOTE]
-> `S5`와 `S6` 모두 `examples/authoring-oa-sdk/spec-ops-agent-evals/package.json`을 건드릴 가능성이 있는 경우(예: `S5`가 `@mastra/acp`, `S6`가 `@mastra/libsql` 추가), **Round 1 통합 체크포인트 시점에 필요한 패키지 1~2개를 먼저 설치·커밋**해 두면 Round 2에서도 `package.json`/`pnpm-lock.yaml` 충돌이 0건이 됩니다.
+> `@mastra/acp@0.4.5`와 `@mastra/libsql@1.34.0`을 통합 체크포인트 1에서 `examples/authoring-oa-sdk/spec-ops-agent-evals/package.json`에 미리 설치·커밋했으므로 Round 2 3개 세션(`S4`, `S5`, `S6`)은 **`package.json`/`pnpm-lock.yaml`을 전혀 건드리지 않고 100% 무충돌 병렬 실행**이 가능합니다.
 
 ### 5.3 Round 3 최종 통합 & 선택적 구조 정리
 
