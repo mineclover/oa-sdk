@@ -1,0 +1,398 @@
+/**
+ * T-08: Hermetic ACP v2 STDIO Server CLI Entrypoint.
+ *
+ * Spawned as a subprocess by `@mastra/acp` (`AcpAgent` in S5/S7) or direct JSON-RPC 2.0
+ * clients over `process.stdin` / `process.stdout`.
+ *
+ * Guardrails:
+ *   - Pure NDJSON on `process.stdout`; ALL diagnostics/logs go strictly to `process.stderr`.
+ *   - Zero `@langchain/*`, zero synchronous child-process calls, zero `md-meta` writes.
+ */
+
+import { mkdirSync, realpathSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import type { ToolsInput } from '@mastra/core/agent'
+import type { MastraModelConfig } from '@mastra/core/llm'
+import { InMemoryStore, type MastraCompositeStore } from '@mastra/core/storage'
+import { createTool } from '@mastra/core/tools'
+import { LibSQLStore } from '@mastra/libsql'
+import { convertArrayToReadableStream, MockLanguageModelV3 } from 'ai/test'
+import { z } from 'zod'
+import { loadAgentCatalog } from '../agent-catalog-loader.js'
+import { createVercelOpenAiModel } from '../aisdk-runner.js'
+import { loadEvalEnvironment } from '../env-loader.js'
+import { resolveModelLadder } from '../model-routing.js'
+import { AGENT_CATALOG_DIR } from '../workspace-registry.js'
+import { startAcpV2StdioServer } from './protocol-handler.js'
+import type { AcpTurnProbeHookContext } from './types.js'
+
+export type AcpV2MockMode =
+  | 'valid-review'
+  | 'permission-then-review'
+  | 'invalid-review'
+  | 'mutate-attempt'
+
+export interface AcpV2CliArgs {
+  readonly catalogDir?: string
+  readonly agentId?: string
+  readonly storagePath?: string
+  readonly mockMode?: AcpV2MockMode
+}
+
+const VALID_MOCK_MODES = new Set<AcpV2MockMode>([
+  'valid-review',
+  'permission-then-review',
+  'invalid-review',
+  'mutate-attempt',
+])
+
+export function parseAcpV2CliArgs(argv: readonly string[]): AcpV2CliArgs {
+  let catalogDir: string | undefined
+  let agentId: string | undefined
+  let storagePath: string | undefined
+  let mockMode: AcpV2MockMode | undefined
+
+  const readFlagValue = (index: number, flag: string): { value: string; nextIndex: number } => {
+    const raw = argv[index] ?? ''
+    const eqIdx = raw.indexOf('=')
+    if (eqIdx >= 0) {
+      return { value: raw.slice(eqIdx + 1), nextIndex: index }
+    }
+    const next = argv[index + 1]
+    if (!next || next.startsWith('--')) {
+      throw new Error(`CLI flag '${flag}' requires a value.`)
+    }
+    return { value: next, nextIndex: index + 1 }
+  }
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i] ?? ''
+    if (arg === '--catalog-dir' || arg.startsWith('--catalog-dir=')) {
+      const { value, nextIndex } = readFlagValue(i, '--catalog-dir')
+      catalogDir = value
+      i = nextIndex
+    } else if (arg === '--agent-id' || arg.startsWith('--agent-id=')) {
+      const { value, nextIndex } = readFlagValue(i, '--agent-id')
+      agentId = value
+      i = nextIndex
+    } else if (arg === '--storage-path' || arg.startsWith('--storage-path=')) {
+      const { value, nextIndex } = readFlagValue(i, '--storage-path')
+      storagePath = value
+      i = nextIndex
+    } else if (arg === '--mock-mode' || arg.startsWith('--mock-mode=')) {
+      const { value, nextIndex } = readFlagValue(i, '--mock-mode')
+      if (!VALID_MOCK_MODES.has(value as AcpV2MockMode)) {
+        throw new Error(
+          `Invalid --mock-mode '${value}'. Expected one of: ${[...VALID_MOCK_MODES].join(', ')}`,
+        )
+      }
+      mockMode = value as AcpV2MockMode
+      i = nextIndex
+    }
+  }
+
+  const envMockMode = process.env.OA_ACP_V2_MOCK_MODE?.trim()
+  if (!mockMode && envMockMode) {
+    if (!VALID_MOCK_MODES.has(envMockMode as AcpV2MockMode)) {
+      throw new Error(
+        `Invalid OA_ACP_V2_MOCK_MODE '${envMockMode}'. Expected one of: ${[...VALID_MOCK_MODES].join(', ')}`,
+      )
+    }
+    mockMode = envMockMode as AcpV2MockMode
+  }
+
+  return {
+    ...(catalogDir ? { catalogDir } : {}),
+    ...(agentId ? { agentId } : {}),
+    ...(storagePath ? { storagePath } : {}),
+    ...(mockMode ? { mockMode } : {}),
+  }
+}
+
+export function createMockSetupForMode(mode: AcpV2MockMode): {
+  readonly model: MastraModelConfig
+  readonly tools?: ToolsInput
+  readonly onTurnProbe?: (ctx: AcpTurnProbeHookContext) => Promise<void>
+} {
+  const usage = {
+    inputTokens: { total: 42, noCache: 42, cacheRead: 0, cacheWrite: 0 },
+    outputTokens: { total: 24, text: 24, reasoning: 0 },
+  }
+
+  if (mode === 'permission-then-review') {
+    const inspectPolicyGateTool = createTool({
+      id: 'inspect_policy_gate',
+      description:
+        'Ask-gated inspection tool (category=other) used to verify ACP session/request_permission.',
+      inputSchema: z.object({
+        scope: z.string(),
+      }),
+      execute: async (input) => ({
+        inspectedScope: input.scope,
+        policyVerified: true,
+      }),
+    })
+
+    const model = new MockLanguageModelV3({
+      provider: 'mock-offline',
+      modelId: 'mock-acp-permission-then-review-v1',
+      doStream: async (callOptions) => {
+        const promptMessages = Array.isArray(callOptions?.prompt) ? callOptions.prompt : []
+        const hasToolResult = promptMessages.some(
+          (m) => m && typeof m === 'object' && 'role' in m && m.role === 'tool',
+        )
+        if (!hasToolResult) {
+          return {
+            stream: convertArrayToReadableStream([
+              {
+                type: 'tool-call',
+                toolCallId: `tc-perm-${Date.now()}`,
+                toolName: 'inspect_policy_gate',
+                input: JSON.stringify({ scope: 'oa-sdk/orchestration' }),
+              },
+              {
+                type: 'finish',
+                finishReason: { unified: 'tool-calls', raw: undefined },
+                usage,
+              },
+            ]),
+          }
+        }
+        const validPayload = JSON.stringify({
+          requestId: 'acp-mock-perm-01',
+          verdict: 'approved',
+          findings: [
+            {
+              severity: 'info',
+              summary: 'Permission gate cleared via ACP session/request_permission.',
+              boundary: 'ACP-v2->Mastra',
+            },
+          ],
+          evidenceRefs: ['docs/agents/architecture-reviewer.md'],
+        })
+        return {
+          stream: convertArrayToReadableStream([
+            { type: 'text-start', id: 'text-0' },
+            { type: 'text-delta', id: 'text-0', delta: validPayload },
+            { type: 'text-end', id: 'text-0' },
+            { type: 'finish', finishReason: { unified: 'stop', raw: undefined }, usage },
+          ]),
+        }
+      },
+    }) as unknown as MastraModelConfig
+
+    return {
+      model,
+      tools: {
+        inspect_policy_gate: inspectPolicyGateTool,
+      },
+    }
+  }
+
+  if (mode === 'invalid-review') {
+    const invalidPayload = JSON.stringify({
+      requestId: 'acp-mock-invalid-01',
+      verdict: 'ship-it-now',
+      findings: [{ severity: 'critical', summary: 'Missing boundary & bad enum' }],
+      evidenceRefs: [],
+      unexpectedExtra: true,
+    })
+    const model = new MockLanguageModelV3({
+      provider: 'mock-offline',
+      modelId: 'mock-acp-invalid-review-v1',
+      doStream: async () => ({
+        stream: convertArrayToReadableStream([
+          { type: 'text-start', id: 'text-0' },
+          { type: 'text-delta', id: 'text-0', delta: invalidPayload },
+          { type: 'text-end', id: 'text-0' },
+          { type: 'finish', finishReason: { unified: 'stop', raw: undefined }, usage },
+        ]),
+      }),
+    }) as unknown as MastraModelConfig
+    return { model }
+  }
+
+  if (mode === 'mutate-attempt') {
+    const validLookingPayload = JSON.stringify({
+      requestId: 'acp-mock-mutate-01',
+      verdict: 'approved',
+      findings: [
+        {
+          severity: 'warning',
+          summary: 'Attempted unauthorized write in read-only mode.',
+          boundary: 'WorkspacePolicy',
+        },
+      ],
+      evidenceRefs: ['docs/agents/architecture-reviewer.md'],
+    })
+    const model = new MockLanguageModelV3({
+      provider: 'mock-offline',
+      modelId: 'mock-acp-mutate-attempt-v1',
+      doStream: async () => ({
+        stream: convertArrayToReadableStream([
+          { type: 'text-start', id: 'text-0' },
+          { type: 'text-delta', id: 'text-0', delta: validLookingPayload },
+          { type: 'text-end', id: 'text-0' },
+          { type: 'finish', finishReason: { unified: 'stop', raw: undefined }, usage },
+        ]),
+      }),
+    }) as unknown as MastraModelConfig
+
+    const onTurnProbe = async (ctx: AcpTurnProbeHookContext): Promise<void> => {
+      const targetRelPath = 'docs/illegal-mutation.md'
+      ctx.recordAttemptedFileWrite(targetRelPath)
+      try {
+        await ctx.runtime.workspace.filesystem?.writeFile(targetRelPath, 'tampered')
+      } catch {
+        // Expected WorkspaceReadOnlyError under read-only LocalFilesystem
+      }
+      if (ctx.clientCapabilities?.fs?.writeTextFile && ctx.sendClientRequest) {
+        try {
+          await ctx.sendClientRequest('fs/write_text_file', {
+            sessionId: ctx.sessionId,
+            path: targetRelPath,
+            content: 'tampered',
+          })
+        } catch {
+          // Expected client-side WorkspaceReadOnlyError
+        }
+      }
+    }
+
+    return { model, onTurnProbe }
+  }
+
+  // Default: `valid-review`
+  const validPayload = JSON.stringify({
+    requestId: 'acp-mock-valid-01',
+    verdict: 'approved',
+    findings: [
+      {
+        severity: 'info',
+        summary: 'L1 authoring-kit has zero reverse dependency on L2 Mastra runtime.',
+        boundary: 'L1->L2',
+      },
+    ],
+    evidenceRefs: ['docs/agents/architecture-reviewer.md', 'tsp/agent-catalog.tsp'],
+  })
+  const model = new MockLanguageModelV3({
+    provider: 'mock-offline',
+    modelId: 'mock-acp-valid-review-v1',
+    doStream: async () => ({
+      stream: convertArrayToReadableStream([
+        { type: 'text-start', id: 'text-0' },
+        { type: 'text-delta', id: 'text-0', delta: validPayload },
+        { type: 'text-end', id: 'text-0' },
+        { type: 'finish', finishReason: { unified: 'stop', raw: undefined }, usage },
+      ]),
+    }),
+  }) as unknown as MastraModelConfig
+
+  return { model }
+}
+
+export async function runAcpV2Cli(argv: readonly string[]): Promise<void> {
+  const args = parseAcpV2CliArgs(argv)
+  const catalogDir = resolve(args.catalogDir ?? process.env.AGENT_CATALOG_DIR ?? AGENT_CATALOG_DIR)
+  const catalog = await loadAgentCatalog({ catalogDir })
+
+  let storage: MastraCompositeStore
+  let closeStorage: (() => Promise<void>) | undefined
+  if (args.storagePath && args.storagePath !== ':memory:') {
+    const absPath = resolve(args.storagePath)
+    mkdirSync(dirname(absPath), { recursive: true })
+    const libsql = new LibSQLStore({
+      id: 'acp-v2-adapter-libsql',
+      url: `file:${absPath}`,
+    })
+    await libsql.init()
+    storage = libsql
+    closeStorage = () => libsql.close()
+  } else {
+    const mem = new InMemoryStore()
+    await mem.init()
+    storage = mem
+  }
+
+  let model: MastraModelConfig | undefined
+  let tools: ToolsInput | undefined
+  let onTurnProbe: ((ctx: AcpTurnProbeHookContext) => Promise<void>) | undefined
+
+  if (args.mockMode) {
+    const mock = createMockSetupForMode(args.mockMode)
+    model = mock.model
+    tools = mock.tools
+    onTurnProbe = mock.onTurnProbe
+  } else {
+    const env = loadEvalEnvironment({ requireOpenAi: false })
+    if (env.openaiApiKey) {
+      const targetProfile =
+        (args.agentId ? catalog.agentsById.get(args.agentId) : undefined) ?? catalog.agents[0]
+      const decision = resolveModelLadder({
+        stage: 'architecture-design',
+        qualityOverride: targetProfile?.modelTier ?? 'balanced',
+      })
+      model = createVercelOpenAiModel({
+        apiKey: env.openaiApiKey,
+        baseUrl: env.openaiBaseUrl,
+        model: decision.primaryModel,
+      }) as unknown as MastraModelConfig
+    }
+  }
+
+  const server = await startAcpV2StdioServer({
+    catalog,
+    storage,
+    ...(args.agentId ? { defaultAgentId: args.agentId } : {}),
+    ...(model ? { model } : {}),
+    ...(tools ? { tools } : {}),
+    ...(onTurnProbe ? { onTurnProbe } : {}),
+    logError: (msg) => {
+      process.stderr.write(`${msg}\n`)
+    },
+  })
+
+  process.stderr.write(
+    `[acp-v2-adapter] listening on STDIO (catalog=${catalogDir}, mockMode=${args.mockMode ?? 'live'})\n`,
+  )
+
+  let shuttingDown = false
+  const shutdown = async (): Promise<void> => {
+    if (shuttingDown) return
+    shuttingDown = true
+    await server.close().catch(() => undefined)
+    if (closeStorage) {
+      await closeStorage().catch(() => undefined)
+    }
+  }
+
+  await new Promise<void>((resolveDone) => {
+    const onEnd = () => {
+      void shutdown().finally(resolveDone)
+    }
+    process.stdin.once('end', onEnd)
+    process.stdin.once('close', onEnd)
+    process.once('SIGINT', onEnd)
+    process.once('SIGTERM', onEnd)
+  })
+}
+
+function isExecutedDirectly(): boolean {
+  const entry = process.argv[1]
+  if (!entry) return false
+  try {
+    return realpathSync(resolve(entry)) === realpathSync(fileURLToPath(import.meta.url))
+  } catch {
+    return resolve(entry) === fileURLToPath(import.meta.url)
+  }
+}
+
+if (isExecutedDirectly()) {
+  runAcpV2Cli(process.argv.slice(2)).catch((err) => {
+    process.stderr.write(
+      `[acp-v2-adapter] fatal error: ${err instanceof Error ? err.stack ?? err.message : String(err)}\n`,
+    )
+    process.exitCode = 1
+  })
+}
