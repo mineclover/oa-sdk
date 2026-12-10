@@ -1,0 +1,56 @@
+name: Ops Gate (Authoring Kit + Rust Vault)
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'packages/authoring-kit/**'
+      - 'crates/spec-vault-rs/**'
+      - 'examples/authoring-oa-sdk/**'
+      - 'scripts/ci-ops-gate.ts'
+      - '.github/workflows/ops-gate.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ops-gate-portable:
+    name: L1 TS + Rust spec-vault-rs + Portable Domain & Tamper Gate
+    runs-on: ubuntu-24.04
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: false
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12.21.0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - name: Install Rust toolchain (stable + clippy)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build prerequisite core packages
+        run: pnpm build:core
+
+      - name: Lint Rust spec-vault-rs (zero warnings)
+        run: cargo clippy --manifest-path crates/spec-vault-rs/Cargo.toml --all-targets -- -D warnings
+
+      - name: Run portable CI Ops Gate
+        run: pnpm run ci:ops-gate -- --ci-portable

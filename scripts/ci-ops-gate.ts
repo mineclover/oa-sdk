@@ -20,6 +20,7 @@
  *   --only <phases>           Comma-separated subset of: l1-ts,l1-rust,domains,l2-evals,repo,negative
  *   --domain <name>           Restrict domain phase to a single domain name
  *   --domains-root <path>     Override `examples/authoring-oa-sdk` root for domain checks
+ *   --ci-portable             Self-contained GitHub Actions CI mode (omits sibling-repo gates: meta-check, upstream/vendor pins, l2-evals)
  *   --skip-negative-self-test Skip Phase F isolated 1-byte drift negative verification
  *   --keep-going              Continue running remaining gates after a failure
  *   --json                    Emit machine-readable JSON report instead of table
@@ -250,6 +251,7 @@ function buildDomainGates(params: {
   readonly domainsRoot: string
   readonly domainFilter?: string | undefined
   readonly platformCliPath: string
+  readonly ciPortable?: boolean | undefined
 }): GateDefinition[] {
   const gates: GateDefinition[] = []
   const selectedDomains = params.domainFilter
@@ -386,61 +388,63 @@ function buildDomainGates(params: {
       })
     }
 
-    gates.push({
-      id: `C.${domain.id}.pins-verify`,
-      phase: 'domains',
-      label: `${domain.id}: pins verify`,
-      run: async () => {
-        const res = await execCommand(process.execPath, [
-          OA_AUTHORING_CLI,
-          'pins',
-          'verify',
-          '--registry',
-          join(dir, 'schemas/registry.json'),
-          '--json',
-        ])
-        assertZeroExit(res, `${domain.id} pins verify`)
-        const parsed = JSON.parse(res.stdout) as {
-          ok: boolean
-          mdMetaRegistry: { checkedEntries: number }
-          googleToolsPin: { verifiedFiles: number; totalFiles: number }
-        }
-        if (!parsed.ok) throw new Error(`${domain.id} pins verify returned ok=false`)
-        return `registry=${parsed.mdMetaRegistry.checkedEntries}, googleTools=${parsed.googleToolsPin.verifiedFiles}/${parsed.googleToolsPin.totalFiles}`
-      },
-    })
+    if (!params.ciPortable) {
+      gates.push({
+        id: `C.${domain.id}.pins-verify`,
+        phase: 'domains',
+        label: `${domain.id}: pins verify`,
+        run: async () => {
+          const res = await execCommand(process.execPath, [
+            OA_AUTHORING_CLI,
+            'pins',
+            'verify',
+            '--registry',
+            join(dir, 'schemas/registry.json'),
+            '--json',
+          ])
+          assertZeroExit(res, `${domain.id} pins verify`)
+          const parsed = JSON.parse(res.stdout) as {
+            ok: boolean
+            mdMetaRegistry: { checkedEntries: number }
+            googleToolsPin: { verifiedFiles: number; totalFiles: number }
+          }
+          if (!parsed.ok) throw new Error(`${domain.id} pins verify returned ok=false`)
+          return `registry=${parsed.mdMetaRegistry.checkedEntries}, googleTools=${parsed.googleToolsPin.verifiedFiles}/${parsed.googleToolsPin.totalFiles}`
+        },
+      })
 
-    gates.push({
-      id: `C.${domain.id}.meta-check`,
-      phase: 'domains',
-      label: `${domain.id}: meta check --strict`,
-      run: async () => {
-        if (!existsSync(params.platformCliPath)) {
-          throw new Error(`spec-platform CLI missing at ${params.platformCliPath}`)
-        }
-        const res = await execCommand(process.execPath, [
-          params.platformCliPath,
-          'meta',
-          'check',
-          '--root',
-          join(dir, 'docs'),
-          '--domain-profile',
-          join(dir, 'config/profile.json'),
-          '--strict',
-          '--json',
-        ])
-        assertZeroExit(res, `${domain.id} meta check --strict`)
-        const parsed = JSON.parse(res.stdout) as { valid: boolean; issues?: unknown[] }
-        const issueCount = parsed.issues?.length ?? 0
-        if (!parsed.valid || issueCount > 0) {
-          throw new Error(`${domain.id} meta check invalid (issues=${issueCount})`)
-        }
-        return `valid=true issues=0`
-      },
-    })
+      gates.push({
+        id: `C.${domain.id}.meta-check`,
+        phase: 'domains',
+        label: `${domain.id}: meta check --strict`,
+        run: async () => {
+          if (!existsSync(params.platformCliPath)) {
+            throw new Error(`spec-platform CLI missing at ${params.platformCliPath}`)
+          }
+          const res = await execCommand(process.execPath, [
+            params.platformCliPath,
+            'meta',
+            'check',
+            '--root',
+            join(dir, 'docs'),
+            '--domain-profile',
+            join(dir, 'config/profile.json'),
+            '--strict',
+            '--json',
+          ])
+          assertZeroExit(res, `${domain.id} meta check --strict`)
+          const parsed = JSON.parse(res.stdout) as { valid: boolean; issues?: unknown[] }
+          const issueCount = parsed.issues?.length ?? 0
+          if (!parsed.valid || issueCount > 0) {
+            throw new Error(`${domain.id} meta check invalid (issues=${issueCount})`)
+          }
+          return `valid=true issues=0`
+        },
+      })
+    }
   }
 
-  if (!params.domainFilter) {
+  if (!params.domainFilter && !params.ciPortable) {
     gates.push({
       id: 'C.upstream.pins-verify',
       phase: 'domains',
@@ -467,21 +471,23 @@ function buildDomainGates(params: {
   return gates
 }
 
-async function runNegativeTamperSelfTest(): Promise<string> {
+async function runNegativeTamperSelfTest(ciPortable = false): Promise<string> {
   const tempRoot = mkdtempSync(join(tmpdir(), 'ci-ops-gate-neg-'))
   try {
     interface NegativeProbe {
       readonly name: string
       readonly domain: DomainSpec['id']
       readonly expectedFailedGateId: string
+      readonly portable: boolean
       readonly mutate: (domainCloneDir: string) => void
     }
 
-    const probes: readonly NegativeProbe[] = [
+    const allProbes: readonly NegativeProbe[] = [
       {
         name: '1B-tsp-drift',
         domain: 'character-bible',
         expectedFailedGateId: 'C.character-bible.tsp-check',
+        portable: true,
         mutate: (dir) => {
           flipLastSignificantByte(join(dir, 'schemas/CharacterProfile.schema.json'))
         },
@@ -490,6 +496,7 @@ async function runNegativeTamperSelfTest(): Promise<string> {
         name: '1B-guide-tamper',
         domain: 'spec-ops',
         expectedFailedGateId: 'C.spec-ops.guide-check',
+        portable: true,
         mutate: (dir) => {
           flipLastSignificantByte(join(dir, 'docs/DOCUMENTATION-GUIDE.md'))
         },
@@ -498,6 +505,7 @@ async function runNegativeTamperSelfTest(): Promise<string> {
         name: '1B-recipe-pin-tamper',
         domain: 'evidence-flow-graph',
         expectedFailedGateId: 'C.evidence-flow-graph.pins-verify',
+        portable: false,
         mutate: (dir) => {
           flipLastSignificantByte(join(dir, 'schemas/ef-node.recipe.json'))
         },
@@ -506,6 +514,7 @@ async function runNegativeTamperSelfTest(): Promise<string> {
         name: '1B-meta-ref-tamper',
         domain: 'agent-catalog',
         expectedFailedGateId: 'C.agent-catalog.meta-check',
+        portable: false,
         mutate: (dir) => {
           const target = join(dir, 'docs/agents/architecture-reviewer.md')
           const orig = readFileSync(target, 'utf8')
@@ -518,6 +527,7 @@ async function runNegativeTamperSelfTest(): Promise<string> {
         },
       },
     ]
+    const probes = ciPortable ? allProbes.filter((p) => p.portable) : allProbes
 
     const probeSummaries: string[] = []
 
@@ -570,7 +580,7 @@ async function runNegativeTamperSelfTest(): Promise<string> {
       }
 
       // 1) Confirm unmutated clone passes cleanly (proves zero false positives)
-      const cleanRes = await execCommand(process.execPath, [
+      const subArgs = [
         '--import',
         'tsx',
         SCRIPT_PATH,
@@ -582,7 +592,9 @@ async function runNegativeTamperSelfTest(): Promise<string> {
         probeRoot,
         '--skip-negative-self-test',
         '--json',
-      ])
+        ...(ciPortable ? ['--ci-portable'] : []),
+      ]
+      const cleanRes = await execCommand(process.execPath, subArgs)
       if (cleanRes.exitCode !== 0) {
         throw new Error(
           `Negative probe '${probe.name}' clean baseline unexpectedly failed: ${firstErrorLine(cleanRes)}`,
@@ -592,19 +604,7 @@ async function runNegativeTamperSelfTest(): Promise<string> {
       // 2) Inject strict 1-byte drift/tamper and assert immediate non-zero exit on exact target gate
       probe.mutate(dstDomainDir)
 
-      const res = await execCommand(process.execPath, [
-        '--import',
-        'tsx',
-        SCRIPT_PATH,
-        '--only',
-        'domains',
-        '--domain',
-        probe.domain,
-        '--domains-root',
-        probeRoot,
-        '--skip-negative-self-test',
-        '--json',
-      ])
+      const res = await execCommand(process.execPath, subArgs)
 
       if (res.exitCode === 0) {
         throw new Error(
@@ -647,19 +647,23 @@ async function main(): Promise<void> {
   const argv = process.argv.slice(2)
   const jsonMode = argv.includes('--json')
   const keepGoing = argv.includes('--keep-going')
+  const ciPortable = argv.includes('--ci-portable')
   const skipNegative = argv.includes('--skip-negative-self-test')
   const domainFilter = getArgValue(argv, '--domain')
   const domainsRoot = resolve(
     getArgValue(argv, '--domains-root') ?? join(REPO_ROOT, 'examples/authoring-oa-sdk'),
   )
   const onlyRaw = getArgValue(argv, '--only')
+  const defaultPhases: GatePhase[] = ciPortable
+    ? ['l1-ts', 'l1-rust', 'domains', 'repo', 'negative']
+    : ['l1-ts', 'l1-rust', 'domains', 'l2-evals', 'repo', 'negative']
   const allowedPhases = new Set<GatePhase>(
     onlyRaw
       ? (onlyRaw
           .split(',')
           .map((s) => s.trim())
           .filter(Boolean) as GatePhase[])
-      : ['l1-ts', 'l1-rust', 'domains', 'l2-evals', 'repo', 'negative'],
+      : defaultPhases,
   )
   if (skipNegative) {
     allowedPhases.delete('negative')
@@ -748,6 +752,7 @@ async function main(): Promise<void> {
         domainsRoot,
         domainFilter,
         platformCliPath,
+        ciPortable,
       }),
     )
   }
@@ -832,8 +837,10 @@ async function main(): Promise<void> {
     allGates.push({
       id: 'F1',
       phase: 'negative',
-      label: 'negative 1-byte drift/tamper fail-closed',
-      run: () => runNegativeTamperSelfTest(),
+      label: ciPortable
+        ? 'negative 1-byte drift/tamper fail-closed (portable)'
+        : 'negative 1-byte drift/tamper fail-closed',
+      run: () => runNegativeTamperSelfTest(ciPortable),
     })
   }
 
