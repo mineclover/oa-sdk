@@ -19,7 +19,8 @@
 | **통합 CI 운영 게이트 (`T-12`)** | `pnpm run ci:ops-gate` | **31/31 ALL PASS** (L1 TS 7/40, Rust 8/8, 4도메인+업스트림 핀, L2 회귀 12/64 + `ops:smoke` 7/7, `check:docs` 465+24, `check:api-index` 30p, 음성 1-byte 드리프트/변조 4/4 차단) |
 | **L1 `@oa-sdk/authoring-kit`** | `pnpm --filter @oa-sdk/authoring-kit build && pnpm --filter @oa-sdk/authoring-kit run tsp:check && pnpm --filter @oa-sdk/authoring-kit typecheck && pnpm --filter @oa-sdk/authoring-kit test` | **7 스위트 / 40 테스트 PASS** (`T-04` TS↔Rust CAS 스트레스 · `T-05` Cloudflare `vault-edge` Workers 포함, 0 `.tsp` 드리프트) |
 | **L1 Rust `spec-vault-rs`** | `cargo test --manifest-path crates/spec-vault-rs/Cargo.toml` | **8 테스트 PASS** (`concurrent_cas_stress` 포함) |
-| **L2 `spec-ops-agent-evals` 오프라인 회귀** | `cd examples/authoring-oa-sdk/spec-ops-agent-evals && pnpm run typecheck && pnpm run test` | **12 스위트 / 64 PASS (+3 opt-in skipped)** (`T-06` `AgentController` 로더 · `T-07` MCP 2026-07-28 · `T-08` ACP v2 Server Adapter + 취소/종료 회귀 · `T-09` `@mastra/acp` 브리지 · `T-10` Two-Store SQLite 재기동 HITL + 409 충돌 회귀 · `S7` Full-Stack E2E · `T-11` 모듈 분할 및 32-모듈 정적 가드 포함) |
+| **L2 `spec-ops-agent-evals` 오프라인 회귀** | `cd examples/authoring-oa-sdk/spec-ops-agent-evals && pnpm run typecheck && pnpm run test` | **12 스위트 / 66 PASS (+3 opt-in skipped)** (`T-06` `AgentController` 로더 · `T-07` MCP 2026-07-28 + `mastra-mcp-cli` · `T-08` ACP v2 Server Adapter + 취소/종료 회귀 · `T-09` `@mastra/acp` 브리지 + 재시도 복원력 · `T-10` Two-Store SQLite 재기동 HITL + 409 충돌 회귀 · `S7` Full-Stack E2E · `T-11` 모듈 분할 및 33-모듈 정적 가드 포함) |
+| **다중 ACP 에이전트 매트릭스 & Edge Worker** | `pnpm --dir examples/authoring-oa-sdk/spec-ops-agent-evals run ops:acp:matrix` · `pnpm --dir examples/authoring-oa-sdk/vault-edge-worker run verify:local` | **`ops:acp:matrix` 5/5 PASS** (내장 3모드 + `OpenCode@2.3.2` + `gemini-cli@0.70.0`), **`vault-edge-worker` 로컬 `workerd` DO SQLite + R2 `push→409→pull` E2E PASS** |
 | **라이브 멀티서버 + Vault DAG + 외부 4대 트랜스포트** | `cd examples/authoring-oa-sdk/spec-ops-agent-evals && pnpm run ops:smoke && pnpm run ops:vault:dag && pnpm run ops:transports` | **`ops:smoke` 7/7 PASS**, **`ops:vault:dag` 5/5 PASS** (Rust `draft/<runId>` → `gc --apply` → 2-부모 `main` 병합 + Langfuse `scores=18`), **`ops:transports` 6/6 PASS** (0 SKIP, Zero Root Pollution) |
 | **라이브 OpenAI `/v1/responses` + 외부 ACP CLI + Langfuse Cloud** | `pnpm run ops:smoke:live`, `OA_RUN_LIVE_FULLSTACK=1`, `OA_RUN_EXTERNAL_ACP=1 OA_EXTERNAL_ACP_CMD=opencode` | **`OP-5.1` PASS** (`gpt-6-luna`, 17.8s, Langfuse `VERIFIED`), **Full-Stack 라이브 OpenAI PASS** (`30.09s`), **외부 `opencode acp` 프로브 PASS** (`3.16s`) |
 | **저장소 문서 · API 정합성 게이트** | `pnpm run check:docs && pnpm run check:api-index` | **465 Markdown + 24 OAS OK**, **30개 패키지 API 인덱스 100% 정합** |
@@ -41,7 +42,7 @@
 ## 3. 후속 작업 시 절대 깨면 안 되는 불변식 (Guardrails)
 
 - **L1 의존성 경계**: `@oa-sdk/authoring-kit`은 `@oa-sdk/codegen` + `zod`만 런타임 의존(LLM/Mastra/LangChain 금지, `./vault-edge`는 `node:*`·`Buffer` 0개).
-- **L2 프로덕션 Zero-LangChain & 정적 안전 경계**: `S8`(`T-11`) 분할 모듈과 `acp-v2-adapter/*`를 포함한 프로덕션 32개 모듈 전체에 `@langchain/*` 임포트 및 `../../spec-ops/src/model-routing` 우회 임포트를 금지하고, Round 2·3 신규·분할 25개 모듈에 `execFileSync`·`startSSE` 호출을 차단합니다([studio-pipeline.test.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/tests/studio-pipeline.test.ts)가 자동 검증).
+- **L2 프로덕션 Zero-LangChain & 정적 안전 경계**: `S8`(`T-11`) 분할 모듈, `mastra-mcp-cli.ts`, `acp-v2-adapter/*`를 포함한 프로덕션 33개 모듈 전체에 `@langchain/*` 임포트 및 `../../spec-ops/src/model-routing` 우회 임포트를 금지하고, Round 2·3 신규·분할 26개 모듈에 `execFileSync`·`startSSE` 호출을 차단합니다([studio-pipeline.test.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/tests/studio-pipeline.test.ts)가 자동 검증).
 - **실행 완료 ≠ 검증 통과**: `executeAgentDelegationTransport` 및 모든 DAG 위임 단계는 `completed && validationPassed && (foregroundState === undefined || foregroundState === 'idle')`를 강제.
 - **`md-meta` 정적/동적 분리**: 실시간 ACP v2 세션 상태(`idle/running/requires_action`), `messageId`/`toolCallId` upsert, Signal 큐는 절대 `md-meta` 파일에 저장하지 않음.
 - **작업 종료 전 필수 게이트**:
@@ -250,16 +251,16 @@ flowchart TB
 
 ---
 
-## 6. Round 3 완료 이후 남은 후속 과제 (Post-Round-3 Backlog)
+## 6. Round 3 완료 이후 후속 과제 처리 현황 (Post-Round-3 Status)
 
-`T-01` ~ `T-12` 및 Round 1~3(`S1` ~ `S8`) 로드맵은 전 항목 구현·검증 완료되었습니다. 후속 운영·배포 단계에서 우선순위를 정해 착수할 수 있는 잔여 과제는 아래와 같습니다.
+`T-01` ~ `T-12` 및 Round 1~3(`S1` ~ `S8`)에 이어 Post-Round-3 후속 구현까지 반영된 현황입니다.
 
-| 구분 | 과제 | 현재 상태 | 착수 시 확인 포인트 |
+| 구분 | 과제 | 현재 상태 | 비고 / 잔여 의사결정 |
 | :--- | :--- | :--- | :--- |
-| **CI 자동화** | GitHub Actions([ci.yml](../../.github/workflows/ci.yml))에 `pnpm run ci:ops-gate` 연동 | `ci:ops-gate`(31/31)는 로컬 전용으로 검증 완료, GitHub Actions에는 미등록 | Ubuntu 러너 Rust 툴체인 설치 비용 및 `spec-ops-agent-evals` 독립 설치 전략 결정 |
-| **CLI 운영 편의** | ACP v2 STDIO 서버 및 MCP 2026-07-28 게이트웨이 전용 npm 스크립트/CLI 래퍼 추가 | [package.json](../../examples/authoring-oa-sdk/spec-ops-agent-evals/package.json)에는 `studio:serve`만 등록 (`acp-v2-adapter/cli.ts`는 `node --import tsx` 직접 기동) | `acp:serve`, `mcp:serve` 스크립트 표준화 및 [서버 기동 가이드](../guides/orchestration-server-operations.md) 동기화 |
-| **패키지 승격** | `spec-ops-agent-evals` 내 프로덕션 런타임(`acp-v2-adapter`, `acp-client-bridge`, `mastra-mcp-gateway`, `studio-storage`, `agent-catalog-loader`) 독립 워크스페이스 패키지 승격 검토 | `examples/authoring-oa-sdk/spec-ops-agent-evals`(`private: true`)에 위치 | `@oa-sdk/*` 공개 경계·`release-policy.json`·`api-index` 포함 여부 결정 |
-| **외부 ACP · 라이브 복원력** | 다중 외부 ACP 에이전트(`claude` · `codex` · `gemini` 등) 호환 매트릭스 확장 및 라이브 OpenAI 120s 타임아웃 튜닝 | `opencode acp` 프로브(`3.16s`) 및 OpenAI 라이브 E2E(`30.09s`) 통과; 1회 간헐적 120s 타임아웃 관측 | 단계별 타임아웃/백오프 재시도 정책 및 멀티 에이전트 스모크 매트릭스 구성 |
-| **Edge 실배포** | Cloudflare Workers(DO + R2) `@oa-sdk/authoring-kit/vault-edge` 실제 스테이징 배포 검증 | Miniflare/Wrangler 로컬 런타임(`T-05`) 통과, 원격 실계정 배포 미수행 | Cloudflare 계정 바인딩(`wrangler.toml`) 및 `spec-vault-sync/v1` 원격 CAS 409 실측 |
-| **Studio UI 확장** | [studio-ui.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/studio-ui.ts)에서 재기동 영속 Run 복구·`agent-catalog` ACP/MCP 위임·권한 승인 상태 시각화 | 백엔드 HTTP/SSE API 및 E2E 테스트는 완료 | 브라우저 콘솔에서 `suspended` Run 목록 조회·`resume`·권한 요청 UI 추가 |
-| **저장소 공통 열린 작업** | 외부 문서 상호운용(`tools-table-file-io` 실제 Office/LibreOffice/Sheets/Notion XLSX·CSV E2E) | [todo.md](./todo.md)의 유일한 승인 열린 작업(`external-document-interop` 미검증) | [external-document-interop-autocomplete.plan.md](./external-document-interop-autocomplete.plan.md) 기준 진행 |
+| **CI 자동화** | GitHub Actions([ops-gate.yml](../../.github/workflows/ops-gate.yml))에 포터블 `ci:ops-gate -- --ci-portable` + `cargo clippy` 연동 | **완료** (`19/19 PASS` + `clippy` 0경고) | 형제 저장소(`spec-management-platform` 등)가 필요한 `meta-check`/`upstream pins`는 로컬 전체 `pnpm run ci:ops-gate`(31/31)로 유지 |
+| **CLI 운영 편의** | ACP v2 STDIO 서버(`acp:serve`) 및 MCP 2026-07-28 게이트웨이(`mcp:serve`, `mcp:serve:http`) 독립 CLI([mastra-mcp-cli.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/mastra-mcp-cli.ts)) 추가 | **완료** (STDIO EOF + HTTP SIGTERM `<3s` 검증) | [서버 기동 가이드](../guides/orchestration-server-operations.md) 동기화 완료 |
+| **외부 ACP · 라이브 복원력** | 다중 외부 ACP 매트릭스([ops-acp-matrix.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/scripts/ops-acp-matrix.ts)) 및 `@mastra/acp` 타임아웃 재시도 복원력(`maxTimeoutRetries` / `retryBackoffMs`) | **완료** (`5/5 PASS`: 내장 3모드 + `OpenCode@2.3.2` + `gemini-cli@0.70.0`) | `claude`/`codex`가 네이티브 ACP 모드를 제공할 경우 후보 목록에 즉시 추가 가능 |
+| **Studio UI 확장** | [studio-ui.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/studio-ui.ts)에 `Storage`/`SpecVault` 배지, SQLite Run 복구 패널(카드 5), `GET /api/studio/agents` 기반 Agent Catalog & DAG 실행 패널(카드 6) 추가 | **완료** (`studio-pipeline.test.ts` + `studio-persistence-hitl.test.ts` 10/10 PASS) | — |
+| **Edge 배포 템플릿** | Cloudflare Workers(SQLite DO + R2) 레퍼런스 워커([vault-edge-worker](../../examples/authoring-oa-sdk/vault-edge-worker/README.md)) 구성 및 로컬 `workerd` E2E 검증 | **로컬·드라이런 완료** (`wrangler types` · `deploy:dry-run` · `verify:local` PASS) | 실제 클라우드 계정 리소스 생성(`wrangler r2 bucket create` · `wrangler secret put` · `deploy:staging`)은 계정 리소스 승인 시 실행 |
+| **패키지 승격 경계** | `spec-ops-agent-evals` 내 L2 오케스트레이션 런타임의 `packages/*` 승격 검토 | **의도적 보류 (L1/L2 경계 준수)** | [platform-scope.md](./platform-scope.md) Scope Reactivation 규칙 및 L1 무의존성 원칙에 따라 별도 Owner 결정 전까지 `examples/authoring-oa-sdk/spec-ops-agent-evals` 유지 |
+| **저장소 공통 열린 작업** | 외부 문서 상호운용(`tools-table-file-io` 실제 제품 XLSX·CSV E2E) | **LibreOffice 25.8.2.2 완료 · Office/Google/Notion 대기** | [libreoffice-interop.test.ts](../../test/integration/tools-document-interop/libreoffice-interop.test.ts) + 3건 네이티브 코덱 결함 수정 + [tools-document-interop-2026-12-11.json](../reports/tools-document-interop-2026-12-11.json) 기록; Microsoft Excel/Google Sheets/Notion 미검증으로 `external-document-interop` claim은 정직하게 `unverified` 유지 |

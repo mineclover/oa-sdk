@@ -53,8 +53,9 @@ cargo build --manifest-path ../../../crates/spec-vault-rs/Cargo.toml
 | **Studio 오케스트레이션 서버** | Mastra 워크플로·DAG 실행, AI SDK v7 `UIMessageStream` SSE, HITL 승인 UI/API, 핀 검증, Meeting SSE 프록시, 영속 SQLite 재기동 복구 | `127.0.0.1:8788` (`--host`, `--port`, `--storage-path`, `--vault-dir`) | **`8788`** | `cd examples/authoring-oa-sdk/spec-ops-agent-evals && pnpm run studio:serve -- --port 8788 --storage-path .studio/studio.db --vault-dir ../agent-catalog` |
 | **Spec Vault HTTP 서버 (TS)** | `.spec-vault` 원격 동기화 서버(`spec-vault-sync/v1`, CAS Ref + BLAKE3 블롭) | `127.0.0.1:8788` (`--host`, `--port`, `--auth-env`) | **`8789`** | `node packages/authoring-kit/dist/cli/index.js vault serve --vault-dir <dir>/.spec-vault --host 127.0.0.1 --port 8789 --auth-env VAULT_TOKEN` |
 | **Spec Vault HTTP 서버 (Rust 대안)** | 고동시성 `axum` 무잠금 블롭 서버 (TS와 100% 프로토콜 호환) | `127.0.0.1:8788` | **`8789`** (TS 대체) | `crates/spec-vault-rs/target/debug/spec-vault serve --vault-dir <dir>/.spec-vault --host 127.0.0.1 --port 8789 --json` |
-| **Mastra MCP 2026-07-28 서버** | `MastraAgentCatalogMcpServer` (`mcpVersion: 2`, `list_agents` · `get_agent` · `call_agent` · 추천 워크플로) | Streamable HTTP `127.0.0.1:<port>/mcp` (`port: 0` 권장) 또는 STDIO | **`0` (임시 포트)** / STDIO | `startMastraMcpHttpServer({ gateway, port: 0 })` 또는 `startMastraMcpStdioServer({ gateway })` |
-| **ACP v2 Adapter STDIO 서버** | JSON-RPC 2.0 STDIO 서버 (`src/acp-v2-adapter/cli.ts`: `initialize` · `session/new` · `session/resume` · `session/prompt` · `session/cancel` · `session/close`) | 없음 (STDIO NDJSON, 로그는 `stderr`) | — | `cd examples/authoring-oa-sdk/spec-ops-agent-evals && node --import tsx src/acp-v2-adapter/cli.ts --agent-id AGENT-ARCHITECTURE-REVIEWER` |
+| **Mastra MCP 2026-07-28 서버** | `MastraAgentCatalogMcpServer` (`mcpVersion: 2`, `list_agents` · `get_agent` · `call_agent` · 추천 워크플로) | STDIO 또는 Streamable HTTP `127.0.0.1:<port>/mcp` | **`8790`** (HTTP) / STDIO | `cd examples/authoring-oa-sdk/spec-ops-agent-evals && pnpm run mcp:serve` (또는 `pnpm run mcp:serve:http`) |
+| **ACP v2 Adapter STDIO 서버** | JSON-RPC 2.0 STDIO 서버 (`src/acp-v2-adapter/cli.ts`: `initialize` · `session/new` · `session/resume` · `session/prompt` · `session/cancel` · `session/close`) | 없음 (STDIO NDJSON, 로그는 `stderr`) | — | `cd examples/authoring-oa-sdk/spec-ops-agent-evals && pnpm run acp:serve -- --agent-id AGENT-ARCHITECTURE-REVIEWER` |
+| **Cloudflare Edge Vault Worker** | `@oa-sdk/authoring-kit/vault-edge` (SQLite Durable Object + R2, 제로 `nodejs_compat`) | 로컬 `workerd` (`port: 0`) / Cloudflare Workers `staging` | — | `cd examples/authoring-oa-sdk/vault-edge-worker && pnpm run verify:local` ([README](../../examples/authoring-oa-sdk/vault-edge-worker/README.md)) |
 | **Meeting Dashboard SSE 업스트림** | Studio `/api/studio/meeting-events/proxy`가 릴레이하는 루프백 SSE 원본 | `http://127.0.0.1:4173` | **`4173`** | 외부 `meeting-cli dashboard` 실행 (비루프백 URL은 HTTP `400` 차단) |
 | **STDIO MCP 도구 서버** | `novel-mcp` · `writing-mcp` · `meeting-mcp` · `spec-vault mcp` | 없음 (STDIO) | — | DAG `mcp-agent-step`이 단계별 격리 기동/종료, 또는 `spec-vault mcp --workspace <dir>` |
 
@@ -91,15 +92,16 @@ curl -s http://127.0.0.1:8788/api/studio/runs
 
 - CLI 플래그는 `--flag value`와 `--flag=value` 형식을 모두 지원합니다(`--port`, `--host`, `--storage-path`, `--vault-dir`).
 - `--vault-dir`은 워크스페이스 루트(`<dir>`, 내부 `.spec-vault/` 자동 열기·초기화) 또는 `.spec-vault` 디렉터리 경로(`basename === '.spec-vault'` 자동 감지) 모두 허용하며, 초기화된 `SpecVaultManager`가 `ProcedureDagRuntime`에 자동 연결됩니다.
-- `GET /api/studio/health`는 `status`, `engine`, `defaultQualityMode`, `langfuseEnabled`, `persistentStorage` (`boolean`), `activeRuns`, `workspaces`를 반환합니다.
-- 브라우저에서 `http://127.0.0.1:8788/`에 접속하면 Zero-Build Studio 콘솔([studio-ui.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/studio-ui.ts))이 열리며, `GET /api/studio/workspaces`로 등록된 워크스페이스(`spec-ops`, `evidence-flow-graph`, `character-bible`, `agent-catalog`, 커스텀)를 자동 로드합니다.
+- `GET /api/studio/health`는 `status`, `engine`, `defaultQualityMode`, `langfuseEnabled`, `persistentStorage` (`boolean`), `vaultEnabled` (`boolean`), `activeRuns`, `workspaces`를 반환합니다.
+- 브라우저에서 `http://127.0.0.1:8788/`에 접속하면 Zero-Build Studio 콘솔([studio-ui.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/studio-ui.ts))이 열리며, 워크스페이스·레시피 작성(카드 1~2), 실시간 SSE 로그(카드 3), 재기동 안전 HITL 승인 게이트(카드 4), 영속 SQLite 실행 이력 복구(카드 5, `GET /api/studio/runs`), Agent Catalog MCP/ACP 발견 및 DAG 청사진 실행(카드 6, `GET /api/studio/agents`)을 브라우저에서 직접 조작할 수 있습니다.
 
 ### 3.2 전체 HTTP / `UIMessageStream` SSE 엔드포인트
 
 | 분류 | Method & Path | 설명 |
 | :--- | :--- | :--- |
-| **UI · 헬스** | `GET /` · `GET /api/studio/health` | Studio HTML 콘솔 · 엔진(`mastra+ai-sdk-v7`)/품질 정책/Langfuse/`persistentStorage`/활성 워크스페이스 조회 |
+| **UI · 헬스** | `GET /` · `GET /api/studio/health` | Studio HTML 콘솔 · 엔진(`mastra+ai-sdk-v7`)/품질 정책/Langfuse/`persistentStorage`/`vaultEnabled`/활성 워크스페이스 조회 |
 | **워크스페이스 · 카탈로그** | `GET /api/studio/workspaces` | 등록된 도메인 워크스페이스 메타데이터 목록 조회 |
+| **워크스페이스 · 카탈로그** | `GET /api/studio/agents` | `agent-catalog` `md-meta`에서 동적 로드된 `AGENT-*`, `workspacePolicy`, `validationGates`, MCP 2026-07-28 · ACP v2 노출 바인딩 조회 (읽기 전용) |
 | **워크스페이스 · 카탈로그** | `GET /api/studio/recipes?workspace=<id>` | 워크스페이스 레시피 카탈로그 및 Layer 1.5 수집 헤딩 조회 |
 | **워크스페이스 · 카탈로그** | `GET /api/studio/graph?workspace=<id>` | `meta graph` 및 2계층 미싱링크 리포트 + Mermaid 조회 |
 | **워크스페이스 · 카탈로그** | `GET /api/studio/prompts?workspace=<id>` | `core-md-meta-pack` 및 워크스페이스 상속 프롬프트 팩 조회 |
