@@ -201,4 +201,30 @@ describe('Protocol-swappable ClientTransport layer', () => {
       rmSync(tmp, { recursive: true, force: true })
     }
   })
+
+  it('honors pre-aborted and mid-flight AbortSignal in createInProcessFetchTransport', async () => {
+    const preAc = new AbortController()
+    preAc.abort(new Error('pre-aborted'))
+    const handler = vi.fn(async () => new Response('ok', { status: 200 }))
+    const transport = createInProcessFetchTransport(handler)
+
+    await expect(
+      transport.send({
+        url: 'http://in-process.local/abort',
+        init: { method: 'GET', signal: preAc.signal },
+      }),
+    ).rejects.toThrow('pre-aborted')
+    expect(handler).not.toHaveBeenCalled()
+
+    const midAc = new AbortController()
+    const slowTransport = createInProcessFetchTransport(
+      () => new Promise<Response>(() => {}),
+    )
+    const pending = slowTransport.send({
+      url: 'http://in-process.local/slow',
+      init: { method: 'GET', signal: midAc.signal },
+    })
+    midAc.abort(new Error('cancelled-mid-flight'))
+    await expect(pending).rejects.toThrow('cancelled-mid-flight')
+  })
 })

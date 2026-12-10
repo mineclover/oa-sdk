@@ -248,4 +248,65 @@ describe('ScenarioManager, createFetchMockHandler, and runScenarioMatrix', () =>
     expect(matrix.targets).toHaveLength(2)
     expect(matrix.targets.every((t) => t.passed === 2 && t.failed === 0)).toBe(true)
   })
+
+  it('handles 204/304 null-body statuses, AbortSignal, and prototype-named query/form keys safely', async () => {
+    const edgeSpec: OasDocument = {
+      openapi: '3.1.0',
+      info: { title: 'EdgeFetchApi', version: '1.0.0' },
+      paths: {
+        '/items/{id}': {
+          delete: {
+            operationId: 'deleteItem',
+            parameters: [
+              { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+              { name: 'constructor', in: 'query', required: false, schema: { type: 'string' } },
+            ],
+            responses: {
+              '204': { description: 'deleted' },
+            },
+          },
+          head: {
+            operationId: 'headItem',
+            parameters: [
+              { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+            ],
+            responses: {
+              '200': { description: 'exists' },
+            },
+          },
+        },
+      },
+    }
+
+    const mock = createFetchMockHandler(edgeSpec)
+
+    // 204 No Content must not throw TypeError on Response construction
+    // Prototype-named query key (?constructor=safe) must not collide with Object.prototype.constructor
+    const delRes = await mock.fetch(
+      new Request('http://mock.local/items/42?constructor=safe', { method: 'DELETE' }),
+    )
+    expect(delRes.status).toBe(204)
+    expect(await delRes.text()).toBe('')
+
+    // HEAD response must also return null body cleanly
+    const headRes = await mock.fetch(
+      new Request('http://mock.local/items/42', { method: 'HEAD' }),
+    )
+    expect(headRes.status).toBe(200)
+    expect(await headRes.text()).toBe('')
+
+    // Override with 204 + body must still return null-body 204 cleanly
+    mock.override('deleteItem', { status: 204, body: { ignored: true } })
+    const ovRes = await mock.fetch(
+      new Request('http://mock.local/items/42', { method: 'DELETE' }),
+    )
+    expect(ovRes.status).toBe(204)
+
+    // Pre-aborted request must reject with AbortError
+    const ac = new AbortController()
+    ac.abort(new Error('mock-aborted'))
+    await expect(
+      mock.fetch(new Request('http://mock.local/items/42', { method: 'DELETE', signal: ac.signal })),
+    ).rejects.toThrow('mock-aborted')
+  })
 })

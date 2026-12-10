@@ -69,6 +69,16 @@ export function createFetchTransport(
   }
 }
 
+function toAbortError(signal: AbortSignal): unknown {
+  if (signal.reason !== undefined) return signal.reason
+  if (typeof DOMException !== 'undefined') {
+    return new DOMException('The operation was aborted.', 'AbortError')
+  }
+  const err = new Error('The operation was aborted.')
+  err.name = 'AbortError'
+  return err
+}
+
 /**
  * Adapt an in-process `(request: Request) => Promise<Response>` handler (such as
  * `PortableGraphNode.fetch` or `@oa-sdk/mock-server`'s `createFetchMockHandler`) into
@@ -80,7 +90,36 @@ export function createInProcessFetchTransport(
 ): ClientTransport {
   return {
     name: options?.name ?? 'in-process-fetch',
-    send: ({ url, init }) => handler(new Request(url, init)),
+    send: ({ url, init }) => {
+      const signal = init.signal
+      if (signal?.aborted) {
+        return Promise.reject(toAbortError(signal))
+      }
+      const reqInit: RequestInit & { duplex?: 'half' } =
+        typeof ReadableStream !== 'undefined' && init.body instanceof ReadableStream
+          ? { ...init, duplex: 'half' }
+          : init
+      const request = new Request(url, reqInit)
+      if (!signal) {
+        return handler(request)
+      }
+      return new Promise<Response>((resolve, reject) => {
+        const onAbort = () => reject(toAbortError(signal))
+        signal.addEventListener('abort', onAbort, { once: true })
+        Promise.resolve()
+          .then(() => handler(request))
+          .then(
+            (response) => {
+              signal.removeEventListener('abort', onAbort)
+              resolve(response)
+            },
+            (err) => {
+              signal.removeEventListener('abort', onAbort)
+              reject(err)
+            },
+          )
+      })
+    },
   }
 }
 

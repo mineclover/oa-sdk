@@ -107,6 +107,38 @@ function mergeWebhookRoutes(
 
 // OpenAPI request-body JSON Schema validation runs in `handleParsedRequest` via AJV.
 // This boundary parser guarantees decoded request JSON is non-undefined before entering routing.
+const NULL_BODY_STATUSES = new Set([101, 204, 205, 304])
+
+function toAbortError(signal: AbortSignal): unknown {
+  if (signal.reason !== undefined) return signal.reason
+  if (typeof DOMException !== 'undefined') {
+    return new DOMException('The operation was aborted.', 'AbortError')
+  }
+  const err = new Error('The operation was aborted.')
+  err.name = 'AbortError'
+  return err
+}
+
+function appendRecordParam(
+  target: Record<string, string | string[]>,
+  key: string,
+  value: string,
+): void {
+  const existing = Object.hasOwn(target, key) ? target[key] : undefined
+  const next =
+    existing !== undefined
+      ? Array.isArray(existing)
+        ? [...existing, value]
+        : [existing, value]
+      : value
+  Object.defineProperty(target, key, {
+    value: next,
+    writable: true,
+    enumerable: true,
+    configurable: true,
+  })
+}
+
 const ParsedFetchJsonBodyValidator = {
   parse(value: unknown): unknown {
     if (value === undefined) {
@@ -136,13 +168,7 @@ async function parseFetchBody(
       const obj: Record<string, string | string[]> = {}
       for (const [k, v] of formData.entries()) {
         if (typeof v !== 'string') continue
-        const existing = obj[k]
-        obj[k] =
-          existing !== undefined
-            ? Array.isArray(existing)
-              ? [...existing, v]
-              : [existing, v]
-            : v
+        appendRecordParam(obj, k, v)
       }
       return { body: obj }
     } catch {
@@ -247,6 +273,9 @@ export function createFetchMockHandler(
   return {
     ...(scenarioManager ? { scenarioManager } : {}),
     async fetch(request: Request): Promise<Response> {
+      if (request.signal?.aborted) {
+        throw toAbortError(request.signal)
+      }
       const parsedUrl = new URL(request.url, 'http://mock.local')
       const method = request.method.toLowerCase() as HttpMethod
       const urlPath = stripBasePath(parsedUrl.pathname, basePath)
@@ -290,7 +319,7 @@ export function createFetchMockHandler(
       const ov = entry.operationId ? overrides.get(entry.operationId) : undefined
       if (ov) {
         const ovHeaders = ov.headers ?? {}
-        if (ov.body === undefined) {
+        if (ov.body === undefined || NULL_BODY_STATUSES.has(ov.status) || method === 'head') {
           return new Response(null, { status: ov.status, headers: ovHeaders })
         }
         const ct =
@@ -305,14 +334,7 @@ export function createFetchMockHandler(
 
       const queryParams: Record<string, string | string[]> = {}
       for (const [k, v] of parsedUrl.searchParams.entries()) {
-        const existing = queryParams[k]
-        if (existing !== undefined) {
-          queryParams[k] = Array.isArray(existing)
-            ? [...existing, v]
-            : [existing, v]
-        } else {
-          queryParams[k] = v
-        }
+        appendRecordParam(queryParams, k, v)
       }
 
       const headers: Record<string, string> = {}
@@ -360,15 +382,38 @@ export function createFetchMockHandler(
 
       const picked = hr.picked
       await notifyCallbackAttempts(hr.callbacks, options.onCallback)
+      if (request.signal?.aborted) {
+        throw toAbortError(request.signal)
+      }
+
+      if (NULL_BODY_STATUSES.has(picked.status) || method === 'head') {
+        return new Response(null, {
+          status: picked.status,
+          headers: toResponseHeaders(picked.headers),
+        })
+      }
 
       if (isStreamingContentType(picked.contentType)) {
+        let cancelled = false
         const readable = new ReadableStream({
           async start(controller) {
             const enc = new TextEncoder()
-            for await (const chunk of route.streamChunks(picked)) {
-              controller.enqueue(enc.encode(chunk))
+            try {
+              for await (const chunk of route.streamChunks(picked)) {
+                if (cancelled || request.signal?.aborted) break
+                controller.enqueue(enc.encode(chunk))
+              }
+              if (!cancelled) {
+                controller.close()
+              }
+            } catch (err) {
+              if (!cancelled) {
+                controller.error(err)
+              }
             }
-            controller.close()
+          },
+          cancel() {
+            cancelled = true
           },
         })
         return new Response(readable, {
