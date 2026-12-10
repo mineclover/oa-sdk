@@ -292,7 +292,15 @@ export function createMockSetupForMode(mode: AcpV2MockMode): {
   return { model }
 }
 
-export async function runAcpV2Cli(argv: readonly string[]): Promise<void> {
+export interface RunAcpV2CliOptions {
+  /** When true (default in direct CLI execution), pauses/destroys/unrefs `process.stdin` on shutdown so piped Socket handles never orphan the process. */
+  readonly detachStdinOnShutdown?: boolean
+}
+
+export async function runAcpV2Cli(
+  argv: readonly string[],
+  runOptions: RunAcpV2CliOptions = {},
+): Promise<void> {
   const args = parseAcpV2CliArgs(argv)
   const catalogDir = resolve(args.catalogDir ?? process.env.AGENT_CATALOG_DIR ?? AGENT_CATALOG_DIR)
   const catalog = await loadAgentCatalog({ catalogDir })
@@ -357,19 +365,46 @@ export async function runAcpV2Cli(argv: readonly string[]): Promise<void> {
     `[acp-v2-adapter] listening on STDIO (catalog=${catalogDir}, mockMode=${args.mockMode ?? 'live'})\n`,
   )
 
+  const detachStdinOnShutdown = runOptions.detachStdinOnShutdown ?? false
   let shuttingDown = false
+  let cleanupListeners = (): void => undefined
+
   const shutdown = async (): Promise<void> => {
     if (shuttingDown) return
     shuttingDown = true
+    cleanupListeners()
     await server.close().catch(() => undefined)
     if (closeStorage) {
       await closeStorage().catch(() => undefined)
+    }
+    if (detachStdinOnShutdown) {
+      try {
+        process.stdin.pause()
+      } catch {
+        // ignore
+      }
+      try {
+        process.stdin.destroy()
+      } catch {
+        // ignore
+      }
+      try {
+        ;(process.stdin as unknown as { unref?: () => void }).unref?.()
+      } catch {
+        // ignore
+      }
     }
   }
 
   await new Promise<void>((resolveDone) => {
     const onEnd = () => {
       void shutdown().finally(resolveDone)
+    }
+    cleanupListeners = () => {
+      process.stdin.off('end', onEnd)
+      process.stdin.off('close', onEnd)
+      process.off('SIGINT', onEnd)
+      process.off('SIGTERM', onEnd)
     }
     process.stdin.once('end', onEnd)
     process.stdin.once('close', onEnd)
@@ -389,7 +424,7 @@ function isExecutedDirectly(): boolean {
 }
 
 if (isExecutedDirectly()) {
-  runAcpV2Cli(process.argv.slice(2)).catch((err) => {
+  runAcpV2Cli(process.argv.slice(2), { detachStdinOnShutdown: true }).catch((err) => {
     process.stderr.write(
       `[acp-v2-adapter] fatal error: ${err instanceof Error ? err.stack ?? err.message : String(err)}\n`,
     )

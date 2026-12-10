@@ -32,6 +32,7 @@ export interface PendingPermissionEntry {
   readonly toolCallId: string
   readonly toolName: string
   cancelled: boolean
+  readonly cancelWaiter?: () => void
 }
 
 export interface HandleApprovalRequiredInput {
@@ -100,10 +101,11 @@ export class AcpPermissionBridge {
   cancelSessionPermissions(sessionId: string): void {
     const ids = this.pendingBySession.get(sessionId)
     if (!ids) return
-    for (const toolCallId of ids) {
+    for (const toolCallId of [...ids]) {
       const entry = this.pendingByToolCallId.get(toolCallId)
       if (entry) {
         entry.cancelled = true
+        entry.cancelWaiter?.()
       }
     }
   }
@@ -152,11 +154,20 @@ export class AcpPermissionBridge {
       return
     }
 
+    let resolveCancelled!: () => void
+    const cancelledPromise = new Promise<{ readonly __cancelled: true }>((resolve) => {
+      resolveCancelled = () => resolve({ __cancelled: true })
+    })
+
     const entry: PendingPermissionEntry = {
       sessionId,
       toolCallId,
       toolName,
       cancelled: false,
+      cancelWaiter: () => {
+        entry.cancelled = true
+        resolveCancelled()
+      },
     }
     this.trackPending(entry)
     onForegroundStateChange('requires_action', toolCallId)
@@ -180,9 +191,17 @@ export class AcpPermissionBridge {
     }
 
     try {
-      const rawResponse = await sendClientRequest('session/request_permission', requestParams)
+      const requestPromise = sendClientRequest('session/request_permission', requestParams)
+      requestPromise.catch(() => undefined)
+      const rawResponse = await Promise.race([requestPromise, cancelledPromise])
 
-      if (entry.cancelled || isSessionCancelled()) {
+      if (
+        entry.cancelled ||
+        isSessionCancelled() ||
+        (rawResponse !== null &&
+          typeof rawResponse === 'object' &&
+          '__cancelled' in rawResponse)
+      ) {
         session.respondToToolApproval({
           toolCallId,
           decision: 'decline',

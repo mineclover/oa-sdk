@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -862,4 +863,286 @@ describe('Milestone S4 (T-08): Isolated ACP v2 Server Adapter', () => {
       expect(source, `${file} must not call startSSE`).not.toMatch(/\bstartSSE\b/)
     }
   }, 40_000)
+
+  it('8) settles session/cancel and session/close immediately (<3s) when session/request_permission is unanswered (BUG-2 regression)', async () => {
+    const catalog = await loadAgentCatalog()
+    const usage = {
+      inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 },
+      outputTokens: { total: 10, text: 10, reasoning: 0 },
+    }
+    const inspectTool = createTool({
+      id: 'inspect_policy_gate',
+      description: 'Ask-gated inspection tool',
+      inputSchema: z.object({ scope: z.string() }),
+      execute: async (input) => ({ inspected: input.scope }),
+    })
+    const model = new MockLanguageModelV3({
+      provider: 'mock-offline',
+      modelId: 'mock-unanswered-perm-v1',
+      doStream: async () => ({
+        stream: convertArrayToReadableStream([
+          {
+            type: 'tool-call',
+            toolCallId: `tc-hang-${Date.now()}`,
+            toolName: 'inspect_policy_gate',
+            input: JSON.stringify({ scope: 'oa-sdk' }),
+          },
+          { type: 'finish', finishReason: { unified: 'tool-calls', raw: undefined }, usage },
+        ]),
+      }),
+    }) as unknown as MastraModelConfig
+
+    let permissionArrived!: () => void
+    let permissionArrivedPromise = new Promise<void>((res) => {
+      permissionArrived = res
+    })
+
+    // Client deliberately NEVER replies to `session/request_permission`
+    const clientToServer = new PassThrough()
+    const serverToClient = new PassThrough()
+    let buf = ''
+    const pending = new Map<
+      string | number,
+      { readonly resolve: (msg: Record<string, unknown>) => void }
+    >()
+    serverToClient.on('data', (chunk: Buffer | string) => {
+      buf += Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk)
+      const lines = buf.split('\n')
+      buf = lines.pop() ?? ''
+      for (const rawLine of lines) {
+        const line = rawLine.trim()
+        if (!line) continue
+        const parsed = JSON.parse(line) as Record<string, unknown>
+        if (typeof parsed.method !== 'string' && parsed.id !== undefined) {
+          const entry = pending.get(parsed.id as string | number)
+          if (entry) {
+            pending.delete(parsed.id as string | number)
+            entry.resolve(parsed)
+          }
+          continue
+        }
+        if (parsed.method === 'session/request_permission') {
+          permissionArrived()
+        }
+      }
+    })
+    const sendReq = (id: number, method: string, params?: Record<string, unknown>) =>
+      new Promise<Record<string, unknown>>((resolveReq, rejectReq) => {
+        const timer = setTimeout(
+          () => rejectReq(new Error(`Timeout waiting for ${method} (id=${id})`)),
+          5_000,
+        )
+        pending.set(id, {
+          resolve: (msg) => {
+            clearTimeout(timer)
+            resolveReq(msg)
+          },
+        })
+        clientToServer.write(
+          `${JSON.stringify({ jsonrpc: '2.0', id, method, ...(params ? { params } : {}) })}\n`,
+        )
+      })
+
+    const server = await startAcpV2StdioServer({
+      catalog,
+      model,
+      tools: { inspect_policy_gate: inspectTool },
+      input: clientToServer,
+      output: serverToClient,
+      requestTimeoutMs: 30_000,
+    })
+
+    try {
+      await sendReq(1, 'initialize', { protocolVersion: 'v2-preview' })
+
+      // Case A: session/cancel while session/request_permission is unanswered
+      const sessCancel = (await sendReq(2, 'session/new', { sessionId: 'sess-perm-cancel' }))
+        .result as { sessionId: string }
+      const promptCancelPromise = sendReq(3, 'session/prompt', {
+        sessionId: sessCancel.sessionId,
+        prompt: 'Trigger ask gate then cancel',
+      })
+      await permissionArrivedPromise
+
+      const cancelStartMs = Date.now()
+      clientToServer.write(
+        `${JSON.stringify({
+          jsonrpc: '2.0',
+          method: 'session/cancel',
+          params: { sessionId: sessCancel.sessionId },
+        })}\n`,
+      )
+      const cancelPromptResp = await promptCancelPromise
+      const cancelElapsedMs = Date.now() - cancelStartMs
+      const cancelResult = cancelPromptResp.result as AcpPromptResult
+      expect(cancelElapsedMs).toBeLessThan(3_000)
+      expect(cancelResult.stopReason).toBe('cancelled')
+      expect(cancelResult._meta.foregroundState).toBe('idle')
+      expect(server.adapter.getSessionSnapshot(sessCancel.sessionId)?.foregroundState).toBe('idle')
+
+      // Case B: session/close while session/request_permission is unanswered
+      permissionArrivedPromise = new Promise<void>((res) => {
+        permissionArrived = res
+      })
+      const sessClose = (await sendReq(4, 'session/new', { sessionId: 'sess-perm-close' }))
+        .result as { sessionId: string }
+      const promptClosePromise = sendReq(5, 'session/prompt', {
+        sessionId: sessClose.sessionId,
+        prompt: 'Trigger ask gate then close',
+      })
+      await permissionArrivedPromise
+
+      const closeStartMs = Date.now()
+      const closeResp = await sendReq(6, 'session/close', { sessionId: sessClose.sessionId })
+      const closePromptResp = await promptClosePromise
+      const closeElapsedMs = Date.now() - closeStartMs
+
+      expect(closeElapsedMs).toBeLessThan(3_000)
+      expect(closeResp.result).toEqual({})
+      expect((closePromptResp.result as AcpPromptResult).stopReason).toBe('cancelled')
+      expect((closePromptResp.result as AcpPromptResult)._meta.foregroundState).toBe('idle')
+      expect(server.adapter.getSessionSnapshot(sessClose.sessionId)).toBeUndefined()
+    } finally {
+      await server.close()
+    }
+  }, 15_000)
+
+  it('9) exits cli.ts subprocess cleanly (<3s) on SIGTERM and stdin EOF without orphan handles (BUG-1 regression)', async () => {
+    const catalog = await loadAgentCatalog()
+
+    const runCliLifecycle = async (trigger: 'SIGTERM' | 'EOF'): Promise<{
+      readonly code: number | null
+      readonly signal: NodeJS.Signals | null
+      readonly elapsedMs: number
+    }> => {
+      const child = spawn(
+        process.execPath,
+        [
+          '--import',
+          'tsx',
+          CLI_PATH,
+          '--catalog-dir',
+          catalog.catalogDir,
+          '--mock-mode',
+          'valid-review',
+        ],
+        {
+          stdio: ['pipe', 'pipe', 'pipe'],
+        },
+      )
+
+      try {
+        await new Promise<void>((resolveReady, rejectReady) => {
+          const timer = setTimeout(
+            () => rejectReady(new Error('cli.ts startup timeout')),
+            10_000,
+          )
+          child.stderr.on('data', (chunk: Buffer | string) => {
+            if (String(chunk).includes('listening on STDIO')) {
+              clearTimeout(timer)
+              resolveReady()
+            }
+          })
+          child.once('exit', (code, sig) => {
+            clearTimeout(timer)
+            rejectReady(new Error(`cli.ts exited prematurely (code=${code}, sig=${sig})`))
+          })
+        })
+
+        // Drive an actual initialize -> session/new -> session/prompt turn so runtime handles are active
+        let outBuf = ''
+        const turnDone = new Promise<void>((resolveTurn, rejectTurn) => {
+          const timer = setTimeout(
+            () => rejectTurn(new Error('cli.ts prompt timeout')),
+            10_000,
+          )
+          child.stdout.on('data', (chunk: Buffer | string) => {
+            outBuf += Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk)
+            const lines = outBuf.split('\n')
+            outBuf = lines.pop() ?? ''
+            for (const rawLine of lines) {
+              const trimmed = rawLine.trim()
+              if (!trimmed) continue
+              const msg = JSON.parse(trimmed) as { id?: number; result?: AcpPromptResult }
+              if (msg.id === 3) {
+                clearTimeout(timer)
+                expect(msg.result?.stopReason).toBe('end_turn')
+                expect(msg.result?._meta.passed).toBe(true)
+                resolveTurn()
+              }
+            }
+          })
+        })
+
+        child.stdin.write(
+          `${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: 1 } })}\n`,
+        )
+        child.stdin.write(
+          `${JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'session/new', params: {} })}\n`,
+        )
+        // Wait for session/new response before prompt
+        await new Promise<void>((resolveNew) => {
+          const onData = (chunk: Buffer | string) => {
+            if (String(chunk).includes('"id":2')) {
+              child.stdout.off('data', onData)
+              const match = /"sessionId":"([^"]+)"/.exec(String(chunk))
+              const sessionId = match?.[1] ?? ''
+              child.stdin.write(
+                `${JSON.stringify({
+                  jsonrpc: '2.0',
+                  id: 3,
+                  method: 'session/prompt',
+                  params: { sessionId, prompt: [{ type: 'text', text: 'Run review' }] },
+                })}\n`,
+              )
+              resolveNew()
+            }
+          }
+          child.stdout.on('data', onData)
+        })
+        await turnDone
+
+        const startMs = Date.now()
+        const exitPromise = new Promise<{
+          readonly code: number | null
+          readonly signal: NodeJS.Signals | null
+          readonly elapsedMs: number
+        }>((resolveExit) => {
+          child.once('exit', (code, signal) => {
+            resolveExit({ code, signal, elapsedMs: Date.now() - startMs })
+          })
+        })
+
+        if (trigger === 'SIGTERM') {
+          child.kill('SIGTERM')
+        } else {
+          child.stdin.end()
+        }
+
+        return await Promise.race([
+          exitPromise,
+          new Promise<never>((_, rejectTimeout) => {
+            setTimeout(() => {
+              child.kill('SIGKILL')
+              rejectTimeout(
+                new Error(`cli.ts did not exit within 3000ms after ${trigger} (orphan handle)`),
+              )
+            }, 3_000)
+          }),
+        ])
+      } finally {
+        if (!child.killed && child.exitCode === null) {
+          child.kill('SIGKILL')
+        }
+      }
+    }
+
+    const sigtermExit = await runCliLifecycle('SIGTERM')
+    expect(sigtermExit.code).toBe(0)
+    expect(sigtermExit.elapsedMs).toBeLessThan(3_000)
+
+    const eofExit = await runCliLifecycle('EOF')
+    expect(eofExit.code).toBe(0)
+    expect(eofExit.elapsedMs).toBeLessThan(3_000)
+  }, 30_000)
 })

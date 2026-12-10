@@ -889,6 +889,9 @@ export async function startAcpV2StdioServer(
         pendingOutbound.delete(id)
         reject(new Error(`Outbound ACP client request '${method}' (id=${id}) timed out`))
       }, requestTimeoutMs)
+      if (typeof (timer as { unref?: () => void }).unref === 'function') {
+        ;(timer as { unref: () => void }).unref()
+      }
 
       pendingOutbound.set(id, {
         resolve: (value) => resolve(value as T),
@@ -1055,6 +1058,9 @@ export async function startAcpV2StdioServer(
     closed = true
     input.off('data', onData)
     input.off('end', onEnd)
+    if (typeof (input as { pause?: () => void }).pause === 'function') {
+      ;(input as { pause: () => void }).pause()
+    }
 
     for (const [id, pending] of pendingOutbound.entries()) {
       clearTimeout(pending.timer)
