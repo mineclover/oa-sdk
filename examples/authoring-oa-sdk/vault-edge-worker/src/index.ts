@@ -1,0 +1,68 @@
+/**
+ * Cloudflare Workers + SQLite Durable Object + R2 Worker hosting `@oa-sdk/authoring-kit/vault-edge`.
+ *
+ * Zero `nodejs_compat`, zero `node:*`, zero `Buffer` — pure Web Standard runtime.
+ * Run `wrangler types` after any `wrangler.jsonc` binding changes to refresh `worker-configuration.d.ts`.
+ */
+
+import { DurableObject } from 'cloudflare:workers'
+import {
+  createCloudflareDurableObjectVault,
+  createCloudflareVaultWorker,
+  type VaultDoStorageLike,
+  type VaultR2BucketLike,
+} from '../../../../packages/authoring-kit/dist/vault-edge/edge.js'
+
+export interface VaultEdgeWorkerEnv extends Env {
+  /** Bearer token configured via `wrangler secret put VAULT_TOKEN` (never committed). */
+  readonly VAULT_TOKEN?: string
+}
+
+export class SpecVaultDurableObject extends DurableObject<VaultEdgeWorkerEnv> {
+  private vault: ReturnType<typeof createCloudflareDurableObjectVault> | undefined
+
+  constructor(ctx: DurableObjectState, env: VaultEdgeWorkerEnv) {
+    super(ctx, env)
+  }
+
+  private getVault(): ReturnType<typeof createCloudflareDurableObjectVault> {
+    if (!this.vault) {
+      this.vault = createCloudflareDurableObjectVault(
+        this.ctx.storage as unknown as VaultDoStorageLike,
+        {
+          r2Bucket: this.env.VAULT_BLOBS as unknown as VaultR2BucketLike,
+          r2KeyPrefix: this.env.R2_KEY_PREFIX || 'spec-vault',
+          authToken: this.env.VAULT_TOKEN,
+        },
+      )
+    }
+    return this.vault
+  }
+
+  override async fetch(request: Request): Promise<Response> {
+    const startMs = Date.now()
+    const url = new URL(request.url)
+    const response = await this.getVault().fetch(request)
+    console.log(
+      JSON.stringify({
+        event: 'spec_vault.do.request',
+        method: request.method,
+        path: url.pathname,
+        status: response.status,
+        durationMs: Date.now() - startMs,
+      }),
+    )
+    return response
+  }
+}
+
+const vaultRouter = createCloudflareVaultWorker()
+
+export default {
+  async fetch(request: Request, env: VaultEdgeWorkerEnv): Promise<Response> {
+    return vaultRouter.fetch(request, {
+      SPEC_VAULT: env.SPEC_VAULT,
+      DEFAULT_VAULT_KEY: env.DEFAULT_VAULT_KEY,
+    })
+  },
+} satisfies ExportedHandler<VaultEdgeWorkerEnv>

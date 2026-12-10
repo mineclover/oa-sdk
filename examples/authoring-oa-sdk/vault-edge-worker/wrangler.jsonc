@@ -1,0 +1,79 @@
+{
+  "$schema": "https://developers.cloudflare.com/workers/wrangler/config-schema.json",
+  "name": "oa-sdk-spec-vault-edge",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-06-10",
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": true
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    }
+  },
+  "vars": {
+    "DEFAULT_VAULT_KEY": "default",
+    "R2_KEY_PREFIX": "spec-vault"
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "SPEC_VAULT",
+        "class_name": "SpecVaultDurableObject"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["SpecVaultDurableObject"]
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "VAULT_BLOBS",
+      "bucket_name": "oa-sdk-spec-vault-blobs",
+      "preview_bucket_name": "oa-sdk-spec-vault-blobs-preview"
+    }
+  ],
+  "env": {
+    "staging": {
+      "name": "oa-sdk-spec-vault-edge-staging",
+      "observability": {
+        "enabled": true,
+        "head_sampling_rate": 1,
+        "logs": {
+          "enabled": true,
+          "invocation_logs": true
+        },
+        "traces": {
+          "enabled": true,
+          "head_sampling_rate": 1
+        }
+      },
+      "vars": {
+        "DEFAULT_VAULT_KEY": "staging",
+        "R2_KEY_PREFIX": "spec-vault-staging"
+      },
+      "durable_objects": {
+        "bindings": [
+          {
+            "name": "SPEC_VAULT",
+            "class_name": "SpecVaultDurableObject"
+          }
+        ]
+      },
+      "r2_buckets": [
+        {
+          "binding": "VAULT_BLOBS",
+          "bucket_name": "oa-sdk-spec-vault-blobs-staging",
+          "preview_bucket_name": "oa-sdk-spec-vault-blobs-staging-preview"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "oa-sdk-spec-vault-edge-worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Deployable Cloudflare Workers (SQLite Durable Objects + R2) reference worker for @oa-sdk/authoring-kit/vault-edge (zero nodejs_compat)",
+  "scripts": {
+    "types": "wrangler types",
+    "typecheck": "../../../node_modules/.bin/tsc --noEmit",
+    "dev": "wrangler dev",
+    "deploy:dry-run": "wrangler deploy --env=\"\" --dry-run --outdir .wrangler/dry-run-dist",
+    "deploy:staging:dry-run": "wrangler deploy --env staging --dry-run --outdir .wrangler/dry-run-staging",
+    "deploy:staging": "wrangler deploy --env staging",
+    "verify:local": "node --import ../../../node_modules/tsx/dist/loader.mjs scripts/verify-edge-worker.ts --local",
+    "verify:staging": "node --import ../../../node_modules/tsx/dist/loader.mjs scripts/verify-edge-worker.ts"
+  }
+}
