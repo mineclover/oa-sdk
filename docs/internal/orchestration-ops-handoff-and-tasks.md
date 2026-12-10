@@ -176,3 +176,73 @@ flowchart LR
 - **선행 조건**: 없음 (독립 착수 가능)
 - **소유 범위**: `scripts/` 또는 `examples/authoring-oa-sdk/spec-ops-agent-evals/scripts/ci-ops-gate.ts`
 - **완료 기준**: 단일 커맨드 0-exit 통과 및 의도적 드리프트/변조 주입 시 즉시 비-0 실패 확인.
+
+---
+
+## 5. 멀티세션 실행 라운드 계획 (Round 1 → Round 2 → Round 3)
+
+기준 커밋 `d81b9330`(선행 `c78b6a8c`) 위에서 **파일 소유권이 겹치지 않는 라운드 단위**로 세션을 실행하고, 각 라운드 사이에 통합 체크포인트(Integration Gate)를 둡니다.
+
+```mermaid
+flowchart TB
+    BASE["기준선 커밋 d81b9330<br/>(L1 authoring-kit · spec-vault-rs · agent-catalog · 운영 문서)"]
+
+    subgraph R1["Round 1 — 3세션 병렬 실행 (진행 중)"]
+        S1["S1: Track A (T-01 · T-02 · T-03)<br/>scripts/ops-*.ts · evals package.json"]
+        S2["S2: Track B+D (T-04 · T-05 · T-12)<br/>packages/authoring-kit/test · crates/tests · scripts/ci-ops-gate"]
+        S3["S3: Track C 진입 (T-06 · T-07)<br/>src/agent-catalog-loader.ts · src/mastra-mcp-gateway.ts"]
+    end
+
+    G1["통합 체크포인트 1<br/>충돌 점검 · ci:ops-gate + ops:smoke · Round 1 커밋"]
+
+    subgraph R2["Round 2 — 3세션 병렬 실행 (다음 라운드)"]
+        S4["S4: Track C (T-08)<br/>src/acp-v2-adapter/* (ACP v2 Server)"]
+        S5["S5: Track C (T-09)<br/>src/acp-client-bridge.ts (@mastra/acp 위임)"]
+        S6["S6: Track D (T-10)<br/>src/studio-storage.ts · studio-server.ts (영속 SQLite HITL)"]
+    end
+
+    G2["통합 체크포인트 2<br/>ACP Server↔Client 실연결 준비 · Round 2 커밋"]
+
+    subgraph R3["Round 3 — 단독 통합 & 선택 리팩토링"]
+        S7["S7: Full-Stack 통합 E2E<br/>MCP 발견 → ACP v2 협업 → 검증 게이트 → Vault 커밋 → 재기동 복구"]
+        S8["S8: Track D (T-11 · 선택 단독)<br/>1,500줄+ 대형 파일 모듈 분할"]
+    end
+
+    BASE --> S1 & S2 & S3
+    S1 & S2 & S3 --> G1
+    G1 --> S4 & S5 & S6
+    S4 & S5 & S6 --> G2
+    G2 --> S7 --> S8
+```
+
+### 5.1 Round 1 완료 직후 통합 체크포인트 절차 (메인 세션 수행)
+
+3개 병렬 세션(`S1`, `S2`, `S3`)이 모두 종료되면 Round 2를 띄우기 전에 아래 순서대로 통합·커밋합니다.
+
+1. **파일 경계 & 회귀 점검**: `git status --short`로 각 세션이 허용된 소유 파일만 수정했는지 확인하고, 세션 중 보고된 기존 파일 결함(예: `studio-server.ts`, `procedure-dag-compiler.ts`)이 있으면 이 시점에 일괄 수정.
+2. **S3 계약 확인**: `agent-catalog-loader.ts`와 `mastra-mcp-gateway.ts`가 내보내는 `agentId ↔ Mastra AgentController Session / Workflow` 타입 계약을 확인해 Round 2(`S4`, `S5`) 프롬프트의 정확한 임포트 경로로 고정.
+3. **통합 게이트 실행**: `S2`가 만든 단일 통합 CI 게이트(`ci:ops-gate`) + `S1`의 오프라인/라이브 스모크(`ops:smoke`, 필요 시 `ops:vault-dag-e2e`)를 실행해 전 트랙 0-exit 확인.
+4. **트랙별 분리 커밋**:
+   - `test(orchestration): add multi-domain live, vault-dag, and external-transport E2E harnesses` (`S1`)
+   - `test(vault,ci): add Rust CAS stress, Cloudflare vault-edge smoke, and unified CI ops gate` (`S2`)
+   - `feat(orchestration): add md-meta agent-catalog Mastra AgentController loader and MCP 2026-07-28 gateway` (`S3`)
+
+### 5.2 Round 2 병렬 세션 3개 설계 (파일 비충돌 매트릭스)
+
+| 세션 | 태스크 | 선행 조건 | 독점 소유 파일 | 핵심 완료 기준 |
+| :--- | :--- | :--- | :--- | :--- |
+| **`S4`** | `T-08` ACP v2 Server Adapter | `S3` 커밋 완료 | `examples/authoring-oa-sdk/spec-ops-agent-evals/src/acp-v2-adapter/*`, `tests/acp-v2-adapter.test.ts` | JSON-RPC 2.0 STDIO 핸들러 + 4대 의미 불변식(입력 수락 ≠ 메시지 삽입, 취소 수신 ≠ 실행 종료, Thread 복원 ≠ 활성 Run 복원, 완료 ≠ 검증 통과) 단위/프로토콜 테스트 증명 |
+| **`S5`** | `T-09` 외부 ACP Agent 위임 브리지 | `S3` 커밋 완료 | `examples/authoring-oa-sdk/spec-ops-agent-evals/src/acp-client-bridge.ts`, `tests/acp-client-bridge.test.ts`, `spec-ops-agent-evals/package.json` (`@mastra/acp` 추가 시) | `@mastra/acp`(또는 표준 JSON-RPC STDIO 클라이언트) → `AgentDelegationBridge(protocol: 'acp-v2')` 구현, 경량 모의 ACP 서버 픽스처로 `architecture-review.procedure.json` 위임 실행 + `validationPassed: false` fail-closed 차단 증명 |
+| **`S6`** | `T-10` Studio 영속 SQLite Storage | Round 1 통합 완료 | `examples/authoring-oa-sdk/spec-ops-agent-evals/src/studio-storage.ts`, `src/studio-server.ts`, `src/studio-workflows.ts`, `tests/studio-persistence-hitl.test.ts` | `--storage-path` / `--vault-dir` 옵션 추가, Studio 프로세스 종료 → 재기동 → 기존 `runId` `POST /api/studio/procedures/runs/:runId/resume` 정상 완료 E2E 통과 |
+
+> [!NOTE]
+> `S5`와 `S6` 모두 `examples/authoring-oa-sdk/spec-ops-agent-evals/package.json`을 건드릴 가능성이 있는 경우(예: `S5`가 `@mastra/acp`, `S6`가 `@mastra/libsql` 추가), **Round 1 통합 체크포인트 시점에 필요한 패키지 1~2개를 먼저 설치·커밋**해 두면 Round 2에서도 `package.json`/`pnpm-lock.yaml` 충돌이 0건이 됩니다.
+
+### 5.3 Round 3 최종 통합 & 선택적 구조 정리
+
+- **`S7` (Full-Stack 통합 E2E · 단독 세션)**:
+  - `S3`(MCP 2026-07-28 + `AgentController`) + `S4`(ACP v2 Server) + `S5`(ACP Client Bridge) + `S6`(영속 Storage)을 단일 통합 시나리오로 결합.
+  - 검증 흐름: 외부 클라이언트 MCP `list_agents`/`get_agent` → `AGENT-ARCHITECTURE-REVIEWER` 발견 → ACP v2 `session/new` + `session/prompt` + `session/request_permission` 승인 → `review-result.schema.json` 게이트 검증 → `SpecVault` 커밋 → Studio/Controller 재기동 후 Thread/HITL 복원 확인.
+  - [orchestration-architecture.md](../guides/orchestration-architecture.md), [orchestration-server-operations.md](../guides/orchestration-server-operations.md), [orchestration-mastra-acp-md-meta.md](../guides/orchestration-mastra-acp-md-meta.md)를 "설계안/미구현"에서 "구현·검증 완료" 상태로 동기화.
+- **`S8` (`T-11` 대형 파일 분할 · 선택 단독 세션)**:
+  - 모든 기능 커밋이 끝난 뒤 `procedure-dag-compiler.ts`, `studio-workflows.ts`, `slot-filler-workflow.ts`를 공개 export 시그니처 100% 유지하며 책임별 내부 모듈로 분리하고 전체 `ci:ops-gate` 통과 확인.
