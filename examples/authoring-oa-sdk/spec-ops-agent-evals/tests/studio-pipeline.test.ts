@@ -544,6 +544,46 @@ describe('Spec-Ops Mastra + Vercel AI SDK v7 Studio Pipeline', () => {
         entries: Array<{ id: string }>
       }
       expect(charCatalog.entries.map((e) => e.id)).toContain('char-profile')
+
+      // Verify GET /api/studio/agents exposes read-only agent-catalog MCP/ACP metadata
+      const agentsRes = await fetch(`${srv.baseUrl}/api/studio/agents`)
+      expect(agentsRes.status).toBe(200)
+      const agentsBody = (await agentsRes.json()) as {
+        mcpProtocolVersion: string
+        agentCount: number
+        agents: Array<{
+          agentId: string
+          workspacePolicy: string
+          mcp: { enabled: boolean; exposedTools: string[] }
+          acp: { enabled: boolean; protocolVersion: string }
+        }>
+      }
+      expect(agentsBody.mcpProtocolVersion).toBe('2026-07-28')
+      expect(agentsBody.agentCount).toBeGreaterThanOrEqual(1)
+      const archReviewer = agentsBody.agents.find(
+        (a) => a.agentId === 'AGENT-ARCHITECTURE-REVIEWER',
+      )
+      expect(archReviewer).toBeDefined()
+      expect(archReviewer?.workspacePolicy).toBe('read-only')
+      expect(archReviewer?.mcp.enabled).toBe(true)
+      expect(archReviewer?.acp.enabled).toBe(true)
+
+      // Verify GET /api/studio/health includes vaultEnabled + persistentStorage and GET / renders upgraded Studio UI
+      const healthJson = (await (await fetch(`${srv.baseUrl}/api/studio/health`)).json()) as {
+        persistentStorage: boolean
+        vaultEnabled: boolean
+      }
+      expect(typeof healthJson.persistentStorage).toBe('boolean')
+      expect(typeof healthJson.vaultEnabled).toBe('boolean')
+
+      const htmlRes = await fetch(`${srv.baseUrl}/`)
+      expect(htmlRes.status).toBe(200)
+      const html = await htmlRes.text()
+      expect(html).toContain('SQLite Run Recovery')
+      expect(html).toContain('/api/studio/agents')
+      expect(html).toContain('/api/studio/procedures/runs/')
+      expect(html).toContain('storageBadge')
+      expect(html).toContain('vaultBadge')
     } finally {
       await srv.close()
     }
@@ -555,6 +595,7 @@ describe('Spec-Ops Mastra + Vercel AI SDK v7 Studio Pipeline', () => {
     const round2And3Modules = [
       'agent-catalog-loader.ts',
       'mastra-mcp-gateway.ts',
+      'mastra-mcp-cli.ts',
       'acp-client-bridge.ts',
       'studio-storage.ts',
       'dag-schemas.ts',

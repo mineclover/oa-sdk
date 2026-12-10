@@ -23,6 +23,11 @@ import {
 } from './contract-pin-verifier.js'
 import { loadEvalEnvironment } from './env-loader.js'
 import { initLangfuseTelemetry } from './langfuse-telemetry.js'
+import {
+  createAgentBindingRegistry,
+  MCP_PROTOCOL_VERSION,
+} from './mastra-mcp-gateway.js'
+import { loadAgentCatalog } from './agent-catalog-loader.js'
 import { SlotFillPatchProposalZodSchema } from './procedure-blueprint.js'
 import {
   createProcedureDagRuntime,
@@ -429,8 +434,54 @@ export function createStudioFetchHandler(
           defaultQualityMode: runtime.qualityMode,
           langfuseEnabled: runtime.langfuseEnabled,
           persistentStorage: Boolean(activeStorage?.isPersistent),
+          vaultEnabled: Boolean(cachedVault || options?.vaultDir),
           activeRuns: studioRuns.length,
           workspaces: runtime.listWorkspaces().map((ws) => ws.id),
+        })
+      }
+
+      if (req.method === 'GET' && pathname === '/api/studio/agents') {
+        const wsMap = runtime.getWorkspaceDirMap()
+        const catalogDir =
+          url.searchParams.get('catalogDir') ??
+          wsMap['agent-catalog'] ??
+          undefined
+        const catalog = await loadAgentCatalog(catalogDir ? { catalogDir } : {})
+        const registry = createAgentBindingRegistry(catalog)
+        const bindings = registry.listBindings({ includeDeprecated: true })
+        return jsonResponse({
+          catalogDir: catalog.catalogDir,
+          mcpProtocolVersion: MCP_PROTOCOL_VERSION,
+          agentCount: bindings.length,
+          agents: bindings.map((b) => ({
+            exposureId: b.exposureId,
+            agentId: b.agentId,
+            name: b.agentName,
+            role: b.role,
+            status: b.status,
+            runtimeKind: b.runtimeKind,
+            sessionMode: b.sessionMode,
+            workspacePolicy: b.workspacePolicy,
+            modelTier: b.modelTier,
+            permissionBridgeMode: b.permissionBridgeMode,
+            skills: b.skills,
+            validationGates: b.validationGates,
+            mcp: b.mcp,
+            acp: {
+              enabled: b.acp.enabled,
+              protocolVersion: b.acp.protocolVersion,
+              capabilities: b.acp.capabilities,
+            },
+            workflows: b.workflows.map((w) => ({
+              workflowId: w.workflowId,
+              name: w.name,
+              executionKind: w.executionKind,
+              blueprintPath: w.blueprintPath,
+              approvalPolicy: w.approvalPolicy,
+              ...(w.featuredMcpTool ? { featuredMcpTool: w.featuredMcpTool } : {}),
+              validationGates: w.validationGates,
+            })),
+          })),
         })
       }
 
