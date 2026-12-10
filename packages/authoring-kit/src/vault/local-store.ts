@@ -63,6 +63,7 @@ export class NodeVaultSqliteDatabase implements VaultSqliteDatabase {
   readonly supportsFilePragmas = true
   private readonly db: NodeDatabaseSync
   private closed = false
+  private txDepth = 0
 
   constructor(dbPath: string) {
     mkdirSync(path.dirname(path.resolve(dbPath)), { recursive: true })
@@ -99,13 +100,27 @@ export class NodeVaultSqliteDatabase implements VaultSqliteDatabase {
     fn: (...args: TArgs) => TResult,
   ): (...args: TArgs) => TResult {
     return (...args: TArgs): TResult => {
-      this.db.exec('BEGIN IMMEDIATE')
+      const isOuter = this.txDepth === 0
+      if (isOuter) {
+        this.db.exec('BEGIN IMMEDIATE')
+      }
+      this.txDepth += 1
       try {
         const out = fn(...args)
-        this.db.exec('COMMIT')
+        this.txDepth -= 1
+        if (isOuter) {
+          this.db.exec('COMMIT')
+        }
         return out
       } catch (error) {
-        this.db.exec('ROLLBACK')
+        this.txDepth -= 1
+        if (isOuter) {
+          try {
+            this.db.exec('ROLLBACK')
+          } catch {
+            // Preserve root error if SQLite already rolled back the transaction
+          }
+        }
         throw error
       }
     }
@@ -221,6 +236,7 @@ export class LocalSpecVaultStore implements SpecVaultStore {
     mkdirSync(this.objectsDir, { recursive: true })
     this.db = new DatabaseSync(this.dbPath)
     this.db.exec(`
+      PRAGMA busy_timeout = 5000;
       PRAGMA journal_mode = WAL;
       PRAGMA synchronous = NORMAL;
       PRAGMA foreign_keys = ON;
@@ -419,7 +435,11 @@ export class LocalSpecVaultStore implements SpecVaultStore {
 
       this.db.exec('COMMIT')
     } catch (error) {
-      this.db.exec('ROLLBACK')
+      try {
+        this.db.exec('ROLLBACK')
+      } catch {
+        // Preserve root error
+      }
       throw error
     }
   }
@@ -449,7 +469,11 @@ export class LocalSpecVaultStore implements SpecVaultStore {
       this.db.exec('COMMIT')
       return removed
     } catch (error) {
-      this.db.exec('ROLLBACK')
+      try {
+        this.db.exec('ROLLBACK')
+      } catch {
+        // Preserve root error
+      }
       throw error
     }
   }
@@ -580,7 +604,11 @@ export class LocalSpecVaultStore implements SpecVaultStore {
         commitId: input.commitId,
       }
     } catch (error) {
-      this.db.exec('ROLLBACK')
+      try {
+        this.db.exec('ROLLBACK')
+      } catch {
+        // Preserve root error
+      }
       throw error
     }
   }

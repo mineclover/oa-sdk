@@ -27,12 +27,14 @@ export class SpecVaultDurableObject extends DurableObject<VaultEdgeWorkerEnv> {
 
   private getVault(): ReturnType<typeof createCloudflareDurableObjectVault> {
     if (!this.vault) {
+      const basePrefix = (this.env.R2_KEY_PREFIX || 'spec-vault').replace(/\/+$/, '')
+      const tenantPrefix = `${basePrefix}/${this.ctx.id.toString()}`
       this.vault = createCloudflareDurableObjectVault(
         this.ctx.storage as unknown as VaultDoStorageLike,
         {
           r2Bucket: this.env.VAULT_BLOBS as unknown as VaultR2BucketLike,
-          r2KeyPrefix: this.env.R2_KEY_PREFIX || 'spec-vault',
-          authToken: this.env.VAULT_TOKEN,
+          r2KeyPrefix: tenantPrefix,
+          authToken: this.env.VAULT_TOKEN ?? '',
         },
       )
     }
@@ -60,9 +62,22 @@ const vaultRouter = createCloudflareVaultWorker()
 
 export default {
   async fetch(request: Request, env: VaultEdgeWorkerEnv): Promise<Response> {
+    if (!env.VAULT_TOKEN || !env.VAULT_TOKEN.trim()) {
+      return new Response(
+        JSON.stringify({
+          error: 'VAULT_TOKEN_NOT_CONFIGURED',
+          detail: 'Set VAULT_TOKEN via `wrangler secret put VAULT_TOKEN` before serving traffic.',
+        }),
+        {
+          status: 503,
+          headers: { 'content-type': 'application/json; charset=utf-8' },
+        },
+      )
+    }
     return vaultRouter.fetch(request, {
       SPEC_VAULT: env.SPEC_VAULT,
       DEFAULT_VAULT_KEY: env.DEFAULT_VAULT_KEY,
+      VAULT_TOKEN: env.VAULT_TOKEN,
     })
   },
 } satisfies ExportedHandler<VaultEdgeWorkerEnv>

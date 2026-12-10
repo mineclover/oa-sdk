@@ -3,7 +3,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { verifyMdMetaRegistryPins } from '../src/pins.js'
 import {
+  createCloudflareVaultWorker,
+  createSpecVaultHttpHandler,
   createSpecVaultNodeServer,
   InMemorySpecVaultStore,
   initSpecVault,
@@ -469,5 +472,146 @@ describe('@oa-sdk/authoring-kit/vault (Local-First Root + Simultaneous Remote Sy
     } finally {
       await reopened.close()
     }
+  })
+
+  it('Test 7: preserves multi-parent side-branch ancestors on push and enforces fail-closed auth/key/body/pin invariants', async () => {
+    // 1. Multi-parent promoteRef push must NOT drop side-branch ancestors (zero BROKEN_PARENT on remote)
+    const wsLocal = makeTempDir('vault-t7-local-')
+    const wsRemote = makeTempDir('vault-t7-remote-')
+    writeFileSync(join(wsLocal, 'spec.md'), '# Base\n\n## Intro\n\nV1.\n', 'utf8')
+
+    const remoteVault = await trackManager(await initSpecVault({ workspaceDir: wsRemote }))
+    const srv = await createSpecVaultNodeServer(remoteVault.store, {
+      authToken: 'hardened-token',
+      maxBodyBytes: 1024 * 1024,
+    })
+    openServers.push(srv)
+
+    process.env.T7_VAULT_TOKEN = 'hardened-token'
+    try {
+      const localVault = await trackManager(await initSpecVault({ workspaceDir: wsLocal }))
+      await localVault.addRemote({
+        name: 'origin',
+        kind: 'http',
+        endpoint: srv.url,
+        syncMode: 'manual',
+        authEnvVar: 'T7_VAULT_TOKEN',
+      })
+
+      const c1 = await localVault.commitWorkspace({ message: 'base on main', branch: 'main' })
+      expect((await localVault.push({ remote: 'origin', branch: 'main' })).status).toBe('synced')
+
+      // Create side branch with 2 commits, then promote back to main (2 parents: [c1, side2])
+      await localVault.createBranch('draft/side', 'main')
+      writeFileSync(join(wsLocal, 'spec.md'), '# Base\n\n## Intro\n\nSide 1.\n', 'utf8')
+      await localVault.commitWorkspace({ message: 'side 1', branch: 'draft/side' })
+      writeFileSync(join(wsLocal, 'spec.md'), '# Base\n\n## Intro\n\nSide 2.\n', 'utf8')
+      await localVault.commitWorkspace({ message: 'side 2', branch: 'draft/side' })
+
+      const promoted = await localVault.promoteRef({
+        sourceRef: 'draft/side',
+        targetBranch: 'main',
+        message: 'promote side branch',
+      })
+      expect(promoted.commit.parents).toHaveLength(2)
+      expect(promoted.commit.parents[0]).toBe(c1.commit.commitId)
+
+      const pushPromoted = await localVault.push({ remote: 'origin', branch: 'main' })
+      expect(pushPromoted.status).toBe('synced')
+      expect(pushPromoted.uploadedCommits).toBe(3) // side1, side2, promoted
+      const remoteIntegrity = await remoteVault.verifyIntegrity()
+      expect(remoteIntegrity.ok).toBe(true)
+      expect(remoteIntegrity.issues).toEqual([])
+    } finally {
+      delete process.env.T7_VAULT_TOKEN
+    }
+
+    // 2. Fail-closed HTTP handler: blank authToken rejects with 401; malformed JSON -> 400 INVALID_JSON; invalid ref -> 400
+    const memStore = new InMemorySpecVaultStore()
+    const blankAuthHandler = createSpecVaultHttpHandler(memStore, { authToken: '' })
+    expect(
+      (await blankAuthHandler(new Request('http://vault.local/v1/vault/health'))).status,
+    ).toBe(401)
+
+    const openHandler = createSpecVaultHttpHandler(memStore)
+    const badJsonRes = await openHandler(
+      new Request('http://vault.local/v1/vault/commits', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{not-valid-json',
+      }),
+    )
+    expect(badJsonRes.status).toBe(400)
+    expect(((await badJsonRes.json()) as { error: string }).error).toBe('INVALID_JSON')
+
+    const badRefRes = await openHandler(
+      new Request('http://vault.local/v1/vault/refs/heads%2F..%2Fescape'),
+    )
+    expect(badRefRes.status).toBe(400)
+    expect(((await badRefRes.json()) as { error: string }).error).toBe('INVALID_REF_NAME')
+
+    // 3. Node server body cap returns 413 PAYLOAD_TOO_LARGE
+    const tinySrv = await createSpecVaultNodeServer(memStore, { maxBodyBytes: 64 })
+    openServers.push(tinySrv)
+    const hugeRes = await fetch(`${tinySrv.url}/v1/vault/commits`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ data: 'x'.repeat(256) }),
+    })
+    expect(hugeRes.status).toBe(413)
+    expect(((await hugeRes.json()) as { error: string }).error).toBe('PAYLOAD_TOO_LARGE')
+
+    // 4. createCloudflareVaultWorker rejects '.' / '..' and enforces VAULT_TOKEN BEFORE idFromName
+    let doSpawned = 0
+    const cfWorker = createCloudflareVaultWorker()
+    const fakeEnv = {
+      VAULT_TOKEN: 'edge-token',
+      SPEC_VAULT: {
+        idFromName: (name: string) => {
+          doSpawned += 1
+          return name
+        },
+        get: () => ({
+          fetch: async () => new Response('ok', { status: 200 }),
+        }),
+      },
+    }
+    expect(
+      (
+        await cfWorker.fetch(
+          new Request('https://edge.local/v1/vault/health', {
+            headers: { 'x-vault-key': '..', authorization: 'Bearer edge-token' },
+          }),
+          fakeEnv,
+        )
+      ).status,
+    ).toBe(400)
+    expect(
+      (
+        await cfWorker.fetch(
+          new Request('https://edge.local/v1/vault/health', {
+            headers: { 'x-vault-key': 'valid-tenant' },
+          }),
+          fakeEnv,
+        )
+      ).status,
+    ).toBe(401)
+    expect(doSpawned).toBe(0)
+
+    // 5. Fail-closed pin integrity: omitted sha256 or wrong format must fail
+    const pinDir = makeTempDir('vault-t7-pin-')
+    writeFileSync(join(pinDir, 'recipe.json'), '{"ok":true}\n', 'utf8')
+    const regPath = join(pinDir, 'registry.json')
+    writeFileSync(
+      regPath,
+      JSON.stringify({
+        format: 'md-meta-recipe-registry/v1',
+        entries: [{ id: 'r1', file: 'recipe.json' }],
+      }),
+      'utf8',
+    )
+    const pinReport = verifyMdMetaRegistryPins(regPath)
+    expect(pinReport.valid).toBe(false)
+    expect(pinReport.mismatches.some((m) => m.reason.includes('SHA-256'))).toBe(true)
   })
 })

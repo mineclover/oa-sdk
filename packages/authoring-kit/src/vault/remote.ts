@@ -16,6 +16,58 @@ import {
 
 const B3_SEAL_RE = /^b3:[0-9a-f]{64}$/
 const Blake3SealZodSchema = z.string().regex(B3_SEAL_RE)
+const TEXT_ENCODER = new TextEncoder()
+const MAX_MISSING_DIGESTS = 10_000
+// eslint-disable-next-line no-control-regex
+const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/
+
+function constantTimeEquals(a: string, b: string): boolean {
+  const ab = TEXT_ENCODER.encode(a)
+  const bb = TEXT_ENCODER.encode(b)
+  const maxLen = Math.max(ab.length, bb.length)
+  let diff = ab.length ^ bb.length
+  for (let i = 0; i < maxLen; i += 1) {
+    diff |= (ab[i] ?? 0) ^ (bb[i] ?? 0)
+  }
+  return diff === 0
+}
+
+function isValidVaultRefName(name: string): boolean {
+  if (!name || name.length > 256) return false
+  if (CONTROL_CHAR_RE.test(name) || name.includes('\\')) return false
+  if (name.startsWith('/') || name.endsWith('/')) return false
+  return name.split('/').every((seg) => seg !== '' && seg !== '.' && seg !== '..')
+}
+
+async function readBoundedErrorSnippet(res: Response, maxChars = 512): Promise<string> {
+  try {
+    const text = await res.text()
+    if (!text) return ''
+    return text.length > maxChars ? `${text.slice(0, maxChars)}…` : text
+  } catch {
+    return ''
+  }
+}
+
+async function discardResponseBody(res: Response): Promise<void> {
+  try {
+    await res.body?.cancel()
+  } catch {
+    // ignore cleanup error
+  }
+}
+
+function formatZodIssues(error: z.ZodError): string {
+  return error.issues
+    .slice(0, 5)
+    .map((issue) => `${issue.path.join('.') || '<root>'}: ${issue.message}`)
+    .join('; ')
+}
+
+function isDigestMismatchError(error: unknown): boolean {
+  const msg = error instanceof Error ? error.message : String(error)
+  return /digest|mismatch|hash/i.test(msg)
+}
 
 const VaultHealthResponseZodSchema = z.object({
   ok: z.boolean(),
@@ -228,32 +280,78 @@ export class HttpSpecVaultRemoteTransport implements SpecVaultRemoteTransport {
   }> {
     const res = await this.request('/v1/vault/health')
     if (!res.ok) {
+      const detail = await readBoundedErrorSnippet(res)
       throw new VaultRemoteUnavailableError(
-        `Remote vault health returned HTTP ${res.status}`,
+        `Remote vault health returned HTTP ${res.status}${detail ? `: ${detail}` : ''}`,
       )
     }
     const text = await res.text()
-    return VaultHealthResponseZodSchema.parse(JSON.parse(text))
+    let parsed: ReturnType<typeof VaultHealthResponseZodSchema.safeParse>
+    try {
+      parsed = VaultHealthResponseZodSchema.safeParse(JSON.parse(text))
+    } catch (error) {
+      throw new Error(
+        `Remote vault health returned malformed JSON (HTTP ${res.status}): ${error instanceof Error ? error.message : String(error)}`,
+      )
+    }
+    if (!parsed.success) {
+      throw new Error(
+        `Remote vault health returned invalid payload (HTTP ${res.status}): ${formatZodIssues(parsed.error)}`,
+      )
+    }
+    return parsed.data
   }
 
   async listRefs(): Promise<readonly VaultRefRecord[]> {
     const res = await this.request('/v1/vault/refs')
     if (!res.ok) {
-      throw new Error(`Failed to list remote refs: HTTP ${res.status}`)
+      const detail = await readBoundedErrorSnippet(res)
+      throw new Error(`Failed to list remote refs: HTTP ${res.status}${detail ? ` ${detail}` : ''}`)
     }
     const text = await res.text()
-    const body = VaultRefsListResponseZodSchema.parse(JSON.parse(text))
-    return body.refs as VaultRefRecord[]
+    let parsed: ReturnType<typeof VaultRefsListResponseZodSchema.safeParse>
+    try {
+      parsed = VaultRefsListResponseZodSchema.safeParse(JSON.parse(text))
+    } catch (error) {
+      throw new Error(
+        `Failed to parse remote refs JSON (HTTP ${res.status}): ${error instanceof Error ? error.message : String(error)}`,
+      )
+    }
+    if (!parsed.success) {
+      throw new Error(
+        `Invalid remote refs payload (HTTP ${res.status}): ${formatZodIssues(parsed.error)}`,
+      )
+    }
+    return parsed.data.refs as VaultRefRecord[]
   }
 
   async getRef(name: string): Promise<VaultRefRecord | null> {
     const res = await this.request(`/v1/vault/refs/${encodeURIComponent(name)}`)
-    if (res.status === 404) return null
+    if (res.status === 404) {
+      await discardResponseBody(res)
+      return null
+    }
     if (!res.ok) {
-      throw new Error(`Failed to get remote ref '${name}': HTTP ${res.status}`)
+      const detail = await readBoundedErrorSnippet(res)
+      throw new Error(
+        `Failed to get remote ref '${name}': HTTP ${res.status}${detail ? ` ${detail}` : ''}`,
+      )
     }
     const text = await res.text()
-    return VaultRefRecordZodSchema.parse(JSON.parse(text)) as VaultRefRecord
+    let parsed: ReturnType<typeof VaultRefRecordZodSchema.safeParse>
+    try {
+      parsed = VaultRefRecordZodSchema.safeParse(JSON.parse(text))
+    } catch (error) {
+      throw new Error(
+        `Failed to parse remote ref '${name}' JSON (HTTP ${res.status}): ${error instanceof Error ? error.message : String(error)}`,
+      )
+    }
+    if (!parsed.success) {
+      throw new Error(
+        `Invalid remote ref '${name}' payload (HTTP ${res.status}): ${formatZodIssues(parsed.error)}`,
+      )
+    }
+    return parsed.data as VaultRefRecord
   }
 
   async findMissingBlobs(digests: readonly Blake3Seal[]): Promise<readonly Blake3Seal[]> {
@@ -264,11 +362,26 @@ export class HttpSpecVaultRemoteTransport implements SpecVaultRemoteTransport {
       body: JSON.stringify({ digests }),
     })
     if (!res.ok) {
-      throw new Error(`Failed to negotiate missing blobs: HTTP ${res.status}`)
+      const detail = await readBoundedErrorSnippet(res)
+      throw new Error(
+        `Failed to negotiate missing blobs: HTTP ${res.status}${detail ? ` ${detail}` : ''}`,
+      )
     }
     const text = await res.text()
-    const body = VaultMissingBlobsResponseZodSchema.parse(JSON.parse(text))
-    return body.missing as Blake3Seal[]
+    let parsed: ReturnType<typeof VaultMissingBlobsResponseZodSchema.safeParse>
+    try {
+      parsed = VaultMissingBlobsResponseZodSchema.safeParse(JSON.parse(text))
+    } catch (error) {
+      throw new Error(
+        `Failed to parse missing blobs JSON (HTTP ${res.status}): ${error instanceof Error ? error.message : String(error)}`,
+      )
+    }
+    if (!parsed.success) {
+      throw new Error(
+        `Invalid missing blobs payload (HTTP ${res.status}): ${formatZodIssues(parsed.error)}`,
+      )
+    }
+    return parsed.data.missing as Blake3Seal[]
   }
 
   async putBlob(digest: Blake3Seal, bytes: Uint8Array): Promise<void> {
@@ -280,16 +393,23 @@ export class HttpSpecVaultRemoteTransport implements SpecVaultRemoteTransport {
       body: bodyBytes.buffer,
     })
     if (!res.ok) {
-      const msg = await res.text()
-      throw new Error(`Failed to upload blob '${digest}': HTTP ${res.status} ${msg}`)
+      const msg = await readBoundedErrorSnippet(res)
+      throw new Error(`Failed to upload blob '${digest}': HTTP ${res.status}${msg ? ` ${msg}` : ''}`)
     }
+    await discardResponseBody(res)
   }
 
   async getBlob(digest: Blake3Seal): Promise<Uint8Array | null> {
     const res = await this.request(`/v1/vault/objects/${encodeURIComponent(digest)}`)
-    if (res.status === 404) return null
+    if (res.status === 404) {
+      await discardResponseBody(res)
+      return null
+    }
     if (!res.ok) {
-      throw new Error(`Failed to fetch blob '${digest}': HTTP ${res.status}`)
+      const detail = await readBoundedErrorSnippet(res)
+      throw new Error(
+        `Failed to fetch blob '${digest}': HTTP ${res.status}${detail ? ` ${detail}` : ''}`,
+      )
     }
     const buf = await res.arrayBuffer()
     return new Uint8Array(buf)
@@ -302,32 +422,72 @@ export class HttpSpecVaultRemoteTransport implements SpecVaultRemoteTransport {
       body: JSON.stringify(commit),
     })
     if (!res.ok) {
-      const msg = await res.text()
-      throw new Error(`Failed to push commit '${commit.commitId}': HTTP ${res.status} ${msg}`)
+      const msg = await readBoundedErrorSnippet(res)
+      throw new Error(
+        `Failed to push commit '${commit.commitId}': HTTP ${res.status}${msg ? ` ${msg}` : ''}`,
+      )
     }
+    await discardResponseBody(res)
   }
 
   async getCommit(commitId: Blake3Seal): Promise<VaultCommitRecord | null> {
     const res = await this.request(`/v1/vault/commits/${encodeURIComponent(commitId)}`)
-    if (res.status === 404) return null
+    if (res.status === 404) {
+      await discardResponseBody(res)
+      return null
+    }
     if (!res.ok) {
-      throw new Error(`Failed to fetch commit '${commitId}': HTTP ${res.status}`)
+      const detail = await readBoundedErrorSnippet(res)
+      throw new Error(
+        `Failed to fetch commit '${commitId}': HTTP ${res.status}${detail ? ` ${detail}` : ''}`,
+      )
     }
     const text = await res.text()
-    return VaultCommitRecordZodSchema.parse(JSON.parse(text)) as VaultCommitRecord
+    let parsed: ReturnType<typeof VaultCommitRecordZodSchema.safeParse>
+    try {
+      parsed = VaultCommitRecordZodSchema.safeParse(JSON.parse(text))
+    } catch (error) {
+      throw new Error(
+        `Failed to parse commit '${commitId}' JSON (HTTP ${res.status}): ${error instanceof Error ? error.message : String(error)}`,
+      )
+    }
+    if (!parsed.success) {
+      throw new Error(
+        `Invalid commit '${commitId}' payload (HTTP ${res.status}): ${formatZodIssues(parsed.error)}`,
+      )
+    }
+    return parsed.data as VaultCommitRecord
   }
 
   async getAncestors(commitId: Blake3Seal): Promise<readonly Blake3Seal[]> {
     const res = await this.request(
       `/v1/vault/commits/${encodeURIComponent(commitId)}/ancestors`,
     )
-    if (res.status === 404) return []
+    if (res.status === 404) {
+      await discardResponseBody(res)
+      return []
+    }
     if (!res.ok) {
-      throw new Error(`Failed to fetch ancestors for '${commitId}': HTTP ${res.status}`)
+      const detail = await readBoundedErrorSnippet(res)
+      throw new Error(
+        `Failed to fetch ancestors for '${commitId}': HTTP ${res.status}${detail ? ` ${detail}` : ''}`,
+      )
     }
     const text = await res.text()
-    const body = VaultAncestorsResponseZodSchema.parse(JSON.parse(text))
-    return body.ancestors as Blake3Seal[]
+    let parsed: ReturnType<typeof VaultAncestorsResponseZodSchema.safeParse>
+    try {
+      parsed = VaultAncestorsResponseZodSchema.safeParse(JSON.parse(text))
+    } catch (error) {
+      throw new Error(
+        `Failed to parse ancestors JSON for '${commitId}' (HTTP ${res.status}): ${error instanceof Error ? error.message : String(error)}`,
+      )
+    }
+    if (!parsed.success) {
+      throw new Error(
+        `Invalid ancestors payload for '${commitId}' (HTTP ${res.status}): ${formatZodIssues(parsed.error)}`,
+      )
+    }
+    return parsed.data.ancestors as Blake3Seal[]
   }
 
   async updateRefCas(input: {
@@ -347,14 +507,42 @@ export class HttpSpecVaultRemoteTransport implements SpecVaultRemoteTransport {
     })
     if (res.status === 409) {
       const text = await res.text()
-      return VaultCasRefResultZodSchema.parse(JSON.parse(text)) as VaultCasRefResult
+      let parsed: ReturnType<typeof VaultCasRefResultZodSchema.safeParse>
+      try {
+        parsed = VaultCasRefResultZodSchema.safeParse(JSON.parse(text))
+      } catch (error) {
+        throw new Error(
+          `Failed to parse CAS conflict JSON on ref '${input.name}' (HTTP 409): ${error instanceof Error ? error.message : String(error)}`,
+        )
+      }
+      if (!parsed.success) {
+        throw new Error(
+          `Invalid CAS conflict payload on ref '${input.name}' (HTTP 409): ${formatZodIssues(parsed.error)}`,
+        )
+      }
+      return parsed.data as VaultCasRefResult
     }
     if (!res.ok) {
-      const msg = await res.text()
-      throw new Error(`Failed CAS update on ref '${input.name}': HTTP ${res.status} ${msg}`)
+      const msg = await readBoundedErrorSnippet(res)
+      throw new Error(
+        `Failed CAS update on ref '${input.name}': HTTP ${res.status}${msg ? ` ${msg}` : ''}`,
+      )
     }
     const text = await res.text()
-    return VaultCasRefResultZodSchema.parse(JSON.parse(text)) as VaultCasRefResult
+    let parsed: ReturnType<typeof VaultCasRefResultZodSchema.safeParse>
+    try {
+      parsed = VaultCasRefResultZodSchema.safeParse(JSON.parse(text))
+    } catch (error) {
+      throw new Error(
+        `Failed to parse CAS response JSON on ref '${input.name}' (HTTP ${res.status}): ${error instanceof Error ? error.message : String(error)}`,
+      )
+    }
+    if (!parsed.success) {
+      throw new Error(
+        `Invalid CAS response payload on ref '${input.name}' (HTTP ${res.status}): ${formatZodIssues(parsed.error)}`,
+      )
+    }
+    return parsed.data as VaultCasRefResult
   }
 }
 
@@ -380,16 +568,26 @@ export function createSpecVaultHttpHandler(
   store: SpecVaultStore,
   options?: SpecVaultHttpHandlerOptions,
 ): (request: Request) => Promise<Response> {
+  const hasAuthOption = options !== undefined && options.authToken !== undefined
+  const expectedToken = options?.authToken ?? ''
+
   return async (request: Request): Promise<Response> => {
-    if (options?.authToken) {
-      const auth = request.headers.get('authorization')
-      if (auth !== `Bearer ${options.authToken}`) {
+    if (hasAuthOption) {
+      if (!expectedToken.trim()) {
+        return jsonResponse({ error: 'UNAUTHORIZED' }, 401)
+      }
+      const auth = request.headers.get('authorization') ?? ''
+      if (!constantTimeEquals(auth, `Bearer ${expectedToken}`)) {
         return jsonResponse({ error: 'UNAUTHORIZED' }, 401)
       }
     }
 
-    const url = new URL(request.url)
-    const pathname = url.pathname
+    let pathname: string
+    try {
+      pathname = new URL(request.url).pathname
+    } catch {
+      return jsonResponse({ error: 'INVALID_URL' }, 400)
+    }
 
     try {
       if (request.method === 'GET' && pathname === '/v1/vault/health') {
@@ -409,7 +607,7 @@ export function createSpecVaultHttpHandler(
       if (pathname.startsWith('/v1/vault/refs/')) {
         const encodedName = pathname.slice('/v1/vault/refs/'.length)
         const refName = decodeURIComponent(encodedName)
-        if (!refName) {
+        if (!isValidVaultRefName(refName)) {
           return jsonResponse({ error: 'INVALID_REF_NAME' }, 400)
         }
 
@@ -426,15 +624,17 @@ export function createSpecVaultHttpHandler(
           if (typeof body.commitId !== 'string' || !B3_SEAL_RE.test(body.commitId)) {
             return jsonResponse({ error: 'INVALID_COMMIT_ID' }, 400)
           }
-          const expectedCommitId =
-            body.expectedCommitId === null || body.expectedCommitId === undefined
-              ? null
-              : typeof body.expectedCommitId === 'string' &&
-                  B3_SEAL_RE.test(body.expectedCommitId)
-                ? (body.expectedCommitId as Blake3Seal)
-                : (() => {
-                    throw new Error('INVALID_EXPECTED_COMMIT_ID')
-                  })()
+          let expectedCommitId: Blake3Seal | null
+          if (body.expectedCommitId === null || body.expectedCommitId === undefined) {
+            expectedCommitId = null
+          } else if (
+            typeof body.expectedCommitId === 'string' &&
+            B3_SEAL_RE.test(body.expectedCommitId)
+          ) {
+            expectedCommitId = body.expectedCommitId as Blake3Seal
+          } else {
+            return jsonResponse({ error: 'INVALID_EXPECTED_COMMIT_ID' }, 400)
+          }
 
           const result = await store.updateRefCas({
             name: refName,
@@ -451,6 +651,15 @@ export function createSpecVaultHttpHandler(
         const body = VaultMissingBlobsBodyZodSchema.parse(JSON.parse(rawBody))
         if (!Array.isArray(body.digests)) {
           return jsonResponse({ error: 'INVALID_DIGESTS_LIST' }, 400)
+        }
+        if (body.digests.length > MAX_MISSING_DIGESTS) {
+          return jsonResponse(
+            {
+              error: 'TOO_MANY_DIGESTS',
+              detail: `digests length ${body.digests.length} exceeds limit ${MAX_MISSING_DIGESTS}`,
+            },
+            400,
+          )
         }
         const missing: Blake3Seal[] = []
         for (const item of body.digests) {
@@ -491,13 +700,16 @@ export function createSpecVaultHttpHandler(
           try {
             await store.putBlob(bytes, digest)
           } catch (error) {
-            return jsonResponse(
-              {
-                error: 'BLOB_DIGEST_MISMATCH',
-                detail: error instanceof Error ? error.message : String(error),
-              },
-              400,
-            )
+            if (isDigestMismatchError(error)) {
+              return jsonResponse(
+                {
+                  error: 'BLOB_DIGEST_MISMATCH',
+                  detail: error instanceof Error ? error.message : String(error),
+                },
+                400,
+              )
+            }
+            throw error
           }
           return jsonResponse({ ok: true, digest }, 201)
         }
@@ -536,12 +748,24 @@ export function createSpecVaultHttpHandler(
 
       return jsonResponse({ error: 'NOT_FOUND' }, 404)
     } catch (error) {
+      if (error instanceof SyntaxError) {
+        return jsonResponse({ error: 'INVALID_JSON', detail: error.message }, 400)
+      }
+      if (error instanceof URIError) {
+        return jsonResponse({ error: 'INVALID_PATH_ENCODING', detail: error.message }, 400)
+      }
+      if (error instanceof z.ZodError) {
+        return jsonResponse(
+          { error: 'INVALID_PAYLOAD', detail: formatZodIssues(error) },
+          400,
+        )
+      }
       return jsonResponse(
         {
           error: 'INTERNAL_ERROR',
           detail: error instanceof Error ? error.message : String(error),
         },
-        400,
+        500,
       )
     }
   }

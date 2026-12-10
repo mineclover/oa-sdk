@@ -10,9 +10,11 @@
  */
 
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { z } from 'zod'
+
+const SHA256_HEX_RE = /^[0-9a-f]{64}$/
 
 const MdMetaRegistryPinFileZodSchema = z.object({
   format: z.string().optional(),
@@ -164,6 +166,13 @@ export function verifyMdMetaRegistryPins(registryPath: string): MdMetaRegistryPi
   const recipeIds: string[] = []
   const blake3Seals: Record<string, `b3:${string}`> = {}
 
+  if (parsed.format !== 'md-meta-recipe-registry/v1') {
+    mismatches.push({
+      file: absRegistry,
+      reason: `Unexpected registry format '${parsed.format ?? ''}'`,
+    })
+  }
+
   for (const entry of entries) {
     if (entry.id) recipeIds.push(entry.id)
     const rel = String(entry.file ?? '').trim()
@@ -181,9 +190,18 @@ export function verifyMdMetaRegistryPins(registryPath: string): MdMetaRegistryPi
     }
     const bytes = readFileSync(absFile)
     const actualSha = sha256Buffer(bytes)
-    const actualBytes = statSync(absFile).size
+    const actualBytes = bytes.length
 
-    if (entry.sha256 && actualSha !== entry.sha256) {
+    if (!entry.sha256 || !SHA256_HEX_RE.test(entry.sha256)) {
+      mismatches.push({
+        file: rel,
+        reason: 'Missing or invalid 64-hex SHA-256 digest in registry.json',
+        ...(entry.sha256 ? { expectedSha256: entry.sha256 } : {}),
+        actualSha256: actualSha,
+      })
+      continue
+    }
+    if (actualSha !== entry.sha256) {
       mismatches.push({
         file: rel,
         reason: 'SHA-256 digest mismatch',
@@ -192,7 +210,19 @@ export function verifyMdMetaRegistryPins(registryPath: string): MdMetaRegistryPi
       })
       continue
     }
-    if (typeof entry.bytes === 'number' && actualBytes !== entry.bytes) {
+    if (
+      typeof entry.bytes !== 'number' ||
+      !Number.isInteger(entry.bytes) ||
+      entry.bytes < 0
+    ) {
+      mismatches.push({
+        file: rel,
+        reason: 'Missing or invalid byte length in registry.json',
+        actualBytes,
+      })
+      continue
+    }
+    if (actualBytes !== entry.bytes) {
       mismatches.push({
         file: rel,
         reason: 'Byte length mismatch',
@@ -291,7 +321,16 @@ export function verifyGoogleToolsVendorPin(
       }
       const buf = readFileSync(absTarget)
       const actualSha = sha256Buffer(buf)
-      if (item.sha256 && actualSha !== item.sha256) {
+      if (!item.sha256 || !SHA256_HEX_RE.test(item.sha256)) {
+        mismatches.push({
+          file: rel,
+          reason: 'Missing or invalid 64-hex SHA-256 digest in pin.files',
+          ...(item.sha256 ? { expectedSha256: item.sha256 } : {}),
+          actualSha256: actualSha,
+        })
+        continue
+      }
+      if (actualSha !== item.sha256) {
         mismatches.push({
           file: rel,
           reason: 'SHA-256 digest mismatch',
@@ -300,7 +339,19 @@ export function verifyGoogleToolsVendorPin(
         })
         continue
       }
-      if (typeof item.bytes === 'number' && buf.length !== item.bytes) {
+      if (
+        typeof item.bytes !== 'number' ||
+        !Number.isInteger(item.bytes) ||
+        item.bytes < 0
+      ) {
+        mismatches.push({
+          file: rel,
+          reason: 'Missing or invalid byte size in pin.files',
+          actualBytes: buf.length,
+        })
+        continue
+      }
+      if (buf.length !== item.bytes) {
         mismatches.push({
           file: rel,
           reason: 'Byte size mismatch',

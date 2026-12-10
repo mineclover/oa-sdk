@@ -10,6 +10,12 @@ export interface SpecVaultNodeServerHandle {
   close(): Promise<void>
 }
 
+const DEFAULT_MAX_BODY_BYTES = 128 * 1024 * 1024
+
+function formatUrlHost(host: string): string {
+  return host.includes(':') && !host.startsWith('[') ? `[${host}]` : host
+}
+
 /**
  * Starts a local/self-hosted Node `http.Server` serving a `SpecVaultStore`
  * via `createSpecVaultHttpHandler` (used by `oa-authoring vault serve` and tests).
@@ -20,15 +26,17 @@ export async function createSpecVaultNodeServer(
     readonly host?: string | undefined
     readonly port?: number | undefined
     readonly authToken?: string | undefined
+    readonly maxBodyBytes?: number | undefined
   },
 ): Promise<SpecVaultNodeServerHandle> {
   const host = options?.host ?? '127.0.0.1'
   const port = options?.port ?? 0
+  const maxBodyBytes = options?.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES
   const handler = createSpecVaultHttpHandler(store, { authToken: options?.authToken })
 
   const server = createServer(async (req, res) => {
     try {
-      const origin = `http://${req.headers.host ?? `${host}:${port}`}`
+      const origin = `http://${req.headers.host ?? `${formatUrlHost(host)}:${port}`}`
       const fullUrl = new URL(req.url ?? '/', origin).toString()
       const headers = new Headers()
       for (const [k, v] of Object.entries(req.headers)) {
@@ -40,9 +48,23 @@ export async function createSpecVaultNodeServer(
       }
 
       const chunks: Buffer[] = []
+      let totalBytes = 0
       if (req.method !== 'GET' && req.method !== 'HEAD') {
         for await (const chunk of req) {
-          chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
+          const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+          totalBytes += buf.byteLength
+          if (totalBytes > maxBodyBytes) {
+            res.statusCode = 413
+            res.setHeader('content-type', 'application/json; charset=utf-8')
+            res.end(
+              JSON.stringify({
+                error: 'PAYLOAD_TOO_LARGE',
+                detail: `Request body exceeds ${maxBodyBytes} bytes`,
+              }),
+            )
+            return
+          }
+          chunks.push(buf)
         }
       }
       const rawBody = chunks.length > 0 ? Buffer.concat(chunks) : undefined
@@ -64,14 +86,18 @@ export async function createSpecVaultNodeServer(
       const arrayBuf = await response.arrayBuffer()
       res.end(Buffer.from(arrayBuf))
     } catch (error) {
-      res.statusCode = 500
-      res.setHeader('content-type', 'application/json')
-      res.end(
-        JSON.stringify({
-          error: 'NODE_BRIDGE_ERROR',
-          detail: error instanceof Error ? error.message : String(error),
-        }),
-      )
+      if (!res.headersSent) {
+        res.statusCode = 500
+        res.setHeader('content-type', 'application/json')
+        res.end(
+          JSON.stringify({
+            error: 'NODE_BRIDGE_ERROR',
+            detail: error instanceof Error ? error.message : String(error),
+          }),
+        )
+      } else if (!res.writableEnded) {
+        res.end()
+      }
     }
   })
 
@@ -85,7 +111,7 @@ export async function createSpecVaultNodeServer(
 
   const addr = server.address()
   const actualPort = typeof addr === 'object' && addr ? addr.port : port
-  const url = `http://${host}:${actualPort}`
+  const url = `http://${formatUrlHost(host)}:${actualPort}`
 
   return {
     server,
@@ -94,6 +120,7 @@ export async function createSpecVaultNodeServer(
     url,
     close: async () =>
       new Promise<void>((resolve, reject) => {
+        server.closeIdleConnections?.()
         server.close((err) => (err ? reject(err) : resolve()))
       }),
   }

@@ -8,10 +8,12 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { z } from 'zod'
 
+import { AuthoringSpecIrZodSchema as RawAuthoringSpecIrZodSchema } from '../compiler/ir.js'
+
 const CliUtf8StringZodSchema = z.string()
 const CliAuthoringSpecIrZodSchema = z.custom<AuthoringSpecIr>(
-  (value): value is AuthoringSpecIr =>
-    typeof value === 'object' && value !== null && 'models' in value,
+  (value): value is AuthoringSpecIr => RawAuthoringSpecIrZodSchema.safeParse(value).success,
+  { message: 'Invalid authoring-tsp-ir/v1 payload' },
 )
 import {
   discoverWorkspaceBlueprints,
@@ -58,8 +60,8 @@ import {
   LocalSpecVaultStore,
   openSpecVault,
   projectVaultToSemanticGraph,
-  type VaultRemoteKind,
-  type VaultRemoteSyncMode,
+  VaultRemoteKindZodSchema,
+  VaultRemoteSyncModeZodSchema,
 } from '../vault/index.js'
 
 function getArgValue(args: readonly string[], flag: string): string | undefined {
@@ -496,26 +498,52 @@ async function main(): Promise<void> {
       const serveVaultDir = vaultDir ?? resolve(workspaceDir, '.spec-vault')
       const host = getArgValue(args, '--host') ?? '127.0.0.1'
       const portRaw = getArgValue(args, '--port')
-      const port = portRaw ? Number.parseInt(portRaw, 10) : 8788
+      const port = portRaw !== undefined ? Number(portRaw) : 8788
+      if (!Number.isInteger(port) || port < 0 || port > 65_535) {
+        throw new Error(`Invalid --port value '${portRaw ?? ''}': expected integer in 0..65535.`)
+      }
       const authEnv = getArgValue(args, '--auth-env')
-      const authToken = authEnv ? process.env[authEnv] : undefined
+      let authToken: string | undefined
+      if (authEnv !== undefined) {
+        const val = process.env[authEnv]
+        if (!val || !val.trim()) {
+          throw new Error(
+            `Environment variable '${authEnv}' specified via --auth-env is missing or empty.`,
+          )
+        }
+        authToken = val
+      }
       const store = new LocalSpecVaultStore(serveVaultDir)
-      const handle = await createSpecVaultNodeServer(store, {
-        host,
-        port,
-        ...(authToken ? { authToken } : {}),
-      })
+      let handle: Awaited<ReturnType<typeof createSpecVaultNodeServer>>
+      try {
+        handle = await createSpecVaultNodeServer(store, {
+          host,
+          port,
+          ...(authToken !== undefined ? { authToken } : {}),
+        })
+      } catch (err) {
+        store.close()
+        throw err
+      }
       if (jsonMode) {
         console.log(JSON.stringify({ ok: true, url: handle.url, port: handle.port, vaultDir: serveVaultDir }))
       } else {
         console.log(`[VAULT SERVE] listening=${handle.url} vaultDir=${serveVaultDir}`)
       }
       await new Promise<void>((resolveStop) => {
+        let stopping = false
         const stop = () => {
-          void handle.close().then(() => {
-            store.close()
-            resolveStop()
-          })
+          if (stopping) return
+          stopping = true
+          process.removeListener('SIGINT', stop)
+          process.removeListener('SIGTERM', stop)
+          void handle
+            .close()
+            .catch(() => {})
+            .finally(() => {
+              store.close()
+              resolveStop()
+            })
         }
         process.once('SIGINT', stop)
         process.once('SIGTERM', stop)
@@ -721,9 +749,11 @@ async function main(): Promise<void> {
         const action = args[1]
         if (action === 'add') {
           const name = getArgValue(args, '--name')
-          const kind = (getArgValue(args, '--kind') ?? 'http') as VaultRemoteKind
+          const kind = VaultRemoteKindZodSchema.parse(getArgValue(args, '--kind') ?? 'http')
           const endpoint = getArgValue(args, '--endpoint')
-          const syncMode = (getArgValue(args, '--sync-mode') ?? 'manual') as VaultRemoteSyncMode
+          const syncMode = VaultRemoteSyncModeZodSchema.parse(
+            getArgValue(args, '--sync-mode') ?? 'manual',
+          )
           const authEnvVar = getArgValue(args, '--auth-env')
           if (!name || !endpoint) {
             throw new Error('Missing required --name <name> --endpoint <url|dir> for vault remote add.')

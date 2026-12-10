@@ -14,6 +14,7 @@
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve } from 'node:path'
+import { StringDecoder } from 'node:string_decoder'
 import { z } from 'zod'
 
 const JsonPayloadZodSchema = z.unknown()
@@ -440,10 +441,33 @@ export async function executeStdioMcpTool<
     let stdoutBuf = ''
     let stderrBuf = ''
     let sentCall = false
+    const stdoutDecoder = new StringDecoder('utf8')
+    const stderrDecoder = new StringDecoder('utf8')
+
+    child.stdin.on('error', () => {
+      // Ignore EPIPE if child exits before stdin write finishes
+    })
 
     const cleanup = () => {
-      if (!child.killed) {
+      try {
+        if (!child.stdin.destroyed) {
+          child.stdin.end()
+        }
+      } catch {
+        // ignore
+      }
+      if (child.exitCode === null && child.signalCode === null && !child.killed) {
         child.kill('SIGTERM')
+        const killTimer = setTimeout(() => {
+          if (child.exitCode === null && child.signalCode === null) {
+            try {
+              child.kill('SIGKILL')
+            } catch {
+              // ignore
+            }
+          }
+        }, 1_500)
+        killTimer.unref()
       }
     }
 
@@ -466,11 +490,13 @@ export async function executeStdioMcpTool<
     }, params.timeoutMs ?? 20_000)
 
     const sendJsonRpc = (payload: Record<string, unknown>) => {
-      child.stdin.write(`${JSON.stringify(payload)}\n`)
+      if (!child.stdin.destroyed && child.stdin.writable) {
+        child.stdin.write(`${JSON.stringify(payload)}\n`)
+      }
     }
 
     child.stderr.on('data', (chunk) => {
-      stderrBuf += Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk)
+      stderrBuf += Buffer.isBuffer(chunk) ? stderrDecoder.write(chunk) : String(chunk)
     })
 
     child.on('error', (err) => {
@@ -484,6 +510,7 @@ export async function executeStdioMcpTool<
     })
 
     child.on('close', (code) => {
+      stderrBuf += stderrDecoder.end()
       if (!settled) {
         finish({
           ok: false,
@@ -496,7 +523,7 @@ export async function executeStdioMcpTool<
     })
 
     child.stdout.on('data', (chunk) => {
-      stdoutBuf += Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk)
+      stdoutBuf += Buffer.isBuffer(chunk) ? stdoutDecoder.write(chunk) : String(chunk)
       const lines = stdoutBuf.split('\n')
       stdoutBuf = lines.pop() ?? ''
 
@@ -691,6 +718,9 @@ export async function relayMeetingDashboardSse(params: {
       `Refused non-loopback SSE relay URL '${params.dashboardBaseUrl}'. Only localhost/127.0.0.1 is permitted.`,
     )
   }
+  if (params.signal?.aborted) {
+    return { receivedEvents: 0 }
+  }
   const eventsUrl = `${params.dashboardBaseUrl.replace(/\/+$/, '')}/api/events`
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), params.timeoutMs ?? 15_000)
@@ -699,6 +729,7 @@ export async function relayMeetingDashboardSse(params: {
   params.signal?.addEventListener('abort', onParentAbort, { once: true })
 
   let receivedEvents = 0
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
   try {
     const res = await fetch(eventsUrl, {
       headers: { Accept: 'text/event-stream' },
@@ -708,7 +739,7 @@ export async function relayMeetingDashboardSse(params: {
       throw new Error(`SSE relay failed with HTTP ${res.status} from '${eventsUrl}'`)
     }
 
-    const reader = res.body.getReader()
+    reader = res.body.getReader()
     const decoder = new TextDecoder()
     let buffer = ''
 
@@ -750,6 +781,7 @@ export async function relayMeetingDashboardSse(params: {
   } finally {
     clearTimeout(timer)
     params.signal?.removeEventListener('abort', onParentAbort)
+    await reader?.cancel().catch(() => {})
   }
 
   return { receivedEvents }

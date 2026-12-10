@@ -7629,7 +7629,7 @@
         "runtime": "neutral",
         "semanticHash": "d1eeee9038deb68abdf4f362e8c4fa4eb14a339bf0ec7426531fbbc82a4fe650",
         "shapeHash": "5546975e9efe56a8afbd5ce8f525514544a39b473734c5d45fc65d0b98dd60b0",
-        "syntaxHash": "3023bc5ff705c5ad4d1ccf19cdb33a998edc09ba003e617961b1c0fd4e89665b"
+        "syntaxHash": "baf35c60603e5d161c63149432e5051f49f1566ac859a0d77de5a67b6be322b0"
       },
       {
         "filePath": "packages/authoring-kit/src/cli/index.ts",
@@ -9029,7 +9029,7 @@
         "runtime": "neutral",
         "semanticHash": "8a1d00617aa6c176a889e564d3816b6edb8de80b0ea854ad8d1a649acba555ed",
         "shapeHash": "fa2f9e28ef4d45744232f3b010e3d9052484458897e4cae1c706326d9eb3a5f0",
-        "syntaxHash": "5ef1b8e866d2d5c81525bcca114f7951a6ef67913a84b14960a7b62ea20fb6fa"
+        "syntaxHash": "04b1e4709d0e994fa74177bfa1d2c0d77e7a489ffce0490c5e744a4a8dc265df"
       },
       {
         "filePath": "packages/authoring-kit/src/pins.ts",
@@ -9039,7 +9039,7 @@
         "runtime": "neutral",
         "semanticHash": "82ad25c5597b69ba56c234725f308c31940538c54e1e3253ae204979545da530",
         "shapeHash": "6db18b04a2cbf95455f7ae91afb4a4e75bfcd77948562047ef81dcfd7937f8c6",
-        "syntaxHash": "59ea1639fa42afbb57007450adb26106d9f3c014c9cd19ade494ed1d583bc7af"
+        "syntaxHash": "b1d32ab31cbf0b328fadf3613a9a102b3413c78d55ff34b3f1383e6136ccfcba"
       },
       {
         "filePath": "packages/authoring-kit/src/prompt-pack.ts",
@@ -9789,7 +9789,7 @@
         "runtime": "neutral",
         "semanticHash": "3d0add50d0e261f254b50932f8a07cd8c4d3fb1ed11ef0e986a945d47325c5e6",
         "shapeHash": "6673e38783023451da5c4aaaef3872d3ea3dd459748a516ffa3c61f8c8da9292",
-        "syntaxHash": "77c1eaab4c9e3010066caf52b261fd580fb017c3cfcaf6c3448799dce10a9cdb"
+        "syntaxHash": "9ddcbb87d19f6ede45e5588d0699af6f989697211669ac202e11790b1ebd0c70"
       },
       {
         "filePath": "packages/authoring-kit/src/transports.ts",
@@ -9859,7 +9859,7 @@
         "runtime": "neutral",
         "semanticHash": "90fec57ca8c8c4684d66d89c2bd35ef20a215ce355f3cadf1765c7932a80df62",
         "shapeHash": "25c4c4506ed0e6c5f7c9c86870d0ff0faf983cd57b2a68d1665050d9c0ab129e",
-        "syntaxHash": "17e16307f24713d411125f4e651117ec7418b049b0a74fbbd2c54531059a3e0a"
+        "syntaxHash": "7a605384c98131fa8bc3ab23622576c57c705c3a60b3a123390c77de2c9a5cbb"
       },
       {
         "filePath": "packages/authoring-kit/src/transports.ts",
@@ -10359,7 +10359,7 @@
         "runtime": "neutral",
         "semanticHash": "94f12d1ffa965078425eb80e98fc652e53ce299d78bc91134630145dd92e79db",
         "shapeHash": "12f978e52388b677731db0409377b947dfdcc61ab6e13fdc0e69fbe401eb2167",
-        "syntaxHash": "1bf11b10531ef5a17c33ca368f4ae7616f273c3c07f8a2aec22b2c752ac8bf29"
+        "syntaxHash": "6b3332ee635f36799f413bec26d2bd8dc197ce965e9a7d05aae6ded0706834d1"
       },
       {
         "filePath": "packages/authoring-kit/src/vault/local-store.ts",
@@ -10367,9 +10367,9 @@
         "kind": "class",
         "qualifiedName": "@oa-sdk/authoring-kit:src/vault/local-store.ts#NodeVaultSqliteDatabase",
         "runtime": "neutral",
-        "semanticHash": "7506fd10cd29868605b6394b1330b3ea794258f4743ce525bd4dffd124de437d",
-        "shapeHash": "a5e6aaf89adeb60b7b70aef718b5756f7f2f023860bcb0a5358542e9af81a83c",
-        "syntaxHash": "d85013c6bc39efccfe478d2f772ac4bb8b199820a7aa8d5a9506add1d4aeb92c"
+        "semanticHash": "10fefefd4eb9fc9046873c244548bd7eb7e7562937bf99ce24565d7fae7ff4e3",
+        "shapeHash": "8b10a8a6dc26963c526ea150fd65940c07545bf400c1caaf8fe0b05ae8a444c3",
+        "syntaxHash": "6da82f208e8d865949ab89797b189e0dede48482825327a59d0ccfe9caf02f3b"
       },
       {
         "filePath": "packages/authoring-kit/src/vault/local-store.ts",
@@ -10479,7 +10479,7 @@
         "runtime": "neutral",
         "semanticHash": "33d6a4f5cfdcebbb2d8164692da7a0b2a7e47dbf643b368427f363a6397fc134",
         "shapeHash": "4a0ed01835cf6a7bc8680c5fcd89f1fd8bbc2e04b762e84471bc1de8e92ac78a",
-        "syntaxHash": "fd3e5a9e9a21c49cec6aca98fbb7c2499859043f808311dbae06d2bfc04d4472"
+        "syntaxHash": "a2ed3ccc706fa30c06aba591733c1ff4102039b02e5b06bd971dba2f7f8b4552"
       },
       {
         "filePath": "packages/authoring-kit/src/vault/manager.ts",
@@ -10527,9 +10527,19 @@
         "kind": "interface",
         "qualifiedName": "@oa-sdk/authoring-kit:src/vault/portable-store.ts#CloudflareVaultWorkerEnv",
         "runtime": "neutral",
-        "semanticHash": "3e7863a16c6b6213e099359b5a39c11d297c22f1f77a836d59e7ac21d037bd61",
-        "shapeHash": "4117c6f61603cb3e035bc55920c064179327021f9fea98bdc0163fb64547ec65",
-        "syntaxHash": "fe6d6841ccc696503c9069d15617b5e86b895ead27f7197c9f6268c6fbadc54b"
+        "semanticHash": "0005a6b6fc431c5e4be27d205a39ee8648dc00f20688f69691fedfa62841de9a",
+        "shapeHash": "fc35cc711ab08f4e87ed18b31d54b2a31ff86cc05da5e18537385a3a9d6297fd",
+        "syntaxHash": "8ed2268c4fe3f35983f81ee31a2c15d87752642d567b944c4a15b5e54e6ddf1a"
+      },
+      {
+        "filePath": "packages/authoring-kit/src/vault/portable-store.ts",
+        "identity": "packages/authoring-kit/src/vault/portable-store.ts#src/vault/portable-store.ts#neutral#@oa-sdk/authoring-kit:src/vault/portable-store.ts#constantTimeEquals#function",
+        "kind": "function",
+        "qualifiedName": "@oa-sdk/authoring-kit:src/vault/portable-store.ts#constantTimeEquals",
+        "runtime": "neutral",
+        "semanticHash": "e5004945015def15d04f57bd8cb053f50561d367f2de8c4c20a9c80ca241a4de",
+        "shapeHash": "fcaa7f667782b345efc315d331389e44382d46208e6e716e0df27212821437bc",
+        "syntaxHash": "84f404b576f017de7c00c611e2788a6fa3dc68871c839ce603a68d8f1676f417"
       },
       {
         "filePath": "packages/authoring-kit/src/vault/portable-store.ts",
@@ -10549,7 +10559,17 @@
         "runtime": "neutral",
         "semanticHash": "12c795609fd1965ac4aa428f957b7c6459ec29218e50a2efe6d97d867aa5c9b4",
         "shapeHash": "1352ca7af2dc9e2149d7854b37ae05cbba5793512cbd8719cd2f3e116689d451",
-        "syntaxHash": "c9b29eb2e9a5a928784d35aa3ebef3e8ca1aef75bc944fc9ff6863be3246d48d"
+        "syntaxHash": "05027d2e34121c5a7f5cfa843f0459198d4548071e10a48605658882958e31b0"
+      },
+      {
+        "filePath": "packages/authoring-kit/src/vault/portable-store.ts",
+        "identity": "packages/authoring-kit/src/vault/portable-store.ts#src/vault/portable-store.ts#neutral#@oa-sdk/authoring-kit:src/vault/portable-store.ts#isSafeVaultKey#function",
+        "kind": "function",
+        "qualifiedName": "@oa-sdk/authoring-kit:src/vault/portable-store.ts#isSafeVaultKey",
+        "runtime": "neutral",
+        "semanticHash": "79d14e97ea6fb12f6af5235b150ba6211f1c5b51b4ac7db1825face5275f9253",
+        "shapeHash": "02169437a9ea38945b33198c68fdbf8e0b48eaf9790b282a5b5c700dde3e1eea",
+        "syntaxHash": "93ee6e18013d1f88d2aef436d205498f1c64a99637812f10cf676512b69fe15a"
       },
       {
         "filePath": "packages/authoring-kit/src/vault/portable-store.ts",
@@ -10559,7 +10579,7 @@
         "runtime": "neutral",
         "semanticHash": "8ffa436978f6b51aa54bd4fd611d33c1d3a38108613246097e1224e403bd772a",
         "shapeHash": "a41135ef8a743efc8c19ef169dea35659c2725daf4f69bc70eb0792dadcba769",
-        "syntaxHash": "04912beefdaf4e4ceaab58e7ac172d2d776bf402ba10ee8b10252de57a0a6db8"
+        "syntaxHash": "f39b0ffc14f4d89999557a5608a1b064f18f5f12ba306458af5ed47b2b7f670f"
       },
       {
         "filePath": "packages/authoring-kit/src/vault/remote-node.ts",
@@ -10567,9 +10587,19 @@
         "kind": "function",
         "qualifiedName": "@oa-sdk/authoring-kit:src/vault/remote-node.ts#createSpecVaultNodeServer",
         "runtime": "neutral",
-        "semanticHash": "d57ced9119d9138c352b5d4a3cbecbe54438975d5971817c6b9937ea184a11f6",
-        "shapeHash": "b035e120fdb3401f77f13a6ba8abfad5faa2bbf65ecda370b3e3cb36b8e4f180",
-        "syntaxHash": "a52bd468450b3a485f20413eef8c125ad1972ce21bf81fda1ffe742ddf4ac9a9"
+        "semanticHash": "04617635d7896ed248936ab58af28311206ba8a5daa2136539066170d401714d",
+        "shapeHash": "e33657f95fd8a4df0c32c57aa1fb380884ffcf9b20c4956002aad3592defe0b0",
+        "syntaxHash": "5fe53c6fae54820b1b54d003a5f6d225b69e9cedbadda5e48338b9d6a8fe1d96"
+      },
+      {
+        "filePath": "packages/authoring-kit/src/vault/remote-node.ts",
+        "identity": "packages/authoring-kit/src/vault/remote-node.ts#src/vault/remote-node.ts#neutral#@oa-sdk/authoring-kit:src/vault/remote-node.ts#formatUrlHost#function",
+        "kind": "function",
+        "qualifiedName": "@oa-sdk/authoring-kit:src/vault/remote-node.ts#formatUrlHost",
+        "runtime": "neutral",
+        "semanticHash": "98a865e1a43261118deb6d18e662e3fc216aa64d37743bfc3351340f1825fb06",
+        "shapeHash": "5159f79092a0c2e729e743884d19d0914c67f773c0a905f630336893aa3ec84a",
+        "syntaxHash": "b1dc236c62643f1281ab95ee91ecba6058beee992b76ccfc80a1b1c8ad010dc2"
       },
       {
         "filePath": "packages/authoring-kit/src/vault/remote-node.ts",
@@ -10583,13 +10613,23 @@
       },
       {
         "filePath": "packages/authoring-kit/src/vault/remote.ts",
+        "identity": "packages/authoring-kit/src/vault/remote.ts#src/vault/remote.ts#neutral#@oa-sdk/authoring-kit:src/vault/remote.ts#constantTimeEquals#function",
+        "kind": "function",
+        "qualifiedName": "@oa-sdk/authoring-kit:src/vault/remote.ts#constantTimeEquals",
+        "runtime": "neutral",
+        "semanticHash": "e5004945015def15d04f57bd8cb053f50561d367f2de8c4c20a9c80ca241a4de",
+        "shapeHash": "fcaa7f667782b345efc315d331389e44382d46208e6e716e0df27212821437bc",
+        "syntaxHash": "84f404b576f017de7c00c611e2788a6fa3dc68871c839ce603a68d8f1676f417"
+      },
+      {
+        "filePath": "packages/authoring-kit/src/vault/remote.ts",
         "identity": "packages/authoring-kit/src/vault/remote.ts#src/vault/remote.ts#neutral#@oa-sdk/authoring-kit:src/vault/remote.ts#createSpecVaultHttpHandler#function",
         "kind": "function",
         "qualifiedName": "@oa-sdk/authoring-kit:src/vault/remote.ts#createSpecVaultHttpHandler",
         "runtime": "neutral",
         "semanticHash": "e20f4436c5f783689007b1baa2d639d936bdbe62bbae0696b625edbe88ec9e60",
         "shapeHash": "6c65579c9b719f5263513155646d24f39be85d72b52a33a17a861b95fa20ef75",
-        "syntaxHash": "de0c2f71b6f4c21c4a744c9500d29923e791075651227410f314e92e654eef4c"
+        "syntaxHash": "5b9a6eab98a12be9d22fe0ca16a249e3b34b10f3f71ffc7b771a528281120895"
       },
       {
         "filePath": "packages/authoring-kit/src/vault/remote.ts",
@@ -10600,6 +10640,26 @@
         "semanticHash": "97b9ef5dd2d938756493051343f9fa24fe6e90aa6c98ca0be20d7d8f8ad22b39",
         "shapeHash": "f101bb7b50031532089321f3ff0825a541e84f958ff6f2cb4e7a5d13a266a5a0",
         "syntaxHash": "c934106c1ce3494557cb901f651729c253b0e1b961ff1b126169b12a316fc739"
+      },
+      {
+        "filePath": "packages/authoring-kit/src/vault/remote.ts",
+        "identity": "packages/authoring-kit/src/vault/remote.ts#src/vault/remote.ts#neutral#@oa-sdk/authoring-kit:src/vault/remote.ts#discardResponseBody#function",
+        "kind": "function",
+        "qualifiedName": "@oa-sdk/authoring-kit:src/vault/remote.ts#discardResponseBody",
+        "runtime": "neutral",
+        "semanticHash": "aa234ad91bd746685493ac8b8164db3f58d3bdd3c851a196a7ffb4d9e109b9b5",
+        "shapeHash": "497840673246871df6b78810a693ff10f77ce8ed18aa39e8c98ca89b4e515c09",
+        "syntaxHash": "b3fb3f7d079978220ddde95bf1bf35fc413c61b3c85340464770940a3f24ad12"
+      },
+      {
+        "filePath": "packages/authoring-kit/src/vault/remote.ts",
+        "identity": "packages/authoring-kit/src/vault/remote.ts#src/vault/remote.ts#neutral#@oa-sdk/authoring-kit:src/vault/remote.ts#formatZodIssues#function",
+        "kind": "function",
+        "qualifiedName": "@oa-sdk/authoring-kit:src/vault/remote.ts#formatZodIssues",
+        "runtime": "neutral",
+        "semanticHash": "0b7d4c961ae8ef76c4c50dc09efabf33484b96b70baf633d4422b65e91f92c7b",
+        "shapeHash": "f8b4f2b10bdbe04f791f6d2c2a172d43331ab1d4f15a7b8c1965c779a1866738",
+        "syntaxHash": "a2bb5418a4c1fc562a1cd55363a8a689e42a85d1f53cd87745bf7b9fba511759"
       },
       {
         "filePath": "packages/authoring-kit/src/vault/remote.ts",
@@ -10619,7 +10679,27 @@
         "runtime": "neutral",
         "semanticHash": "9d6665e3adcd782385af9d97319e1b7098c240c78c53bd48bb26d4a3a273a661",
         "shapeHash": "b58e6c7fc85b4acc92b33a62ee80b0f731b11892f0de3a3f3eaecebe2a8a0502",
-        "syntaxHash": "bfd94f600c5d708259076f9c9ba3b3164c4e3c88dfea74a9f44eef9e6e9f7c0d"
+        "syntaxHash": "04c5a3366943e4aea8c990f708c17519b759ae196e5bc51ebe12bc43d3be18d2"
+      },
+      {
+        "filePath": "packages/authoring-kit/src/vault/remote.ts",
+        "identity": "packages/authoring-kit/src/vault/remote.ts#src/vault/remote.ts#neutral#@oa-sdk/authoring-kit:src/vault/remote.ts#isDigestMismatchError#function",
+        "kind": "function",
+        "qualifiedName": "@oa-sdk/authoring-kit:src/vault/remote.ts#isDigestMismatchError",
+        "runtime": "neutral",
+        "semanticHash": "522507796adbefd972b2e5051fa36d40f74178cca51cadc6a4ecf908471c842d",
+        "shapeHash": "5798a75726bee020c0170a618817e15b6b9abdd47644acaa6a540564550b13c1",
+        "syntaxHash": "e76b40415ea14d87034071d146de61f6dea5e1628dbbb584e9afd4521c22ae41"
+      },
+      {
+        "filePath": "packages/authoring-kit/src/vault/remote.ts",
+        "identity": "packages/authoring-kit/src/vault/remote.ts#src/vault/remote.ts#neutral#@oa-sdk/authoring-kit:src/vault/remote.ts#isValidVaultRefName#function",
+        "kind": "function",
+        "qualifiedName": "@oa-sdk/authoring-kit:src/vault/remote.ts#isValidVaultRefName",
+        "runtime": "neutral",
+        "semanticHash": "637fe6ceaa9e1ce655ae281e1261b4226726931c5792a4f59800689f95ff2f31",
+        "shapeHash": "02169437a9ea38945b33198c68fdbf8e0b48eaf9790b282a5b5c700dde3e1eea",
+        "syntaxHash": "d0d05733c455a9d3b716965d105eacfd4fe34c22ed0d565675a9b3084c70f402"
       },
       {
         "filePath": "packages/authoring-kit/src/vault/remote.ts",
@@ -10630,6 +10710,16 @@
         "semanticHash": "ed2376907e9a7da52d5b2abd65fc741aab30fca0dfe97cc39a057f82a15dd322",
         "shapeHash": "ed0508c49234df08eba6de0cc6768155a72fcdc73ec7cd9fef3b1eec0bd952ad",
         "syntaxHash": "5877c7d8a6bba45e933bc9c80949216e6e7d44c6202fc0346abd27c243588179"
+      },
+      {
+        "filePath": "packages/authoring-kit/src/vault/remote.ts",
+        "identity": "packages/authoring-kit/src/vault/remote.ts#src/vault/remote.ts#neutral#@oa-sdk/authoring-kit:src/vault/remote.ts#readBoundedErrorSnippet#function",
+        "kind": "function",
+        "qualifiedName": "@oa-sdk/authoring-kit:src/vault/remote.ts#readBoundedErrorSnippet",
+        "runtime": "neutral",
+        "semanticHash": "535436e9acb9752fce28c0d8e349fced5c26a10c105a301ee89f644d0cb2b2e0",
+        "shapeHash": "552022d84f4c6f12da099f475ae2ab76ffd8905bbd0d732d7682217857bd63a8",
+        "syntaxHash": "ed89a32ba49c41b6f0302abc94167363831362fce9d26abdfb40bea985119852"
       },
       {
         "filePath": "packages/authoring-kit/src/vault/remote.ts",
@@ -13089,7 +13179,7 @@
         "runtime": "neutral",
         "semanticHash": "bfb4b7739eb852fdfa3edb3945f238e84edfc78269e4cf208f51018104876801",
         "shapeHash": "5955fac189e82a26891f43d94b61ea2bc906c3de3278c6bf1edf92d0c2e084c7",
-        "syntaxHash": "43ce71d18c51711802656418b3fe9fe387775817dab9559e9d7987b8efe0b1b1"
+        "syntaxHash": "d948846a0b6ff72a0cf6bf27d901379f3a1ab4b9f81bab410391ba87a61fbe2b"
       },
       {
         "filePath": "packages/client/src/client-types.ts",
@@ -13100,6 +13190,16 @@
         "semanticHash": "91cb5d61567f48a529d564f0cd878260e5fc372693162b7077d67216144a25bd",
         "shapeHash": "f866e491273542975a68b6b9e8379b54f792a90d99e2517cf03736fda47d86e3",
         "syntaxHash": "c6d7c925d356d46984bff49b403aab2d4900d7cada9082330e9eb864fe03d17d"
+      },
+      {
+        "filePath": "packages/client/src/client-types.ts",
+        "identity": "packages/client/src/client-types.ts#src/client-types.ts#neutral#@oa-sdk/client:src/client-types.ts#toAbortError#function",
+        "kind": "function",
+        "qualifiedName": "@oa-sdk/client:src/client-types.ts#toAbortError",
+        "runtime": "neutral",
+        "semanticHash": "0f3a8502807e58b391a80e89b046dd0e51aca6b7b632f52bf4fd6943170f6be4",
+        "shapeHash": "6647ed3e137195666609f13791d16cab1b9e5c2a0f870e5972ced08a8579242f",
+        "syntaxHash": "a0582e65553502b95d7ad6742ac0669a9b68d61f1c81933e18fbc6dc94f317b4"
       },
       {
         "filePath": "packages/client/src/codec/adapters/messagepack-adapter.ts",
@@ -54323,13 +54423,23 @@
       },
       {
         "filePath": "packages/mock-server/src/adapters/fetch-handler.ts",
+        "identity": "packages/mock-server/src/adapters/fetch-handler.ts#src/adapters/fetch-handler.ts#neutral#@oa-sdk/mock-server:src/adapters/fetch-handler.ts#appendRecordParam#function",
+        "kind": "function",
+        "qualifiedName": "@oa-sdk/mock-server:src/adapters/fetch-handler.ts#appendRecordParam",
+        "runtime": "neutral",
+        "semanticHash": "e23cc8bc677f6fa586f66fe5ebf089633db5a33f8bb95ed01c18f3d850b11cc9",
+        "shapeHash": "735088b0eef226b879469fdd6b5265a64cbb64faff4d4aabe51a952a7ca78f77",
+        "syntaxHash": "743ca4753be55294ac235915a0d3ed404c7f48f58fdc84ae8846f56f547106a1"
+      },
+      {
+        "filePath": "packages/mock-server/src/adapters/fetch-handler.ts",
         "identity": "packages/mock-server/src/adapters/fetch-handler.ts#src/adapters/fetch-handler.ts#neutral#@oa-sdk/mock-server:src/adapters/fetch-handler.ts#createFetchMockHandler#function",
         "kind": "function",
         "qualifiedName": "@oa-sdk/mock-server:src/adapters/fetch-handler.ts#createFetchMockHandler",
         "runtime": "neutral",
         "semanticHash": "d7e1451802d2b202baf4a98b1e32961fb4219b28b0c7ededcaeedb2d21ef43c2",
         "shapeHash": "83144eccac631ec658f122ff857818a6084e8a3e618a8f7052aa178e1ee90749",
-        "syntaxHash": "28ba73261f8b335ac28da7ae59529a357374f2f898280cb718bef08579745e47"
+        "syntaxHash": "e5822c15bf69514d92fa019696dee365d83aa0c29106625d2372bfb1cc8170c5"
       },
       {
         "filePath": "packages/mock-server/src/adapters/fetch-handler.ts",
@@ -54409,7 +54519,7 @@
         "runtime": "neutral",
         "semanticHash": "e3b41595031bacc57900aa98f5b05969c072f0403ad1ace01ff5479d902f1719",
         "shapeHash": "d3bf713944e24685f1ed0a578a200a55eb02f72bb88114d693773fada076f22e",
-        "syntaxHash": "6366eb4b49ca2171ec09b06a26c4cf4fad66213c6e7d9b1ea95fa73bdc125e35"
+        "syntaxHash": "81ab20683b9d5a39c6dc9c80ec1a4fadfc0448f2046dff760693a530a61d1582"
       },
       {
         "filePath": "packages/mock-server/src/adapters/fetch-handler.ts",
@@ -54420,6 +54530,16 @@
         "semanticHash": "3e24d37e7c01138022b2ee9d32d93ede444d98d265ce2fd72f95adb52a18a24e",
         "shapeHash": "c5af65aeef2001b698a700fbe8b065db13a92c9ac03d94e27f7e491b390bb48f",
         "syntaxHash": "ffa43f90829939e6b146a120c81a223188f5bf06b7414630b2f7a67078097024"
+      },
+      {
+        "filePath": "packages/mock-server/src/adapters/fetch-handler.ts",
+        "identity": "packages/mock-server/src/adapters/fetch-handler.ts#src/adapters/fetch-handler.ts#neutral#@oa-sdk/mock-server:src/adapters/fetch-handler.ts#toAbortError#function",
+        "kind": "function",
+        "qualifiedName": "@oa-sdk/mock-server:src/adapters/fetch-handler.ts#toAbortError",
+        "runtime": "neutral",
+        "semanticHash": "0f3a8502807e58b391a80e89b046dd0e51aca6b7b632f52bf4fd6943170f6be4",
+        "shapeHash": "6647ed3e137195666609f13791d16cab1b9e5c2a0f870e5972ced08a8579242f",
+        "syntaxHash": "a0582e65553502b95d7ad6742ac0669a9b68d61f1c81933e18fbc6dc94f317b4"
       },
       {
         "filePath": "packages/mock-server/src/adapters/fetch-handler.ts",
@@ -84852,7 +84972,7 @@
         "syntaxHash": "e468fae258fff35898aef05fe6a6da6ccde78e05e58af5c1bba938bd1f37adc3"
       }
     ],
-    "digest": "8385ef98a3a101b0b9874607dcd082837a3d9fd914d596e7eaa25a03b05d3ea7",
+    "digest": "544d138329f78cf3a37c95674e1107d845f52aab83e0ce6810f368559e515815",
     "publicSurfaces": [
       {
         "exportKey": "./guards",
@@ -91063,7 +91183,7 @@
       "role": "authority"
     },
     {
-      "contentHash": "df64893ed78002b9da6d95c8ac17efabea70d73542362324dbca50b792c50f4f",
+      "contentHash": "b8b85b2f64830a5d1c69dee53a22d70f0990d61edc0454e365eacde6f1de4c4c",
       "filePath": "packages/authoring-kit/src/cli/index.ts",
       "origin": "handwritten",
       "packageName": "@oa-sdk/authoring-kit",
@@ -91140,7 +91260,7 @@
       "role": "authority"
     },
     {
-      "contentHash": "bdde60f604f0f3219c44a5de64d62981dfa0f3287191f982f3208cc242ede1cc",
+      "contentHash": "53871bc8392715c90f3b5ff8dfcd58e73ad999f61fda648b89d79d85b48e4fd2",
       "filePath": "packages/authoring-kit/src/pins.ts",
       "origin": "handwritten",
       "packageName": "@oa-sdk/authoring-kit",
@@ -91175,7 +91295,7 @@
       "role": "authority"
     },
     {
-      "contentHash": "e6e4918a293fec2bc528e2b5a5b7ff2ddccfb4a4a31d9f2ef5312e11bc181981",
+      "contentHash": "953331ae02460aa6093a391cd5b571825cd9588dcaa80fcefca36cf50cc8c5d3",
       "filePath": "packages/authoring-kit/src/transports.ts",
       "origin": "handwritten",
       "packageName": "@oa-sdk/authoring-kit",
@@ -91224,35 +91344,35 @@
       "role": "authority"
     },
     {
-      "contentHash": "d0625ea5afadcc9649f059346299948763b15634082c1ddf9e5193303439bea3",
+      "contentHash": "82623332dc48ab22774dd9b249b4ad2e5a7aeb1bd196049dff505ea62dde5c4b",
       "filePath": "packages/authoring-kit/src/vault/local-store.ts",
       "origin": "handwritten",
       "packageName": "@oa-sdk/authoring-kit",
       "role": "authority"
     },
     {
-      "contentHash": "e362feb82369834e590b44832ca0006538a811df3c2338cfecab4ec658ae9db3",
+      "contentHash": "a8d08e9cb47fec486fa64a3f2bab4e5646763c87fa5be9fb6953490102c463af",
       "filePath": "packages/authoring-kit/src/vault/manager.ts",
       "origin": "handwritten",
       "packageName": "@oa-sdk/authoring-kit",
       "role": "authority"
     },
     {
-      "contentHash": "3397c2ac35de65698724a659b618bc31f58bfa275df3cccbfcede94d6dc5e18f",
+      "contentHash": "ca034395a81d2f5ba71b6d58a41f2d878a7ba87070c6abac557f8550a4d4785b",
       "filePath": "packages/authoring-kit/src/vault/portable-store.ts",
       "origin": "handwritten",
       "packageName": "@oa-sdk/authoring-kit",
       "role": "authority"
     },
     {
-      "contentHash": "c9884d06b4686e59fbfd5bea6eba8123b348b7b18d83111cf724da692e3e3d89",
+      "contentHash": "b1b05435176870fcd1f98e9d311bc1a141b042c55d2bf2678e78b8884c80e43a",
       "filePath": "packages/authoring-kit/src/vault/remote-node.ts",
       "origin": "handwritten",
       "packageName": "@oa-sdk/authoring-kit",
       "role": "authority"
     },
     {
-      "contentHash": "49dffb48de23fdcec7cd269cddcc12be410b4495e6cc3c0d100efdb53ed36bc6",
+      "contentHash": "3026a1c6a89935e5ac59edd0b885810e27c39c768c23920765714b019f00920d",
       "filePath": "packages/authoring-kit/src/vault/remote.ts",
       "origin": "handwritten",
       "packageName": "@oa-sdk/authoring-kit",
@@ -91532,7 +91652,7 @@
       "role": "authority"
     },
     {
-      "contentHash": "3b68cddf63bdeeb0c0383747f8f5aba5277ba1a398625a575cddcaec86290cff",
+      "contentHash": "7f8f95a55377119b043b924ada30b99014343be307b4e9d755297b399050f039",
       "filePath": "packages/client/src/client-types.ts",
       "origin": "handwritten",
       "packageName": "@oa-sdk/client",
@@ -97902,7 +98022,7 @@
       "role": "authority"
     },
     {
-      "contentHash": "a9e65123ce75a9440ccdaa83953bf08a9b84ba8276bd3d073d3e4587db8252f4",
+      "contentHash": "e8876066d3018c09a41e3ae19425ba053c61e4cc053c6bb4afaa69cb70a0dc4b",
       "filePath": "packages/mock-server/src/adapters/fetch-handler.ts",
       "origin": "handwritten",
       "packageName": "@oa-sdk/mock-server",

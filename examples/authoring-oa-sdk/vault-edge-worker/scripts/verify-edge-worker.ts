@@ -71,26 +71,33 @@ async function startLocalWrangler(authToken: string): Promise<{
     },
   )
 
-  const url = await new Promise<string>((resolveUrl, rejectUrl) => {
-    let output = ''
-    const timer = setTimeout(() => {
-      rejectUrl(new Error(`wrangler dev timed out after 25s:\n${output}`))
-    }, 25_000)
-    const onData = (chunk: Buffer | string) => {
-      output += Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk)
-      const m = /Ready on (http:\/\/127\.0\.0\.1:\d+)/.exec(output)
-      if (m?.[1]) {
-        clearTimeout(timer)
-        resolveUrl(m[1])
+  let url: string
+  try {
+    url = await new Promise<string>((resolveUrl, rejectUrl) => {
+      let output = ''
+      const timer = setTimeout(() => {
+        rejectUrl(new Error(`wrangler dev timed out after 25s:\n${output}`))
+      }, 25_000)
+      const onData = (chunk: Buffer | string) => {
+        output += Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk)
+        const m = /Ready on (http:\/\/127\.0\.0\.1:\d+)/.exec(output)
+        if (m?.[1]) {
+          clearTimeout(timer)
+          resolveUrl(m[1])
+        }
       }
-    }
-    proc.stdout.on('data', onData)
-    proc.stderr.on('data', onData)
-    proc.once('exit', (code, sig) => {
-      clearTimeout(timer)
-      rejectUrl(new Error(`wrangler dev exited early (${code}, ${sig}):\n${output}`))
+      proc.stdout.on('data', onData)
+      proc.stderr.on('data', onData)
+      proc.once('exit', (code, sig) => {
+        clearTimeout(timer)
+        rejectUrl(new Error(`wrangler dev exited early (${code}, ${sig}):\n${output}`))
+      })
     })
-  })
+  } catch (err) {
+    await stopProcess(proc)
+    rmSync(persistDir, { recursive: true, force: true })
+    throw err
+  }
 
   return {
     url,

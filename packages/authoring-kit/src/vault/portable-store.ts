@@ -29,6 +29,26 @@ const TEXT_ENCODER = new TextEncoder()
 const VALID_VAULT_KEY_RE = /^[A-Za-z0-9._-]{1,128}$/
 const ParentsSealListZodSchema = z.array(z.string().regex(/^b3:[0-9a-f]{64}$/))
 
+function constantTimeEquals(a: string, b: string): boolean {
+  const ab = TEXT_ENCODER.encode(a)
+  const bb = TEXT_ENCODER.encode(b)
+  const maxLen = Math.max(ab.length, bb.length)
+  let diff = ab.length ^ bb.length
+  for (let i = 0; i < maxLen; i += 1) {
+    diff |= (ab[i] ?? 0) ^ (bb[i] ?? 0)
+  }
+  return diff === 0
+}
+
+function isSafeVaultKey(key: string): boolean {
+  return (
+    VALID_VAULT_KEY_RE.test(key) &&
+    key !== '.' &&
+    key !== '..' &&
+    !key.includes('..')
+  )
+}
+
 /**
  * 3-runtime portable `SpecVaultStore` built over `VaultSqliteDatabase` + `VaultBlobStoragePort`
  * (zero `node:*` imports — runs identically on Node 26, Cloudflare DO/R2, and Browser WASM).
@@ -46,6 +66,7 @@ export class PortableSqliteSpecVaultStore implements SpecVaultStore {
     this.blobs = params.blobs
 
     if (this.db.supportsFilePragmas !== false) {
+      this.db.exec('PRAGMA busy_timeout = 5000')
       this.db.exec('PRAGMA journal_mode = WAL')
       this.db.exec('PRAGMA synchronous = NORMAL')
       this.db.exec('PRAGMA foreign_keys = ON')
@@ -456,11 +477,13 @@ export interface CloudflareVaultWorkerEnv {
   readonly SPEC_VAULT: CloudflareVaultDurableObjectNamespace
   readonly DEFAULT_VAULT_KEY?: string | undefined
   readonly VAULT_KEY_HEADER?: string | undefined
+  readonly VAULT_TOKEN?: string | undefined
 }
 
 /**
  * Cloudflare Worker router that maps incoming `spec-vault-sync/v1` HTTP requests to named
- * Durable Object vaults via `X-Vault-Key` (validated against `[A-Za-z0-9._-]{1,128}`).
+ * Durable Object vaults via `X-Vault-Key` (validated against `[A-Za-z0-9._-]{1,128}`, rejecting `.`/`..`).
+ * When `env.VAULT_TOKEN` is present, verifies Bearer auth in constant time before instantiating any DO.
  */
 export function createCloudflareVaultWorker(options?: {
   readonly defaultVaultKey?: string | undefined
@@ -478,17 +501,30 @@ export function createCloudflareVaultWorker(options?: {
         env.DEFAULT_VAULT_KEY ??
         'default'
       const trimmed = rawKey.trim()
-      if (!VALID_VAULT_KEY_RE.test(trimmed)) {
+      if (!isSafeVaultKey(trimmed)) {
         return new Response(
           JSON.stringify({
             error: 'INVALID_VAULT_KEY',
-            detail: `Vault key must match ${VALID_VAULT_KEY_RE.source}`,
+            detail: `Vault key must match ${VALID_VAULT_KEY_RE.source} and must not contain '..' or '.'`,
           }),
           {
             status: 400,
             headers: { 'content-type': 'application/json; charset=utf-8' },
           },
         )
+      }
+      if (env.VAULT_TOKEN !== undefined) {
+        const expected = env.VAULT_TOKEN
+        const auth = request.headers.get('authorization') ?? ''
+        if (!expected.trim() || !constantTimeEquals(auth, `Bearer ${expected}`)) {
+          return new Response(JSON.stringify({ error: 'UNAUTHORIZED' }), {
+            status: 401,
+            headers: {
+              'content-type': 'application/json; charset=utf-8',
+              'x-spec-vault-protocol': SPEC_VAULT_SYNC_PROTOCOL,
+            },
+          })
+        }
       }
       const id = env.SPEC_VAULT.idFromName(trimmed)
       const stub = env.SPEC_VAULT.get(id)

@@ -9,12 +9,12 @@ import {
 } from 'node:fs'
 import path from 'node:path'
 import { z } from 'zod'
-import type { AuthoringSpecIr } from '../compiler/ir.js'
+import { AuthoringSpecIrZodSchema as RawAuthoringSpecIrZodSchema, type AuthoringSpecIr } from '../compiler/ir.js'
 
 const Utf8TextZodSchema = z.string()
 const AuthoringSpecIrZodSchema = z.custom<AuthoringSpecIr>(
-  (value): value is AuthoringSpecIr =>
-    typeof value === 'object' && value !== null && 'models' in value,
+  (value): value is AuthoringSpecIr => RawAuthoringSpecIrZodSchema.safeParse(value).success,
+  { message: 'Invalid authoring-tsp-ir/v1 payload' },
 )
 import { inspectAuthoringSpecIr } from '../compiler/index.js'
 import { blake3Unkeyed, formatBlake3Seal } from '../hash-spec-v1-core.js'
@@ -581,7 +581,13 @@ export class SpecVaultManager {
     for (const remote of this.config.remotes) {
       if (remote.syncMode === 'manual') continue
       try {
-        remoteOutcomes.push(await this.push({ remote: remote.name, branch: params.targetBranch }))
+        const outcome = await this.push({ remote: remote.name, branch: params.targetBranch })
+        remoteOutcomes.push(outcome)
+        if (remote.syncMode === 'mirror' && outcome.status === 'conflict') {
+          throw new Error(
+            `Mirror remote '${remote.name}' conflict on branch '${params.targetBranch}': ${outcome.detail ?? 'CONFLICT_DIVERGED_REF'}`,
+          )
+        }
       } catch (error) {
         if (remote.syncMode === 'push-on-commit' && error instanceof VaultRemoteUnavailableError) {
           remoteOutcomes.push({
@@ -837,15 +843,43 @@ export class SpecVaultManager {
         }
       }
 
-      const commitsToPush: VaultCommitRecord[] = []
+      const remoteKnown = new Set<Blake3Seal>(
+        remoteTip !== null ? await transport.getAncestors(remoteTip) : [],
+      )
+      const missingById = new Map<Blake3Seal, VaultCommitRecord>()
       for (const cid of localAncestors) {
-        if (cid === remoteTip) break
+        if (remoteKnown.has(cid)) continue
         const existingRemote = await transport.getCommit(cid)
-        if (existingRemote) continue
+        if (existingRemote) {
+          remoteKnown.add(cid)
+          continue
+        }
         const c = await this.store.getCommit(cid)
-        if (c) commitsToPush.push(c)
+        if (c) missingById.set(cid, c)
       }
-      commitsToPush.reverse()
+
+      // Emit missing commits in strict parent-before-child topological order
+      // so multi-parent / promoted merge commits never leave broken side-branch parents.
+      const commitsToPush: VaultCommitRecord[] = []
+      const emitted = new Set<Blake3Seal>()
+      const visiting = new Set<Blake3Seal>()
+      const emitTopo = (cid: Blake3Seal): void => {
+        if (emitted.has(cid) || visiting.has(cid)) return
+        const rec = missingById.get(cid)
+        if (!rec) return
+        visiting.add(cid)
+        for (const parent of rec.parents) {
+          if (missingById.has(parent)) {
+            emitTopo(parent)
+          }
+        }
+        visiting.delete(cid)
+        emitted.add(cid)
+        commitsToPush.push(rec)
+      }
+      for (const cid of missingById.keys()) {
+        emitTopo(cid)
+      }
 
       const digestSet = new Set<Blake3Seal>()
       for (const c of commitsToPush) {
@@ -1174,6 +1208,24 @@ export class SpecVaultManager {
           code: 'TREE_DIGEST_MISMATCH',
           target: commit.commitId,
           detail: `Commit ${commit.commitId} treeDigest mismatch: expected ${commit.treeDigest}, computed ${expectedTreeDigest}.`,
+        })
+      }
+      const expectedCommitId = computeVaultCommitId({
+        format: commit.format,
+        branch: commit.branch,
+        parents: commit.parents,
+        message: commit.message,
+        createdAt: commit.createdAt,
+        treeDigest: commit.treeDigest,
+        irDigest: commit.irDigest ?? null,
+        provenance: commit.provenance,
+        tags: commit.tags,
+      })
+      if (expectedCommitId !== commit.commitId) {
+        issues.push({
+          code: 'COMMIT_ID_MISMATCH',
+          target: commit.commitId,
+          detail: `Commit ${commit.commitId} header seal mismatch: computed ${expectedCommitId}.`,
         })
       }
       for (const file of commit.files) {
