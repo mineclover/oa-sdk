@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-10-30",
+  "updatedAt": "2026-12-11",
   "runs": [
     {
       "id": "core-downstream-20261026-historical",
@@ -17,6 +17,10 @@
     {
       "id": "tools-20261030-fr05-fr09-v2",
       "artifact": "docs/reports/tools-20261030-fr05-fr09-v2.json"
+    },
+    {
+      "id": "tools-20261211-libreoffice-codec",
+      "artifact": "docs/reports/tools-20261211-libreoffice-codec.json"
     }
   ],
   "claims": [
@@ -216,7 +220,7 @@
       "evidence": [
         {
           "kind": "regression",
-          "runId": "tools-20261030-fr05-fr09-v2",
+          "runId": "tools-20261211-libreoffice-codec",
           "file": "packages/tools/src/openapi-hydrator-pipeline.test.ts",
           "test": "Single-Point Spec Hydrator + CLI-Anything + mcp-use v2 Reserved Interfaces reads, patches, and writes real disk files across all 6 document table formats (.xlsx, .docx, .pptx, .md, .csv, .html)",
           "assertion": "각 형식의 단순 표 read/patch/write assertion"
@@ -301,10 +305,17 @@
       "evidence": [
         {
           "kind": "regression",
-          "runId": "tools-20261030-fr05-fr09-v2",
+          "runId": "tools-20261211-libreoffice-codec",
           "file": "packages/tools/src/table-file-io-regressions.test.ts",
           "test": "table file I/O external review regressions parses RFC 4180 multiline fields, escaped quotes, and empty records",
           "assertion": "multiline·escaped quote·빈 레코드 read가 3개 데이터 행으로 보존"
+        },
+        {
+          "kind": "regression",
+          "runId": "tools-20261211-libreoffice-codec",
+          "file": "packages/tools/src/table-file-io-regressions.test.ts",
+          "test": "table file I/O external review regressions strips UTF-8 BOM from CSV headers and preserves BOM + CRLF line endings on roundtrip",
+          "assertion": "UTF-8 BOM 헤더 제거 및 BOM + CRLF 왕복 보존"
         }
       ]
     },
@@ -324,10 +335,17 @@
       "evidence": [
         {
           "kind": "regression",
-          "runId": "tools-20261030-fr05-fr09-v2",
+          "runId": "tools-20261211-libreoffice-codec",
           "file": "packages/tools/src/table-file-io-regressions.test.ts",
           "test": "table file I/O external review regressions preserves worksheet metadata on a no-op XLSX roundtrip",
           "assertion": "no-op 저장 후 mergeCells/dataValidations와 fingerprint 보존"
+        },
+        {
+          "kind": "regression",
+          "runId": "tools-20261211-libreoffice-codec",
+          "file": "packages/tools/src/table-file-io-regressions.test.ts",
+          "test": "table file I/O external review regressions decodes XML numeric character references (&#10;, &#xA;) without double-unescaping and preserves styled empty/merged cells on XLSX patch",
+          "assertion": "XML 수치 문자 참조(&#10;/&#xA;) 단일 패스 디코딩 및 패치 시 병합/빈 셀 s 스타일 보존"
         }
       ]
     },
@@ -347,7 +365,7 @@
       "evidence": [
         {
           "kind": "regression",
-          "runId": "tools-20261030-fr05-fr09-v2",
+          "runId": "tools-20261211-libreoffice-codec",
           "file": "packages/tools/src/table-file-io-regressions.test.ts",
           "test": "table file I/O external review regressions resolves workbook sheet relationships for read and write after sheet reorder",
           "assertion": "관계 ID로 Budget→sheet2.xml을 선택하고 read/write 대상과 style을 보존"

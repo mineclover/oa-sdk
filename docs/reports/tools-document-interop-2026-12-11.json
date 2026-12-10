@@ -1,0 +1,63 @@
+{
+  "schemaVersion": "tools-document-interop/evidence/v1",
+  "capturedAt": "2026-12-11T00:40:33+09:00",
+  "command": "pnpm --dir test/integration/tools-document-interop test",
+  "testFile": "test/integration/tools-document-interop/libreoffice-interop.test.ts",
+  "verifiedProducts": [
+    {
+      "product": "LibreOffice 25.8.2.2 d401f2107ccab8f924a8e2df40f573aab7605b6f",
+      "driver": "soffice",
+      "formats": {
+        "xlsx": {
+          "status": "passed",
+          "sourceSha256": "a624bf45c69412eac4e46f02d6aa96774883b9c6dad9d08772a8676b9638bc15",
+          "patchedSha256": "a6951179f2829db5df768e08342f66ebf67b2de96c46a5ae50be512738a04c6b",
+          "reopenedSha256": "796457634df773410e2f6a13fff4fb17dc46f1eb06122a0e9e365cf69b15fbe7",
+          "sheets": ["Summary", "Budget"],
+          "invariants": {
+            "relationshipsPreserved": true,
+            "mergeCellsPreserved": true,
+            "dataValidationsPreserved": true,
+            "styleIdsExactMatch": true,
+            "formulasRecalculatedByLibreOffice": {
+              "Summary!C2": 100,
+              "Budget!C2": 17.5
+            }
+          }
+        },
+        "csv": {
+          "status": "passed",
+          "sourceSha256": "7a5b197b268d39e05ecf8e7ff6c878cb0c3e9dee85e561f5ddf3d66f38996e9c",
+          "patchedSha256": "8a2970e9f4d2749039869bd16bb3365f21f04c6c264f6f75e836d41b1ab88d5e",
+          "reopenedXlsxSha256": "89fc8cd62bae44a580cd8708a8110a15c725d6812c4a2cb2baaeb2244f7d7cc4",
+          "invariants": {
+            "rfc4180MultilinePreserved": true,
+            "escapedQuotesPreserved": true,
+            "utf8KoreanPreserved": true,
+            "xmlNumericEntitiesDecoded": true
+          }
+        }
+      }
+    }
+  ],
+  "reproducedAndFixedCodecDefects": [
+    "packages/tools/src/table-file-io.ts: single-pass XML numeric character reference decoding (&#10;, &#x0A;) without double-unescaping &amp;#10;",
+    "packages/tools/src/table-file-io.ts: preserve original s='...' style attributes on empty/merged slave cells during XLSX patch writes",
+    "packages/tools/src/table-file-io.ts: strip UTF-8 BOM from CSV/TSV headers and preserve BOM + CRLF line endings on roundtrip"
+  ],
+  "unverifiedProducts": [
+    {
+      "product": "Microsoft Excel",
+      "reason": "Desktop Microsoft Excel binary/fixtures not present in this environment"
+    },
+    {
+      "product": "Google Sheets",
+      "reason": "gsheets/gdrive OAuth credentials not connected in this environment"
+    },
+    {
+      "product": "Notion",
+      "reason": "NOTION_TOKEN / NOTION_DATABASE_ID export fixture lane not configured in this environment"
+    }
+  ],
+  "verificationClaimStatus": "unverified (partial product evidence: LibreOffice 25.8.2.2 verified; Office/Google Sheets/Notion pending)"
+}

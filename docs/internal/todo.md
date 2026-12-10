@@ -21,9 +21,11 @@
 
 계획: [external-document-interop-autocomplete.plan.md](./external-document-interop-autocomplete.plan.md)
 
-현재 `tools-table-file-io`는 로컬·자체 생성 fixture와 CSV·XLSX 회귀만 검증하며, 실제
-Office, LibreOffice, Google Sheets, Notion 산출물의 상호운용은 검증 원장의
-`external-document-interop` 항목에서 미검증이다.
+`LibreOffice 25.8.2.2`(`soffice`) 실제 XLSX·CSV `read → patch → write → reopen` external-e2e는
+`test/integration/tools-document-interop/libreoffice-interop.test.ts`에서 검증 완료 및 증거 기록
+([tools-document-interop-2026-12-11.json](../reports/tools-document-interop-2026-12-11.json))되었으나,
+Microsoft Office, Google Sheets, Notion 산출물의 상호운용은 여전히 미검증이므로 검증 원장의
+`external-document-interop` 항목은 `unverified`로 유지한다.
 
 작업:
 1. 실제 제품이 생성한 XLSX·CSV를 read → patch → write → reopen하고 OOXML 관계, 병합,

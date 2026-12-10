@@ -161,12 +161,33 @@ function escapeXml(str: string): string {
 }
 
 function unescapeXml(str: string): string {
-  return str
-    .replace(/&apos;/g, "'")
-    .replace(/&quot;/g, '"')
-    .replace(/&gt;/g, '>')
-    .replace(/&lt;/g, '<')
-    .replace(/&amp;/g, '&')
+  return str.replace(
+    /&(?:#(\d+)|#x([0-9a-fA-F]+)|(apos|quot|gt|lt|amp));/g,
+    (match, dec: string | undefined, hex: string | undefined, named: string | undefined) => {
+      if (dec !== undefined) {
+        const cp = Number.parseInt(dec, 10)
+        return Number.isFinite(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : match
+      }
+      if (hex !== undefined) {
+        const cp = Number.parseInt(hex, 16)
+        return Number.isFinite(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : match
+      }
+      switch (named) {
+        case 'apos':
+          return "'"
+        case 'quot':
+          return '"'
+        case 'gt':
+          return '>'
+        case 'lt':
+          return '<'
+        case 'amp':
+          return '&'
+        default:
+          return match
+      }
+    },
+  )
 }
 
 function colIndexToLetter(col: number): string {
@@ -269,6 +290,9 @@ function writeXlsxBuffer(table: UnifiedTableIR): Buffer {
         cellsXml.push(
           `<c r="${ref}"${styleAttr} t="inlineStr"><is><t>${escapeXml(String(val))}</t></is></c>`,
         )
+      } else if (style) {
+        // Preserve cell style attributes on empty/merged cells (e.g. merged range borders/fills)
+        cellsXml.push(`<c r="${ref}"${styleAttr}/>`)
       }
     }
     sheetRowsXml.push(`<row r="${r + 1}">${cellsXml.join('')}</row>`)
@@ -853,10 +877,13 @@ function serializeMarkdownTableText(table: UnifiedTableIR): string {
 // ── 5. `tabular-ops` Adapter (.csv / .tsv RFC 4180) ─────────────────────────
 
 function parseDelimitedText(
-  text: string,
+  rawText: string,
   delimiter: string,
   options: { tableId?: string; sourceUri?: string } = {},
 ): UnifiedTableIR {
+  const hasBom = rawText.startsWith('\uFEFF')
+  const text = hasBom ? rawText.slice(1) : rawText
+  const lineEnding = text.includes('\r\n') ? '\r\n' : '\n'
   // RFC 4180 records are terminated by a newline only when it occurs outside
   // a quoted field. Splitting on lines first loses embedded newlines and
   // shifts every subsequent record, so scan the complete document instead.
@@ -938,16 +965,25 @@ function parseDelimitedText(
     sourceUri: options.sourceUri ?? 'file://table.csv',
     headers,
     rows,
-    adapterMetadata: { delimiter },
+    adapterMetadata: {
+      delimiter,
+      ...(hasBom ? { hasBom: true } : {}),
+      lineEnding,
+    },
   })
 }
 
 function serializeDelimitedText(table: UnifiedTableIR, delimiter = ','): string {
   const { headers, rows } = buildGridFromIr(table)
+  const meta = table.adapterMetadata as
+    | { hasBom?: boolean; lineEnding?: '\r\n' | '\n' }
+    | undefined
+  const lineEnding = meta?.lineEnding === '\r\n' ? '\r\n' : '\n'
+  const bomPrefix = meta?.hasBom ? '\uFEFF' : ''
   const formatCell = (v: string | number | boolean | null): string => {
     if (v === null || v === undefined) return ''
     const s = String(v)
-    if (s.includes(delimiter) || s.includes('"') || s.includes('\n')) {
+    if (s.includes(delimiter) || s.includes('"') || s.includes('\n') || s.includes('\r')) {
       return `"${s.replace(/"/g, '""')}"`
     }
     return s
@@ -956,7 +992,7 @@ function serializeDelimitedText(table: UnifiedTableIR, delimiter = ','): string 
     headers.map(h => formatCell(h)).join(delimiter),
     ...rows.map(r => headers.map((_, idx) => formatCell(r[idx] ?? null)).join(delimiter)),
   ]
-  return allLines.join('\n') + '\n'
+  return bomPrefix + allLines.join(lineEnding) + lineEnding
 }
 
 // ── 6. `visual-dom` Adapter (.html / .svg DOM `<table>`) ────────────────────

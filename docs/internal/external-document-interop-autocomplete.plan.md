@@ -1,21 +1,27 @@
 # External Document Interoperability and Autocomplete Metadata Plan
 
-Status: **offline harness implemented; external-e2e deferred**
+Status: **offline harness + LibreOffice 25.8.2.2 external-e2e verified; Office/Google/Notion lanes deferred**
 
-This plan defines the work that remains after the local table-file regressions. It does not
-change the current TODO item or promote the `external-document-interop` verification claim.
-The claim stays `unverified` until product-generated files and external execution evidence are
-available.
+This plan defines the work that remains after the local table-file regressions. The
+`LibreOffice 25.8.2.2` (`soffice`) XLSX/CSV external-e2e lane is implemented and verified in
+`test/integration/tools-document-interop/libreoffice-interop.test.ts` (evidence recorded in
+[tools-document-interop-2026-12-11.json](../reports/tools-document-interop-2026-12-11.json),
+which also reproduced and fixed 3 native codec issues in `packages/tools/src/table-file-io.ts`:
+XML numeric entity decoding `&#10;`/`&#x0A;`, styled empty/merged cell `s="..."` preservation on
+patch, and CSV UTF-8 BOM + CRLF roundtrip). The aggregate `external-document-interop` verification
+claim stays `unverified` until Microsoft Office, Google Sheets, and Notion product execution
+evidence is also captured.
 
-The offline harness is implemented under
-`test/integration/tools-document-interop/`: CSV and XLSX oracle adapters, product prerequisite
-detection, an external-e2e boundary README, and a focused harness `tsconfig.json`. The optional
-oracles are skipped when their harness-only packages are absent; the native invariant tests and
-driver detection tests remain runnable in the default checkout.
+The harness is implemented under
+`test/integration/tools-document-interop/`: CSV and XLSX oracle adapters, LibreOffice `soffice`
+external-e2e roundtrip tests, product prerequisite detection, an external-e2e boundary README, and
+a focused harness `tsconfig.json`. The optional oracles and `soffice` tests skip cleanly when their
+prerequisites are absent; the native invariant tests and driver detection tests remain runnable in
+the default checkout.
 
-Actual Office, LibreOffice, Google Sheets, and Notion fixtures plus product execution remain in
-the existing TODO and are intentionally deferred. This plan does not promote the external
-interop claim or alter the verification registry.
+Actual Microsoft Office, Google Sheets, and Notion fixtures plus product execution remain in
+the existing TODO and are intentionally deferred pending installed products/credentials. This plan
+does not overclaim unverified products or prematurely promote the aggregate verification registry claim.
 
 ## Decision boundary
 

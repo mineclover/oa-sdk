@@ -103,4 +103,66 @@ describe('table file I/O external review regressions', () => {
     expect(after['xl/worksheets/sheet2.xml']!.toString()).toContain('s="3"')
     expect(after['xl/worksheets/sheet1.xml']!.toString()).toContain('<v>1</v>')
   })
+
+  it('decodes XML numeric character references (&#10;, &#xA;) without double-unescaping and preserves styled empty/merged cells on XLSX patch', () => {
+    const file = tempFile('styled-multiline.xlsx')
+    writeTableToFile(
+      createUnifiedTableIR({
+        adapterKind: 'calc',
+        tableId: 'Summary',
+        headers: ['Item', 'Note'],
+        rows: [
+          ['Widget', 'placeholder'],
+          ['Merged Footer', null],
+        ],
+      }),
+      file,
+    )
+    const entries = readZipBuffer(fs.readFileSync(file))
+    // Simulate LibreOffice Calc XML: numeric entity &#10; + literal &amp;#10; + styled merged empty slave cell B3
+    entries['xl/worksheets/sheet1.xml'] = Buffer.from(
+      entries['xl/worksheets/sheet1.xml']!
+        .toString('utf8')
+        .replace(
+          '<t>placeholder</t>',
+          '<t>line1&#10;line2&#x0A;&amp;#10;</t>',
+        )
+        .replace(
+          '<row r="3"><c r="A3" t="inlineStr"><is><t>Merged Footer</t></is></c></row>',
+          '<row r="3"><c r="A3" s="4" t="inlineStr"><is><t>Merged Footer</t></is></c><c r="B3" s="4"/></row>',
+        )
+        .replace('</worksheet>', '<mergeCells count="1"><mergeCell ref="A3:B3"/></mergeCells></worksheet>'),
+    )
+    fs.writeFileSync(file, createZipBuffer(entries))
+
+    const loaded = readTableFromFile(file)
+    expect(loaded.cells.find(cell => cell.row === 0 && cell.col === 1)?.raw).toBe('line1\nline2\n&#10;')
+
+    const patched = planTableIrPatch(loaded, [{ op: 'set-cell', row: 0, col: 0, value: 'Gadget' }]).previewIr
+    writeTableToFile(patched, file)
+
+    const patchedSheet = readZipBuffer(fs.readFileSync(file))['xl/worksheets/sheet1.xml']!.toString('utf8')
+    expect(patchedSheet).toContain('<c r="A3" s="4"')
+    expect(patchedSheet).toContain('<c r="B3" s="4"/>')
+    expect(patchedSheet).toContain('<mergeCells count="1"><mergeCell ref="A3:B3"/></mergeCells>')
+  })
+
+  it('strips UTF-8 BOM from CSV headers and preserves BOM + CRLF line endings on roundtrip', () => {
+    const file = tempFile('bom-crlf.csv')
+    fs.writeFileSync(file, '\uFEFFid,note\r\n1,"hello\r\nworld"\r\n', 'utf8')
+
+    const table = readTableFromFile(file)
+    expect(table.columns.map(c => c.header)).toEqual(['id', 'note'])
+    expect(table.cells.find(cell => cell.row === 0 && cell.col === 1)?.raw).toBe('hello\nworld')
+
+    const out = tempFile('bom-crlf-out.csv')
+    const patched = planTableIrPatch(table, [{ op: 'set-cell', row: 0, col: 1, value: 'updated\nline' }]).previewIr
+    writeTableToFile(patched, out)
+    const rawOut = fs.readFileSync(out, 'utf8')
+    expect(rawOut.startsWith('\uFEFFid,note\r\n')).toBe(true)
+    expect(rawOut.endsWith('\r\n')).toBe(true)
+    const reopened = readTableFromFile(out)
+    expect(reopened.columns.map(c => c.header)).toEqual(['id', 'note'])
+    expect(reopened.cells.find(cell => cell.row === 0 && cell.col === 1)?.raw).toBe('updated\nline')
+  })
 })
