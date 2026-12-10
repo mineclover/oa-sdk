@@ -68,6 +68,9 @@ pnpm run demo:docs-notes:xlsx -- \
    - `.xlsx`: `pnpm run demo:docs-notes:gateway -- --xlsx <XLSX_PATH> --database-path <DB_PATH>`
    - Live Google Sheets: `pnpm run demo:docs-notes:gateway -- --spreadsheet-id <SPREADSHEET_ID> --database-path <DB_PATH>`
    - Automatically detects modified statuses, blank/`AUTO`/`NEW`/`자동`/`신규` PK rows (issuing keys + creating `.md`/Google Docs), and rejects polluted positional keys (`EP01-SLOT02-NOTE`) into `BLOCKED` ledger rows without creating artifacts.
+3. **Interactive Authoring Workbench (`/studio/author` + `/api/author/*`)**:
+   - Launch with `pnpm run demo:docs-notes:author -- --database-path <DB_PATH> --spreadsheet-id <SPREADSHEET_ID>`.
+   - Provides browser Markdown authoring, `@keyRule` auto-key issuance/hygiene checks, `.md` YAML frontmatter persistence, `.xlsx` export, gateway sync, and 9-gate Verify in one view.
 
 ## Step 5 — Mandatory 9-Gate Verification
 
