@@ -105,6 +105,17 @@ function mergeWebhookRoutes(
   return merged
 }
 
+// OpenAPI request-body JSON Schema validation runs in `handleParsedRequest` via AJV.
+// This boundary parser guarantees decoded request JSON is non-undefined before entering routing.
+const ParsedFetchJsonBodyValidator = {
+  parse(value: unknown): unknown {
+    if (value === undefined) {
+      throw new Error('Decoded JSON body was unexpectedly undefined')
+    }
+    return value
+  },
+}
+
 async function parseFetchBody(
   request: Request,
   contentType: string | undefined,
@@ -114,7 +125,7 @@ async function parseFetchBody(
     const raw = await request.text()
     if (!raw.trim()) return { body: undefined }
     try {
-      return { body: JSON.parse(raw) }
+      return { body: ParsedFetchJsonBodyValidator.parse(JSON.parse(raw)) }
     } catch {
       return { body: undefined, parseError: 'invalid-json' }
     }

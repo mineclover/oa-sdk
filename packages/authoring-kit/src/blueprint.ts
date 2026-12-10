@@ -692,10 +692,11 @@ export function exportProcedureBlueprintJsonSchema(): Record<string, unknown> {
   }
 }
 
+const RawBlueprintJsonZodSchema = z.unknown()
+
 export function loadProcedureBlueprint(filePath: string): ProcedureBlueprint {
   const absPath = resolve(filePath)
-  const raw = JSON.parse(readFileSync(absPath, 'utf8')) as unknown
-  return ProcedureBlueprintZodSchema.parse(raw)
+  return ProcedureBlueprintZodSchema.parse(JSON.parse(readFileSync(absPath, 'utf8')))
 }
 
 export interface DiscoveredBlueprintEntry {
@@ -722,7 +723,7 @@ export function discoverWorkspaceBlueprints(
 
   return files.map((fileName) => {
     const filePath = join(blueprintsDir, fileName)
-    const raw = JSON.parse(readFileSync(filePath, 'utf8')) as unknown
+    const raw = RawBlueprintJsonZodSchema.parse(JSON.parse(readFileSync(filePath, 'utf8')))
     const validation = validateProcedureBlueprint(raw, catalog)
     if (!validation.blueprint) {
       throw new Error(

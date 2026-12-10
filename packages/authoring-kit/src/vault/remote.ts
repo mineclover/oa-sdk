@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import {
   type Blake3Seal,
   SPEC_VAULT_SYNC_PROTOCOL,
@@ -9,10 +10,49 @@ import {
   type VaultRefKind,
   VaultRefKindZodSchema,
   type VaultRefRecord,
+  VaultRefRecordZodSchema,
   type VaultRemoteKind,
 } from './types.js'
 
 const B3_SEAL_RE = /^b3:[0-9a-f]{64}$/
+const Blake3SealZodSchema = z.string().regex(B3_SEAL_RE)
+
+const VaultHealthResponseZodSchema = z.object({
+  ok: z.boolean(),
+  protocol: z.string(),
+  refs: z.number(),
+})
+
+const VaultRefsListResponseZodSchema = z.object({
+  refs: z.array(VaultRefRecordZodSchema),
+})
+
+const VaultMissingBlobsResponseZodSchema = z.object({
+  missing: z.array(Blake3SealZodSchema),
+})
+
+const VaultAncestorsResponseZodSchema = z.object({
+  ancestors: z.array(Blake3SealZodSchema),
+})
+
+const VaultCasRefResultZodSchema = z.object({
+  ok: z.boolean(),
+  name: z.string().min(1),
+  kind: VaultRefKindZodSchema,
+  previousCommitId: Blake3SealZodSchema.nullable(),
+  commitId: Blake3SealZodSchema,
+  errorCode: z.literal('CAS_MISMATCH').optional(),
+})
+
+const VaultRefUpdateBodyZodSchema = z.object({
+  kind: z.unknown().optional(),
+  commitId: z.unknown().optional(),
+  expectedCommitId: z.unknown().optional(),
+})
+
+const VaultMissingBlobsBodyZodSchema = z.object({
+  digests: z.unknown().optional(),
+})
 
 export class VaultRemoteUnavailableError extends Error {
   readonly code = 'VAULT_REMOTE_UNAVAILABLE'
@@ -192,7 +232,8 @@ export class HttpSpecVaultRemoteTransport implements SpecVaultRemoteTransport {
         `Remote vault health returned HTTP ${res.status}`,
       )
     }
-    return (await res.json()) as { ok: boolean; protocol: string; refs: number }
+    const text = await res.text()
+    return VaultHealthResponseZodSchema.parse(JSON.parse(text))
   }
 
   async listRefs(): Promise<readonly VaultRefRecord[]> {
@@ -200,8 +241,9 @@ export class HttpSpecVaultRemoteTransport implements SpecVaultRemoteTransport {
     if (!res.ok) {
       throw new Error(`Failed to list remote refs: HTTP ${res.status}`)
     }
-    const body = (await res.json()) as { refs: VaultRefRecord[] }
-    return body.refs
+    const text = await res.text()
+    const body = VaultRefsListResponseZodSchema.parse(JSON.parse(text))
+    return body.refs as VaultRefRecord[]
   }
 
   async getRef(name: string): Promise<VaultRefRecord | null> {
@@ -210,7 +252,8 @@ export class HttpSpecVaultRemoteTransport implements SpecVaultRemoteTransport {
     if (!res.ok) {
       throw new Error(`Failed to get remote ref '${name}': HTTP ${res.status}`)
     }
-    return (await res.json()) as VaultRefRecord
+    const text = await res.text()
+    return VaultRefRecordZodSchema.parse(JSON.parse(text)) as VaultRefRecord
   }
 
   async findMissingBlobs(digests: readonly Blake3Seal[]): Promise<readonly Blake3Seal[]> {
@@ -223,8 +266,9 @@ export class HttpSpecVaultRemoteTransport implements SpecVaultRemoteTransport {
     if (!res.ok) {
       throw new Error(`Failed to negotiate missing blobs: HTTP ${res.status}`)
     }
-    const body = (await res.json()) as { missing: Blake3Seal[] }
-    return body.missing
+    const text = await res.text()
+    const body = VaultMissingBlobsResponseZodSchema.parse(JSON.parse(text))
+    return body.missing as Blake3Seal[]
   }
 
   async putBlob(digest: Blake3Seal, bytes: Uint8Array): Promise<void> {
@@ -269,7 +313,8 @@ export class HttpSpecVaultRemoteTransport implements SpecVaultRemoteTransport {
     if (!res.ok) {
       throw new Error(`Failed to fetch commit '${commitId}': HTTP ${res.status}`)
     }
-    return VaultCommitRecordZodSchema.parse(await res.json()) as VaultCommitRecord
+    const text = await res.text()
+    return VaultCommitRecordZodSchema.parse(JSON.parse(text)) as VaultCommitRecord
   }
 
   async getAncestors(commitId: Blake3Seal): Promise<readonly Blake3Seal[]> {
@@ -280,8 +325,9 @@ export class HttpSpecVaultRemoteTransport implements SpecVaultRemoteTransport {
     if (!res.ok) {
       throw new Error(`Failed to fetch ancestors for '${commitId}': HTTP ${res.status}`)
     }
-    const body = (await res.json()) as { ancestors: Blake3Seal[] }
-    return body.ancestors
+    const text = await res.text()
+    const body = VaultAncestorsResponseZodSchema.parse(JSON.parse(text))
+    return body.ancestors as Blake3Seal[]
   }
 
   async updateRefCas(input: {
@@ -300,13 +346,15 @@ export class HttpSpecVaultRemoteTransport implements SpecVaultRemoteTransport {
       }),
     })
     if (res.status === 409) {
-      return (await res.json()) as VaultCasRefResult
+      const text = await res.text()
+      return VaultCasRefResultZodSchema.parse(JSON.parse(text)) as VaultCasRefResult
     }
     if (!res.ok) {
       const msg = await res.text()
       throw new Error(`Failed CAS update on ref '${input.name}': HTTP ${res.status} ${msg}`)
     }
-    return (await res.json()) as VaultCasRefResult
+    const text = await res.text()
+    return VaultCasRefResultZodSchema.parse(JSON.parse(text)) as VaultCasRefResult
   }
 }
 
@@ -372,11 +420,8 @@ export function createSpecVaultHttpHandler(
         }
 
         if (request.method === 'POST') {
-          const body = (await request.json()) as {
-            kind?: unknown
-            commitId?: unknown
-            expectedCommitId?: unknown
-          }
+          const rawBody = await request.text()
+          const body = VaultRefUpdateBodyZodSchema.parse(JSON.parse(rawBody))
           const kind = VaultRefKindZodSchema.parse(body.kind)
           if (typeof body.commitId !== 'string' || !B3_SEAL_RE.test(body.commitId)) {
             return jsonResponse({ error: 'INVALID_COMMIT_ID' }, 400)
@@ -402,7 +447,8 @@ export function createSpecVaultHttpHandler(
       }
 
       if (request.method === 'POST' && pathname === '/v1/vault/objects/missing') {
-        const body = (await request.json()) as { digests?: unknown }
+        const rawBody = await request.text()
+        const body = VaultMissingBlobsBodyZodSchema.parse(JSON.parse(rawBody))
         if (!Array.isArray(body.digests)) {
           return jsonResponse({ error: 'INVALID_DIGESTS_LIST' }, 400)
         }
@@ -458,8 +504,8 @@ export function createSpecVaultHttpHandler(
       }
 
       if (request.method === 'POST' && pathname === '/v1/vault/commits') {
-        const payload = await request.json()
-        const commit = VaultCommitRecordZodSchema.parse(payload) as VaultCommitRecord
+        const rawBody = await request.text()
+        const commit = VaultCommitRecordZodSchema.parse(JSON.parse(rawBody)) as VaultCommitRecord
         await store.putCommit(commit)
         return jsonResponse({ ok: true, commitId: commit.commitId }, 201)
       }

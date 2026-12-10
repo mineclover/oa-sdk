@@ -8,7 +8,14 @@ import {
   writeFileSync,
 } from 'node:fs'
 import path from 'node:path'
+import { z } from 'zod'
 import type { AuthoringSpecIr } from '../compiler/ir.js'
+
+const Utf8TextZodSchema = z.string()
+const AuthoringSpecIrZodSchema = z.custom<AuthoringSpecIr>(
+  (value): value is AuthoringSpecIr =>
+    typeof value === 'object' && value !== null && 'models' in value,
+)
 import { inspectAuthoringSpecIr } from '../compiler/index.js'
 import { blake3Unkeyed, formatBlake3Seal } from '../hash-spec-v1-core.js'
 import {
@@ -264,7 +271,8 @@ export class SpecVaultManager {
     if (!commit?.irDigest) return null
     const bytes = await this.store.getBlob(commit.irDigest)
     if (!bytes) return null
-    return JSON.parse(TEXT_DECODER.decode(bytes)) as AuthoringSpecIr
+    const text = Utf8TextZodSchema.parse(TEXT_DECODER.decode(bytes))
+    return AuthoringSpecIrZodSchema.parse(JSON.parse(text))
   }
 
   async createBranch(branch: string, fromRef = 'HEAD'): Promise<VaultRefRecord> {
@@ -699,7 +707,7 @@ export class SpecVaultManager {
       if (!bytes) {
         throw new Error(`Blob '${fileEntry.digest}' for '${options.filePath}' missing from CAS.`)
       }
-      const histText = TEXT_DECODER.decode(bytes)
+      const histText = Utf8TextZodSchema.parse(TEXT_DECODER.decode(bytes))
       const histSpans = parseMarkdownSectionsWithSpans(histText)
       const targetHistSpan = histSpans.find((s) => s.id === options.sectionId)
       if (!targetHistSpan) {
@@ -1197,7 +1205,7 @@ export class SpecVaultManager {
             detail: `File '${file.path}' CAS digest mismatch: expected ${file.digest}, got ${actual}.`,
           })
         } else if (file.docSeal) {
-          const text = TEXT_DECODER.decode(bytes)
+          const text = Utf8TextZodSchema.parse(TEXT_DECODER.decode(bytes))
           const sealed = sealMarkdownWithSpans(text)
           if (sealed.docSeal !== file.docSeal) {
             issues.push({

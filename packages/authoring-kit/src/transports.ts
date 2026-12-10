@@ -14,6 +14,19 @@
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve } from 'node:path'
+import { z } from 'zod'
+
+const JsonPayloadZodSchema = z.unknown()
+const JsonRpcMessageZodSchema = z.record(z.string(), z.unknown())
+const SseChunkTextZodSchema = z.string()
+
+function extractStringErrorField(value: unknown): string | undefined {
+  if (value !== null && typeof value === 'object' && 'error' in value) {
+    const err = (value as { error?: unknown }).error
+    return typeof err === 'string' ? err : undefined
+  }
+  return undefined
+}
 
 export const DEFAULT_NOVEL_ENGINE_ROOT =
   process.env.NOVEL_ENGINE_ROOT ?? '/Users/junwoobang/workflow/writing-workspace/novel-engine-ts'
@@ -259,7 +272,7 @@ function tryParseJsonFromStdout<T>(stdout: string): T | undefined {
   if (!trimmed) return undefined
   if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
     try {
-      return JSON.parse(trimmed) as T
+      return JsonPayloadZodSchema.parse(JSON.parse(trimmed)) as T
     } catch {
       // fall through
     }
@@ -268,7 +281,9 @@ function tryParseJsonFromStdout<T>(stdout: string): T | undefined {
   const lastBrace = trimmed.lastIndexOf('}')
   if (firstBrace >= 0 && lastBrace > firstBrace) {
     try {
-      return JSON.parse(trimmed.slice(firstBrace, lastBrace + 1)) as T
+      return JsonPayloadZodSchema.parse(
+        JSON.parse(trimmed.slice(firstBrace, lastBrace + 1)),
+      ) as T
     } catch {
       return undefined
     }
@@ -490,7 +505,7 @@ export async function executeStdioMcpTool<
         if (!line) continue
         let msg: Record<string, unknown>
         try {
-          msg = JSON.parse(line) as Record<string, unknown>
+          msg = JsonRpcMessageZodSchema.parse(JSON.parse(line))
         } catch {
           continue
         }
@@ -541,6 +556,7 @@ export async function executeStdioMcpTool<
             Boolean(result.isError) ||
             (parsedData !== undefined && (parsedData as { ok?: unknown }).ok === false)
 
+          const parsedErrorText = extractStringErrorField(parsedData)
           finish({
             ok: !toolReportedFailure,
             server: params.server,
@@ -548,8 +564,8 @@ export async function executeStdioMcpTool<
             isError: toolReportedFailure,
             ...(parsedData !== undefined ? { data: parsedData } : {}),
             ...(rawText !== undefined ? { rawText } : {}),
-            ...(toolReportedFailure && parsedData && typeof (parsedData as unknown as { error?: unknown }).error === 'string'
-              ? { error: String((parsedData as unknown as { error: string }).error) }
+            ...(toolReportedFailure && parsedErrorText !== undefined
+              ? { error: parsedErrorText }
               : toolReportedFailure && rawText
                 ? { error: rawText.slice(0, 400) }
                 : {}),
@@ -699,7 +715,7 @@ export async function relayMeetingDashboardSse(params: {
     while (true) {
       const { done, value } = await reader.read()
       if (done) break
-      buffer += decoder.decode(value, { stream: true })
+      buffer += SseChunkTextZodSchema.parse(decoder.decode(value, { stream: true }))
       const frames = buffer.split('\n\n')
       buffer = frames.pop() ?? ''
 
@@ -712,7 +728,7 @@ export async function relayMeetingDashboardSse(params: {
         const joined = dataLines.join('\n')
         let parsed: unknown = joined
         try {
-          parsed = JSON.parse(joined)
+          parsed = JsonPayloadZodSchema.parse(JSON.parse(joined))
         } catch {
           // keep raw string
         }

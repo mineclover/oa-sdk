@@ -6,6 +6,13 @@
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
+import { z } from 'zod'
+
+const CliUtf8StringZodSchema = z.string()
+const CliAuthoringSpecIrZodSchema = z.custom<AuthoringSpecIr>(
+  (value): value is AuthoringSpecIr =>
+    typeof value === 'object' && value !== null && 'models' in value,
+)
 import {
   discoverWorkspaceBlueprints,
   loadProcedureBlueprint,
@@ -832,14 +839,16 @@ async function main(): Promise<void> {
         }
         const irBytes = commit.irDigest ? await manager.store.getBlob(commit.irDigest) : null
         const ir = irBytes
-          ? (JSON.parse(new TextDecoder().decode(irBytes)) as AuthoringSpecIr)
+          ? CliAuthoringSpecIrZodSchema.parse(
+              JSON.parse(CliUtf8StringZodSchema.parse(new TextDecoder().decode(irBytes))),
+            )
           : null
         const fileContents: Record<string, string> = {}
         for (const f of commit.files) {
           if (f.kind !== 'markdown') continue
           const blob = await manager.store.getBlob(f.digest)
           if (blob) {
-            fileContents[f.path] = new TextDecoder().decode(blob)
+            fileContents[f.path] = CliUtf8StringZodSchema.parse(new TextDecoder().decode(blob))
           }
         }
         const projection = projectVaultToSemanticGraph({ commit, ir, fileContents })

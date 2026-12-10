@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import type { AuthoringSpecIr } from '../compiler/ir.js'
 import { assertSafeVaultRelPath } from './canonical.js'
 import { createSpecVaultHttpHandler } from './remote.js'
@@ -26,6 +27,7 @@ import {
 
 const TEXT_ENCODER = new TextEncoder()
 const VALID_VAULT_KEY_RE = /^[A-Za-z0-9._-]{1,128}$/
+const ParentsSealListZodSchema = z.array(z.string().regex(/^b3:[0-9a-f]{64}$/))
 
 /**
  * 3-runtime portable `SpecVaultStore` built over `VaultSqliteDatabase` + `VaultBlobStoragePort`
@@ -255,7 +257,9 @@ export class PortableSqliteSpecVaultStore implements SpecVaultStore {
       if (!row) continue
       visited.add(current)
       order.push(current)
-      const parents = JSON.parse(row.parents_json) as Blake3Seal[]
+      const parents = ParentsSealListZodSchema.parse(
+        JSON.parse(row.parents_json),
+      ) as Blake3Seal[]
       for (const parent of parents) {
         if (!visited.has(parent)) {
           queue.push(parent)

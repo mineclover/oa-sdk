@@ -265,7 +265,7 @@ export class PromptPackRegistry {
     const loaded: PromptPack[] = []
     for (const fileName of files) {
       const abs = join(promptsDir, fileName)
-      const parsed = JSON.parse(readFileSync(abs, 'utf8')) as unknown
+      const parsed = PromptPackZodSchema.parse(JSON.parse(readFileSync(abs, 'utf8')))
       loaded.push(this.register(parsed))
     }
     return loaded

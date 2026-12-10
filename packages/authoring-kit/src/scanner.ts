@@ -9,6 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import path from 'node:path'
+import { z } from 'zod'
 import { blake3Unkeyed, formatBlake3Seal } from './hash-spec-v1-core.js'
 import {
   classifyVaultFileKind,
@@ -39,6 +40,7 @@ import type { VaultFileEntry } from './vault/types.js'
 export * from './scanner-core.js'
 
 const TEXT_DECODER = new TextDecoder()
+const Utf8TextZodSchema = z.string()
 
 export interface ScanWorkspaceOptions {
   readonly workspaceDir: string
@@ -76,8 +78,7 @@ function loadScanCache(cachePath: string | undefined): Record<string, WorkspaceS
     return {}
   }
   try {
-    const raw = JSON.parse(readFileSync(cachePath, 'utf8')) as unknown
-    const parsed = WorkspaceScanCacheZodSchema.safeParse(raw)
+    const parsed = WorkspaceScanCacheZodSchema.safeParse(JSON.parse(readFileSync(cachePath, 'utf8')))
     if (!parsed.success) {
       return {}
     }
@@ -215,7 +216,7 @@ export function scanWorkspace(options: ScanWorkspaceOptions): ScanWorkspaceResul
       } else {
         cacheMisses += 1
         if (kind === 'markdown') {
-          const sealed = sealMarkdownWithSpans(TEXT_DECODER.decode(bytes))
+          const sealed = sealMarkdownWithSpans(Utf8TextZodSchema.parse(TEXT_DECODER.decode(bytes)))
           entry = {
             path: rel,
             kind,
@@ -242,7 +243,7 @@ export function scanWorkspace(options: ScanWorkspaceOptions): ScanWorkspaceResul
       const digest = formatBlake3Seal(blake3Unkeyed(bytes))
       const kind = classifyVaultFileKind(rel)
       if (kind === 'markdown') {
-        const sealed = sealMarkdownWithSpans(TEXT_DECODER.decode(bytes))
+        const sealed = sealMarkdownWithSpans(Utf8TextZodSchema.parse(TEXT_DECODER.decode(bytes)))
         entry = {
           path: rel,
           kind,
@@ -413,6 +414,7 @@ export function saveScanManifest(filePath: string, manifest: WorkspaceScanManife
 }
 
 export function loadScanManifest(filePath: string): WorkspaceScanManifest {
-  const raw = JSON.parse(readFileSync(path.resolve(filePath), 'utf8')) as unknown
-  return WorkspaceScanManifestZodSchema.parse(raw) as WorkspaceScanManifest
+  return WorkspaceScanManifestZodSchema.parse(
+    JSON.parse(readFileSync(path.resolve(filePath), 'utf8')),
+  ) as WorkspaceScanManifest
 }

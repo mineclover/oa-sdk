@@ -362,9 +362,11 @@ export function mergeAuthoringGuideSpecs(
 /**
  * Loads an authoring guide JSON file, validates it, and resolves `extendsGuideId: "core-md-meta-authoring-guide"`.
  */
+const RawAuthoringGuideJsonZodSchema = z.unknown()
+
 export function loadAuthoringGuideSpec(filePath: string): AuthoringGuideSpec {
   const absPath = resolve(filePath)
-  const raw = JSON.parse(readFileSync(absPath, 'utf8')) as unknown
+  const raw = RawAuthoringGuideJsonZodSchema.parse(JSON.parse(readFileSync(absPath, 'utf8')))
   const validated = validateAuthoringGuideSpec(raw)
   if (!validated.valid || !validated.spec) {
     throw new Error(

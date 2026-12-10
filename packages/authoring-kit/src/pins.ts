@@ -12,6 +12,38 @@
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { z } from 'zod'
+
+const MdMetaRegistryPinFileZodSchema = z.object({
+  format: z.string().optional(),
+  entries: z
+    .array(
+      z.object({
+        id: z.string().optional(),
+        file: z.string().optional(),
+        sha256: z.string().optional(),
+        bytes: z.number().optional(),
+      }),
+    )
+    .optional(),
+})
+
+const GoogleToolsVendorPinFileZodSchema = z.object({
+  format: z.string().optional(),
+  sourceRepo: z.string().optional(),
+  sourceCommit: z.string().optional(),
+  shortCommit: z.string().optional(),
+  bundleDir: z.string().optional(),
+  files: z
+    .array(
+      z.object({
+        path: z.string().optional(),
+        sha256: z.string().optional(),
+        bytes: z.number().optional(),
+      }),
+    )
+    .optional(),
+})
 
 import {
   blake3Unkeyed,
@@ -124,15 +156,7 @@ export function verifyMdMetaRegistryPins(registryPath: string): MdMetaRegistryPi
   }
 
   const schemasDir = dirname(absRegistry)
-  const parsed = JSON.parse(readFileSync(absRegistry, 'utf8')) as {
-    format?: string
-    entries?: readonly {
-      id?: string
-      file?: string
-      sha256?: string
-      bytes?: number
-    }[]
-  }
+  const parsed = MdMetaRegistryPinFileZodSchema.parse(JSON.parse(readFileSync(absRegistry, 'utf8')))
 
   const entries = parsed.entries ?? []
   const missingFiles: string[] = []
@@ -218,14 +242,7 @@ export function verifyGoogleToolsVendorPin(
     }
   }
 
-  const parsed = JSON.parse(readFileSync(absPin, 'utf8')) as {
-    format?: string
-    sourceRepo?: string
-    sourceCommit?: string
-    shortCommit?: string
-    bundleDir?: string
-    files?: readonly { path?: string; sha256?: string; bytes?: number }[]
-  }
+  const parsed = GoogleToolsVendorPinFileZodSchema.parse(JSON.parse(readFileSync(absPin, 'utf8')))
 
   const repoRoot = repoRootOverride
     ? resolve(repoRootOverride)

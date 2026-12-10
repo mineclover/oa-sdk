@@ -169,8 +169,9 @@ function loadOptionalRecipesMeta(options: {
 }): TspRecipeMetaConfig | undefined {
   if (options.recipesMeta) return options.recipesMeta
   if (!options.recipesMetaPath) return undefined
-  const raw = JSON.parse(readFileSync(resolve(options.recipesMetaPath), 'utf8')) as unknown
-  return TspRecipeMetaConfigZodSchema.parse(raw)
+  return TspRecipeMetaConfigZodSchema.parse(
+    JSON.parse(readFileSync(resolve(options.recipesMetaPath), 'utf8')),
+  )
 }
 
 function computeManifestSeal(seals: Readonly<Record<string, `b3:${string}`>>): `b3:${string}` {

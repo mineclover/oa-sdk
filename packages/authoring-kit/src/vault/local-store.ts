@@ -11,7 +11,18 @@ import {
   writeFileSync,
 } from 'node:fs'
 import path from 'node:path'
-import type { DatabaseSync as NodeDatabaseSync } from 'node:sqlite'
+import type { DatabaseSync as NodeDatabaseSync, SQLInputValue } from 'node:sqlite'
+import { z } from 'zod'
+
+const ParentsSealListZodSchema = z.array(z.string().regex(/^b3:[0-9a-f]{64}$/))
+
+function toNodeSqlInputs(params: readonly VaultSqlitePrimitive[]): SQLInputValue[] {
+  return params.map((value): SQLInputValue => {
+    if (value === undefined) return null
+    if (typeof value === 'boolean') return value ? 1 : 0
+    return value
+  })
+}
 
 const nodeRequire = createRequire(import.meta.url)
 const { DatabaseSync } = nodeRequire('node:sqlite') as {
@@ -65,13 +76,13 @@ export class NodeVaultSqliteDatabase implements VaultSqliteDatabase {
     const stmt = this.db.prepare(sql)
     return {
       all(...params: TParams): TRow[] {
-        return stmt.all(...(params as unknown as never[])) as TRow[]
+        return stmt.all(...toNodeSqlInputs(params)) as TRow[]
       },
       get(...params: TParams): TRow | undefined {
-        return stmt.get(...(params as unknown as never[])) as TRow | undefined
+        return stmt.get(...toNodeSqlInputs(params)) as TRow | undefined
       },
       run(...params: TParams): VaultSqliteRunResult {
-        const res = stmt.run(...(params as unknown as never[]))
+        const res = stmt.run(...toNodeSqlInputs(params))
         return {
           changes: Number(res.changes),
           lastInsertRowid: res.lastInsertRowid,
@@ -478,7 +489,9 @@ export class LocalSpecVaultStore implements SpecVaultStore {
       if (!row) continue
       visited.add(current)
       order.push(current)
-      const parents = JSON.parse(row.parents_json) as Blake3Seal[]
+      const parents = ParentsSealListZodSchema.parse(
+        JSON.parse(row.parents_json),
+      ) as Blake3Seal[]
       for (const parent of parents) {
         if (!visited.has(parent)) {
           queue.push(parent)
