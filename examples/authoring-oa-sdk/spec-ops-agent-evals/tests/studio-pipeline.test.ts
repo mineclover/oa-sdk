@@ -578,12 +578,41 @@ describe('Spec-Ops Mastra + Vercel AI SDK v7 Studio Pipeline', () => {
 
       const htmlRes = await fetch(`${srv.baseUrl}/`)
       expect(htmlRes.status).toBe(200)
+      expect(htmlRes.headers.get('x-content-type-options')).toBe('nosniff')
+      expect(htmlRes.headers.get('x-frame-options')).toBe('DENY')
+      expect(htmlRes.headers.get('cache-control')).toBe('no-store')
       const html = await htmlRes.text()
       expect(html).toContain('SQLite Run Recovery')
       expect(html).toContain('/api/studio/agents')
       expect(html).toContain('/api/studio/procedures/runs/')
+      expect(html).toContain('res.procedures')
+      expect(html).toContain("evt.type === 'data-procedure'")
+      expect(html).toContain('btnCancelStream')
+      expect(html).toContain('btnCopyPreview')
+      expect(html).not.toMatch(/innerHTML\s*=\s*['"][^'"]*\+\s*String\(err\)/)
       expect(html).toContain('storageBadge')
       expect(html).toContain('vaultBadge')
+
+      // Hardening: malformed JSON, invalid URI escape, and out-of-workspace path overrides return 400
+      const badJsonRes = await fetch(`${srv.baseUrl}/api/studio/author/stream`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{invalid-json',
+      })
+      expect(badJsonRes.status).toBe(400)
+
+      const badUriRes = await fetch(`${srv.baseUrl}/api/studio/runs/%E0%A4%A`)
+      expect(badUriRes.status).toBe(400)
+
+      const escapeAgentsRes = await fetch(
+        `${srv.baseUrl}/api/studio/agents?catalogDir=${encodeURIComponent('/etc')}`,
+      )
+      expect(escapeAgentsRes.status).toBe(400)
+
+      const escapePinsRes = await fetch(
+        `${srv.baseUrl}/api/studio/pins?registryPath=${encodeURIComponent('/etc/passwd')}`,
+      )
+      expect(escapePinsRes.status).toBe(400)
     } finally {
       await srv.close()
     }

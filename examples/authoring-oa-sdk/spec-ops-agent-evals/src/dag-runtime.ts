@@ -452,6 +452,7 @@ export class ProcedureDagRuntime {
   private readonly vaultBranch?: string
   private readonly vaultTspEntrypoint?: string
   private readonly runs = new Map<string, ManagedProcedureDagRun>()
+  private readonly resumingRunIds = new Set<string>()
 
   constructor(config: ProcedureDagRuntimeConfig = {}) {
     this.env = config.env
@@ -547,6 +548,10 @@ export class ProcedureDagRuntime {
     const persisted = await this.studioStorage.getRun(runId)
     if (!persisted || persisted.runKind !== 'procedure-dag') return undefined
     return this.persistedToManagedDagRun(persisted)
+  }
+
+  listLiveDagRuns(): readonly ManagedProcedureDagRun[] {
+    return [...this.runs.values()]
   }
 
   async listDagRunsAsync(): Promise<readonly ManagedProcedureDagRun[]> {
@@ -905,6 +910,22 @@ export class ProcedureDagRuntime {
     resumeData: ProcedureStageResumeInput,
     serviceOverrides?: ResumeProcedureDagServiceOverrides,
   ): Promise<ManagedProcedureDagRun> {
+    if (this.resumingRunIds.has(runId)) {
+      throw new Error(`DAG run '${runId}' is in status 'resuming', expected 'suspended'.`)
+    }
+    this.resumingRunIds.add(runId)
+    try {
+      return await this.resumeProcedureDagInternal(runId, resumeData, serviceOverrides)
+    } finally {
+      this.resumingRunIds.delete(runId)
+    }
+  }
+
+  private async resumeProcedureDagInternal(
+    runId: string,
+    resumeData: ProcedureStageResumeInput,
+    serviceOverrides?: ResumeProcedureDagServiceOverrides,
+  ): Promise<ManagedProcedureDagRun> {
     let managed = this.runs.get(runId)
     let persistedContext: Record<string, unknown> | undefined
 
@@ -917,6 +938,16 @@ export class ProcedureDagRuntime {
         throw new Error(
           `DAG run '${runId}' is in status '${persisted.status}', expected 'suspended'.`,
         )
+      }
+      if (persisted.stagedDir && !existsSync(persisted.stagedDir)) {
+        const staleMsg = `Staged workspace directory for DAG run '${runId}' no longer exists (${persisted.stagedDir}).`
+        await this.studioStorage.upsertRun({
+          ...persisted,
+          status: 'failed',
+          error: staleMsg,
+          updatedAt: new Date().toISOString(),
+        })
+        throw new Error(staleMsg)
       }
       persistedContext = (persisted.contextSnapshot ?? {}) as Record<string, unknown>
       const targetWorkspaceDir =

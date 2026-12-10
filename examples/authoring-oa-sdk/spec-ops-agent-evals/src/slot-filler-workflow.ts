@@ -568,6 +568,7 @@ export class SlotFillingProcedureRuntime {
   private studioStorage?: StudioStorageBackend
   private mastra: Mastra
   private readonly runs = new Map<string, ManagedProcedureRun>()
+  private readonly resumingRunIds = new Set<string>()
 
   constructor(config: SlotFillingRuntimeConfig = {}) {
     this.env = config.env
@@ -706,6 +707,10 @@ export class SlotFillingProcedureRuntime {
     const persisted = await this.studioStorage.getRun(runId)
     if (!persisted || persisted.runKind !== 'procedure-stage') return undefined
     return this.persistedToManagedRun(persisted)
+  }
+
+  listLiveRuns(): readonly ManagedProcedureRun[] {
+    return [...this.runs.values()]
   }
 
   async listRunsAsync(): Promise<readonly ManagedProcedureRun[]> {
@@ -969,6 +974,21 @@ export class SlotFillingProcedureRuntime {
     runId: string,
     resumeData: ProcedureStageResumeInput,
   ): Promise<ManagedProcedureRun> {
+    if (this.resumingRunIds.has(runId)) {
+      throw new Error(`Run '${runId}' is in status 'resuming', expected 'suspended'.`)
+    }
+    this.resumingRunIds.add(runId)
+    try {
+      return await this.resumeStageRunInternal(runId, resumeData)
+    } finally {
+      this.resumingRunIds.delete(runId)
+    }
+  }
+
+  private async resumeStageRunInternal(
+    runId: string,
+    resumeData: ProcedureStageResumeInput,
+  ): Promise<ManagedProcedureRun> {
     let managed = this.runs.get(runId)
     let persistedContext: Record<string, unknown> | undefined
 
@@ -981,6 +1001,16 @@ export class SlotFillingProcedureRuntime {
         throw new Error(
           `Run '${runId}' is in status '${persisted.status}', expected 'suspended'.`,
         )
+      }
+      if (persisted.stagedDir && !existsSync(persisted.stagedDir)) {
+        const staleMsg = `Staged workspace directory for procedure run '${runId}' no longer exists (${persisted.stagedDir}).`
+        await this.studioStorage.upsertRun({
+          ...persisted,
+          status: 'failed',
+          error: staleMsg,
+          updatedAt: new Date().toISOString(),
+        })
+        throw new Error(staleMsg)
       }
       persistedContext = (persisted.contextSnapshot ?? {}) as Record<string, unknown>
       const targetWorkspaceDir =

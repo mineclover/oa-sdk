@@ -189,11 +189,15 @@ export function createStudioStorage(
   let closed = false
 
   const openCompanionDb = (): DatabaseSync => {
+    if (closed) {
+      throw new Error(`StudioStorageBackend (${absPath}) is already closed.`)
+    }
     if (db) return db
     const opened = new DatabaseSync(companionDbPath)
     opened.exec(`
-      PRAGMA journal_mode=WAL;
       PRAGMA busy_timeout=5000;
+      PRAGMA journal_mode=WAL;
+      PRAGMA synchronous=NORMAL;
       CREATE TABLE IF NOT EXISTS studio_runs (
         run_id TEXT PRIMARY KEY,
         run_kind TEXT NOT NULL,
@@ -229,11 +233,20 @@ export function createStudioStorage(
     }
     if (!initPromise) {
       initPromise = (async () => {
-        await mastraStore.init()
-        openCompanionDb()
+        try {
+          await mastraStore.init()
+          if (closed) return
+          openCompanionDb()
+        } catch (err) {
+          initPromise = null
+          throw err
+        }
       })()
     }
     await initPromise
+    if (closed) {
+      throw new Error(`StudioStorageBackend (${absPath}) is already closed.`)
+    }
     return openCompanionDb()
   }
 
@@ -335,6 +348,9 @@ export function createStudioStorage(
     async close() {
       if (closed) return
       closed = true
+      if (initPromise) {
+        await initPromise.catch(() => {})
+      }
       if (db) {
         db.close()
         db = null

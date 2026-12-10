@@ -8,7 +8,7 @@
  */
 
 import { randomUUID } from 'node:crypto'
-import { rmSync } from 'node:fs'
+import { existsSync, rmSync } from 'node:fs'
 import { Mastra } from '@mastra/core'
 import { InMemoryStore } from '@mastra/core/storage'
 import { stageIsolatedWorkspace, type AuthoringBenchTask } from '../../spec-ops/authoring-bench.js'
@@ -96,6 +96,7 @@ export class SpecOpsStudioRuntime {
   private readonly authorContexts = new Map<string, AuthorExecutionContext>()
   private readonly recipeContexts = new Map<string, RecipeExecutionContext>()
   private readonly runs = new Map<string, ManagedRunRecord>()
+  private readonly resumingRunIds = new Set<string>()
 
   constructor(config: SpecOpsStudioConfig = {}) {
     this.env = config.env
@@ -762,6 +763,21 @@ export class SpecOpsStudioRuntime {
     runId: string,
     resumeData: ResumeStudioRunInput,
   ): Promise<ManagedStudioRunSummary> {
+    if (this.resumingRunIds.has(runId)) {
+      throw new Error(`Run ${runId} is not suspended (status=resuming)`)
+    }
+    this.resumingRunIds.add(runId)
+    try {
+      return await this.resumeRunInternal(runId, resumeData)
+    } finally {
+      this.resumingRunIds.delete(runId)
+    }
+  }
+
+  private async resumeRunInternal(
+    runId: string,
+    resumeData: ResumeStudioRunInput,
+  ): Promise<ManagedStudioRunSummary> {
     let record = this.runs.get(runId)
     let persistedWorkspace: string | undefined
 
@@ -777,6 +793,18 @@ export class SpecOpsStudioRuntime {
         const snap = (persisted.contextSnapshot ?? {}) as Record<string, unknown>
 
         if (persisted.runKind === 'author') {
+          const stagedSpecOpsDir =
+            (snap.stagedSpecOpsDir as string | undefined) ?? persisted.stagedDir ?? ''
+          if (!stagedSpecOpsDir || !existsSync(stagedSpecOpsDir)) {
+            const staleMsg = `Staged workspace directory for run '${runId}' no longer exists (${stagedSpecOpsDir || '<unset>'}).`
+            await this.studioStorage.upsertRun({
+              ...persisted,
+              status: 'failed',
+              error: staleMsg,
+              updatedAt: new Date().toISOString(),
+            })
+            throw new Error(staleMsg)
+          }
           const taskSnap = snap.task as {
             id: string
             title: string
@@ -806,8 +834,7 @@ export class SpecOpsStudioRuntime {
             primaryModel: (snap.primaryModel as string | undefined) ?? 'gpt-6-luna',
             messages: [],
             tempRoot: (snap.tempRoot as string | undefined) ?? persisted.tempRoot ?? '',
-            stagedSpecOpsDir:
-              (snap.stagedSpecOpsDir as string | undefined) ?? persisted.stagedDir ?? '',
+            stagedSpecOpsDir,
             ...(typeof snap.targetCommitDir === 'string'
               ? { targetCommitDir: snap.targetCommitDir }
               : {}),
@@ -833,6 +860,16 @@ export class SpecOpsStudioRuntime {
           const stagedSpecOpsDir =
             (snap.stagedSpecOpsDir as string | undefined) ?? persisted.stagedDir ?? ''
           const tempRoot = (snap.tempRoot as string | undefined) ?? persisted.tempRoot ?? ''
+          if (!stagedSpecOpsDir || !existsSync(stagedSpecOpsDir)) {
+            const staleMsg = `Staged workspace directory for recipe run '${runId}' no longer exists (${stagedSpecOpsDir || '<unset>'}).`
+            await this.studioStorage.upsertRun({
+              ...persisted,
+              status: 'failed',
+              error: staleMsg,
+              updatedAt: new Date().toISOString(),
+            })
+            throw new Error(staleMsg)
+          }
           const catalog = inspectWorkspaceRecipes(stagedSpecOpsDir)
           const ctx: RecipeExecutionContext = {
             runKind: 'recipe',
@@ -902,10 +939,32 @@ export class SpecOpsStudioRuntime {
         ? 'editorial_approval'
         : 'approve_recipe_registration'
 
-    const resumed = await record.mastraRun.resume({
-      step: stepId,
-      resumeData,
-    })
+    let resumed: Awaited<ReturnType<NonNullable<ManagedRunRecord['mastraRun']>['resume']>>
+    try {
+      resumed = await record.mastraRun.resume({
+        step: stepId,
+        resumeData,
+      })
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : String(err)
+      record.summary = {
+        ...record.summary,
+        status: 'failed',
+        error: errMsg,
+      }
+      await this.studioStorage?.upsertRun({
+        runId,
+        runKind: record.summary.runKind,
+        status: 'failed',
+        workspace: workspaceForRecord,
+        targetId: record.summary.targetId,
+        workflowId: record.summary.runKind === 'author' ? 'authorDocument' : 'createRecipe',
+        error: errMsg,
+        createdAt: record.summary.createdAt,
+        updatedAt: new Date().toISOString(),
+      })
+      throw err
+    }
 
     const resultObj = resumed.result as
       | {
@@ -917,7 +976,7 @@ export class SpecOpsStudioRuntime {
 
     record.summary = {
       ...record.summary,
-      status: approved ? 'completed' : 'rejected',
+      status: resumed.status === 'failed' ? 'failed' : approved ? 'completed' : 'rejected',
       committedFiles: resultObj?.committedFiles ?? [],
       finalResult: resumed.result,
       ...(resumed.status === 'failed' && resumed.error

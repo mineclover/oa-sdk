@@ -5,7 +5,7 @@
 
 import { existsSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
-import { basename, dirname, join, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { MastraCompositeStore } from '@mastra/core/storage'
 import { createUIMessageStream, createUIMessageStreamResponse, type UIMessage } from 'ai'
@@ -149,12 +149,45 @@ const ProcedureDagRunStreamRequestZodSchema = z.object({
   commitToTarget: z.boolean().optional(),
 })
 
+const STUDIO_SECURITY_HEADERS: Readonly<Record<string, string>> = {
+  'x-content-type-options': 'nosniff',
+  'x-frame-options': 'DENY',
+  'referrer-policy': 'no-referrer',
+  'cache-control': 'no-store',
+}
+
+const MAX_STUDIO_BODY_BYTES = 4 * 1024 * 1024
+
+class StudioPayloadTooLargeError extends Error {
+  constructor(limitBytes: number) {
+    super(`Request body exceeds ${limitBytes} bytes limit`)
+    this.name = 'StudioPayloadTooLargeError'
+  }
+}
+
+function formatUrlHost(host: string): string {
+  return host.includes(':') && !host.startsWith('[') ? `[${host}]` : host
+}
+
+function isPathInsideAnyRoot(targetPath: string, allowedRoots: readonly string[]): boolean {
+  const absTarget = resolve(targetPath)
+  for (const root of allowedRoots) {
+    if (!root) continue
+    const absRoot = resolve(root)
+    const rel = relative(absRoot, absTarget)
+    if (rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))) {
+      return true
+    }
+  }
+  return false
+}
+
 function jsonResponse(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data, null, 2), {
     status,
     headers: {
       'content-type': 'application/json; charset=utf-8',
-      'cache-control': 'no-store',
+      ...STUDIO_SECURITY_HEADERS,
     },
   })
 }
@@ -218,6 +251,7 @@ function forwardProcedureEventToUiWriter(
   writer: { write: (chunk: unknown) => void },
   event: ProcedureStreamEvent,
   textPartId: string,
+  runKind: 'procedure-dag' | 'procedure-stage' = 'procedure-stage',
 ): void {
   writer.write({ type: 'data-procedure', data: event })
   switch (event.type) {
@@ -268,7 +302,7 @@ function forwardProcedureEventToUiWriter(
         type: 'data-suspend',
         data: {
           runId: event.payload.runId,
-          runKind: 'procedure-stage',
+          runKind,
           suspendPayload: event.payload,
         },
       })
@@ -349,7 +383,10 @@ export function createStudioFetchHandler(
   const ensureStudioStorageInit = async (): Promise<StudioStorageBackend | undefined> => {
     if (!studioStorage) return undefined
     if (!studioStorageInitPromise) {
-      studioStorageInitPromise = studioStorage.init()
+      studioStorageInitPromise = studioStorage.init().catch((err) => {
+        studioStorageInitPromise = undefined
+        throw err
+      })
     }
     await studioStorageInitPromise
     return studioStorage
@@ -361,10 +398,15 @@ export function createStudioFetchHandler(
     if (cachedVault) return cachedVault
     if (!options?.vaultDir) return undefined
     if (!vaultInitPromise) {
-      vaultInitPromise = openOrInitVaultFromDir(options.vaultDir).then((v) => {
-        cachedVault = v
-        return v
-      })
+      vaultInitPromise = openOrInitVaultFromDir(options.vaultDir)
+        .then((v) => {
+          cachedVault = v
+          return v
+        })
+        .catch((err) => {
+          vaultInitPromise = undefined
+          throw err
+        })
     }
     return await vaultInitPromise
   }
@@ -409,7 +451,10 @@ export function createStudioFetchHandler(
       if (req.method === 'GET' && pathname === '/') {
         return new Response(renderStudioHtml(runtime.listWorkspaces()), {
           status: 200,
-          headers: { 'content-type': 'text/html; charset=utf-8' },
+          headers: {
+            'content-type': 'text/html; charset=utf-8',
+            ...STUDIO_SECURITY_HEADERS,
+          },
         })
       }
 
@@ -442,8 +487,20 @@ export function createStudioFetchHandler(
 
       if (req.method === 'GET' && pathname === '/api/studio/agents') {
         const wsMap = runtime.getWorkspaceDirMap()
+        const requestedCatalogDir = url.searchParams.get('catalogDir')
+        if (requestedCatalogDir !== null) {
+          const allowedRoots = Object.values(wsMap)
+          if (!isPathInsideAnyRoot(requestedCatalogDir, allowedRoots)) {
+            return jsonResponse(
+              {
+                error: `Invalid catalogDir '${requestedCatalogDir}': must stay inside registered workspace roots`,
+              },
+              400,
+            )
+          }
+        }
         const catalogDir =
-          url.searchParams.get('catalogDir') ??
+          requestedCatalogDir ??
           wsMap['agent-catalog'] ??
           undefined
         const catalog = await loadAgentCatalog(catalogDir ? { catalogDir } : {})
@@ -486,10 +543,39 @@ export function createStudioFetchHandler(
       }
 
       if (req.method === 'GET' && pathname === '/api/studio/pins') {
+        const allowedPinRoots = [
+          ...Object.values(runtime.getWorkspaceDirMap()),
+          DEFAULT_NOVEL_ENGINE_MD_META_DIR,
+          dirname(DEFAULT_GOOGLE_TOOLS_PIN_PATH),
+        ]
+        const requestedRegistryPath = url.searchParams.get('registryPath')
+        if (
+          requestedRegistryPath !== null &&
+          !isPathInsideAnyRoot(requestedRegistryPath, allowedPinRoots)
+        ) {
+          return jsonResponse(
+            {
+              error: `Invalid registryPath '${requestedRegistryPath}': must stay inside allowed pin/workspace roots`,
+            },
+            400,
+          )
+        }
+        const requestedPinPath = url.searchParams.get('pinPath')
+        if (
+          requestedPinPath !== null &&
+          !isPathInsideAnyRoot(requestedPinPath, allowedPinRoots)
+        ) {
+          return jsonResponse(
+            {
+              error: `Invalid pinPath '${requestedPinPath}': must stay inside allowed pin/workspace roots`,
+            },
+            400,
+          )
+        }
         const registryPath =
-          url.searchParams.get('registryPath') ??
+          requestedRegistryPath ??
           join(DEFAULT_NOVEL_ENGINE_MD_META_DIR, 'recipes/registry.json')
-        const pinPath = url.searchParams.get('pinPath') ?? DEFAULT_GOOGLE_TOOLS_PIN_PATH
+        const pinPath = requestedPinPath ?? DEFAULT_GOOGLE_TOOLS_PIN_PATH
         const mdMetaRegistry = verifyMdMetaRegistryPins(registryPath)
         const googleToolsPin = verifyGoogleToolsVendorPin(pinPath)
         return jsonResponse({
@@ -595,6 +681,7 @@ export function createStudioFetchHandler(
                 writer as { write: (chunk: unknown) => void },
                 evt,
                 textPartId,
+                'procedure-dag',
               )
             })
             writer.write({ type: 'text-end', id: textPartId })
@@ -662,6 +749,7 @@ export function createStudioFetchHandler(
             422,
           )
         }
+        await ensureStudioStorageInit()
         const resumed = await getProcedureRuntime().resumeStageRun(
           decodeURIComponent(stageResumeMatch[1]),
           parsed.data,
@@ -717,9 +805,12 @@ export function createStudioFetchHandler(
           }
         }
 
-        const dagRuns = await getDagRuntime().listDagRunsAsync()
+        const dagRuns = activeStorage
+          ? getDagRuntime().listLiveDagRuns()
+          : await getDagRuntime().listDagRunsAsync()
         for (const d of dagRuns) {
           byId.set(d.runId, {
+            ...(byId.get(d.runId) ?? {}),
             runId: d.runId,
             runKind: 'procedure-dag',
             workspace: d.workspace,
@@ -736,9 +827,12 @@ export function createStudioFetchHandler(
           })
         }
 
-        const procRuns = await getProcedureRuntime().listRunsAsync()
+        const procRuns = activeStorage
+          ? getProcedureRuntime().listLiveRuns()
+          : await getProcedureRuntime().listRunsAsync()
         for (const p of procRuns) {
           byId.set(p.runId, {
+            ...(byId.get(p.runId) ?? {}),
             runId: p.runId,
             runKind: 'procedure-stage',
             workspace: p.workspace,
@@ -753,9 +847,14 @@ export function createStudioFetchHandler(
           })
         }
 
-        const studioRuns = await runtime.listRunsAsync()
+        const studioRuns = activeStorage
+          ? runtime.listRuns()
+          : await runtime.listRunsAsync()
         for (const s of studioRuns) {
-          byId.set(s.runId, s as unknown as Record<string, unknown>)
+          byId.set(s.runId, {
+            ...(byId.get(s.runId) ?? {}),
+            ...(s as unknown as Record<string, unknown>),
+          })
         }
 
         const runs = [...byId.values()].sort((a, b) => {
@@ -831,6 +930,23 @@ export function createStudioFetchHandler(
         if (await runtime.getRunAsync(runId)) {
           const summary: ManagedStudioRunSummary = await runtime.resumeRun(runId, parsed.data)
           return jsonResponse(summary)
+        }
+        const dagRt = getDagRuntime()
+        if (await dagRt.getDagRunAsync(runId)) {
+          const resolvedVault = await ensureVault()
+          if (resolvedVault) dagRt.setVaultIfUnset(resolvedVault)
+          const dagResumed = await dagRt.resumeProcedureDag(runId, parsed.data)
+          return jsonResponse({
+            runId: dagResumed.runId,
+            runKind: 'procedure-dag',
+            workspace: dagResumed.workspace,
+            blueprintId: dagResumed.blueprintId,
+            strata: dagResumed.strata,
+            status: dagResumed.status,
+            suspendPayload: dagResumed.suspendPayload,
+            finalResult: dagResumed.finalResult,
+            error: dagResumed.error,
+          })
         }
         const procResumed = await getProcedureRuntime().resumeStageRun(runId, parsed.data)
         return jsonResponse({
@@ -910,6 +1026,8 @@ export function createStudioFetchHandler(
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
       const status =
+        err instanceof SyntaxError ||
+        err instanceof URIError ||
         message.startsWith('Unknown workspace ') ||
         message.startsWith('Invalid ') ||
         message.startsWith('Either `caseId` or `prompt`')
@@ -929,11 +1047,20 @@ export function createStudioFetchHandler(
   }
 }
 
-async function readNodeRequestBody(req: IncomingMessage): Promise<Buffer | undefined> {
+async function readNodeRequestBody(
+  req: IncomingMessage,
+  maxBytes = MAX_STUDIO_BODY_BYTES,
+): Promise<Buffer | undefined> {
   if (req.method === 'GET' || req.method === 'HEAD') return undefined
   const chunks: Buffer[] = []
+  let total = 0
   for await (const chunk of req) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+    total += buf.byteLength
+    if (total > maxBytes) {
+      throw new StudioPayloadTooLargeError(maxBytes)
+    }
+    chunks.push(buf)
   }
   return Buffer.concat(chunks)
 }
@@ -1026,8 +1153,16 @@ export async function startStudioHttpServer(options: StartStudioHttpServerOption
   })
 
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
+    const ac = new AbortController()
+    const onClose = () => {
+      if (!res.writableEnded) {
+        ac.abort()
+      }
+    }
+    res.on('close', onClose)
+    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
     try {
-      const origin = `http://${req.headers.host ?? `${host}:${port}`}`
+      const origin = `http://${req.headers.host ?? `${formatUrlHost(host)}:${port}`}`
       const fullUrl = new URL(req.url ?? '/', origin).toString()
       const body = await readNodeRequestBody(req)
       const headers = new Headers()
@@ -1039,9 +1174,11 @@ export async function startStudioHttpServer(options: StartStudioHttpServerOption
       const webReq = new Request(fullUrl, {
         method: req.method ?? 'GET',
         headers,
+        signal: ac.signal,
         ...(body ? { body: new Uint8Array(body) } : {}),
       })
       const webRes = await handler(webReq)
+      if (ac.signal.aborted || res.writableEnded) return
 
       res.statusCode = webRes.status
       webRes.headers.forEach((val, key) => {
@@ -1052,32 +1189,50 @@ export async function startStudioHttpServer(options: StartStudioHttpServerOption
         res.end()
         return
       }
-      const reader = webRes.body.getReader()
+      reader = webRes.body.getReader()
       while (true) {
+        if (ac.signal.aborted || res.writableEnded) break
         const { done, value } = await reader.read()
         if (done) break
-        if (value) res.write(Buffer.from(value))
+        if (value && !res.writableEnded) {
+          res.write(Buffer.from(value))
+        }
       }
-      res.end()
+      if (!res.writableEnded) {
+        res.end()
+      }
     } catch (err) {
-      res.statusCode = 500
-      res.setHeader('content-type', 'application/json; charset=utf-8')
-      res.end(
-        JSON.stringify({
-          error: err instanceof Error ? err.message : String(err),
-        }),
-      )
+      if (!res.headersSent) {
+        const statusCode = err instanceof StudioPayloadTooLargeError ? 413 : 500
+        res.statusCode = statusCode
+        res.setHeader('content-type', 'application/json; charset=utf-8')
+        res.end(
+          JSON.stringify({
+            error: err instanceof Error ? err.message : String(err),
+          }),
+        )
+      } else if (!res.writableEnded) {
+        res.end()
+      }
+    } finally {
+      res.removeListener('close', onClose)
+      await reader?.cancel().catch(() => {})
     }
   })
 
   await new Promise<void>((resolveListen, rejectListen) => {
     server.once('error', rejectListen)
-    server.listen(port, host, () => resolveListen())
+    server.listen(port, host, () => {
+      server.removeListener('error', rejectListen)
+      resolveListen()
+    })
   })
 
   const addr = server.address()
   const actualPort = typeof addr === 'object' && addr ? addr.port : port
-  const baseUrl = `http://${host}:${actualPort}`
+  const baseUrl = `http://${formatUrlHost(host)}:${actualPort}`
+
+  let closePromise: Promise<void> | undefined
 
   return {
     server,
@@ -1088,16 +1243,35 @@ export async function startStudioHttpServer(options: StartStudioHttpServerOption
     ...(studioStorage ? { studioStorage } : {}),
     ...(vault ? { vault } : {}),
     close: async () => {
-      runtime.dispose()
-      procedureRuntime.dispose()
-      dagRuntime.dispose()
-      await studioStorage?.close()
-      await vault?.close()
-      await new Promise<void>((resolveClose, rejectClose) => {
-        server.close((err) => (err ? rejectClose(err) : resolveClose()))
-      })
+      if (closePromise) return closePromise
+      closePromise = (async () => {
+        await new Promise<void>((resolveClose) => {
+          server.closeIdleConnections?.()
+          server.close(() => resolveClose())
+          server.closeAllConnections?.()
+        })
+        runtime.dispose()
+        procedureRuntime.dispose()
+        dagRuntime.dispose()
+        await studioStorage?.close()
+        await vault?.close()
+      })()
+      return closePromise
     },
   }
+}
+
+export function formatStudioServerUsage(): string {
+  return [
+    'Usage: studio:serve [options]',
+    '',
+    'Options:',
+    '  --host <host>           Bind host (default: 127.0.0.1)',
+    '  --port <0..65535>       Bind port (default: 8788)',
+    '  --storage-path <file>   SQLite storage path for persistent HITL runs',
+    '  --vault-dir <dir>       SpecVault directory or workspace path',
+    '  -h, --help              Show this help message',
+  ].join('\n')
 }
 
 export function parseStudioServerCliArgs(argv: readonly string[]): {
@@ -1105,45 +1279,59 @@ export function parseStudioServerCliArgs(argv: readonly string[]): {
   readonly host: string
   readonly storagePath?: string
   readonly vaultDir?: string
+  readonly help?: boolean
 } {
   let port = 8788
   let host = '127.0.0.1'
   let storagePath: string | undefined
   let vaultDir: string | undefined
+  let help = false
 
-  const readFlag = (name: string): string | undefined => {
-    const eqPrefix = `${name}=`
-    for (let i = 0; i < argv.length; i += 1) {
-      const arg = argv[i]!
-      if (arg === name && argv[i + 1] && !argv[i + 1]!.startsWith('--')) {
-        return argv[i + 1]
-      }
-      if (arg.startsWith(eqPrefix)) {
-        return arg.slice(eqPrefix.length)
-      }
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i]!
+    if (arg === '--') continue
+    if (arg === '-h' || arg === '--help') {
+      help = true
+      continue
     }
-    return undefined
-  }
+    const consumeValue = (flag: string): string => {
+      if (arg.startsWith(`${flag}=`)) {
+        const val = arg.slice(flag.length + 1)
+        if (!val) throw new Error(`Flag '${flag}' requires a non-empty value.`)
+        return val
+      }
+      const next = argv[i + 1]
+      if (!next || next.startsWith('-')) {
+        throw new Error(`Flag '${flag}' requires a value.`)
+      }
+      i += 1
+      return next
+    }
 
-  const rawPort = readFlag('--port')
-  if (rawPort !== undefined) {
-    const parsedPort = Number(rawPort)
-    if (Number.isFinite(parsedPort) && parsedPort >= 0) {
+    if (arg === '--port' || arg.startsWith('--port=')) {
+      const rawPort = consumeValue('--port')
+      const parsedPort = Number(rawPort)
+      if (!Number.isInteger(parsedPort) || parsedPort < 0 || parsedPort > 65_535) {
+        throw new Error(`Invalid --port '${rawPort}': expected integer in 0..65535.`)
+      }
       port = parsedPort
+    } else if (arg === '--host' || arg.startsWith('--host=')) {
+      host = consumeValue('--host')
+    } else if (arg === '--storage-path' || arg.startsWith('--storage-path=')) {
+      storagePath = consumeValue('--storage-path')
+    } else if (arg === '--vault-dir' || arg.startsWith('--vault-dir=')) {
+      vaultDir = consumeValue('--vault-dir')
+    } else {
+      throw new Error(`Unknown CLI argument '${arg}'. Run with --help for usage.`)
     }
   }
-  const rawHost = readFlag('--host')
-  if (rawHost) host = rawHost
-  const rawStoragePath = readFlag('--storage-path')
-  if (rawStoragePath) storagePath = rawStoragePath
-  const rawVaultDir = readFlag('--vault-dir')
-  if (rawVaultDir) vaultDir = rawVaultDir
 
   return {
     port,
     host,
     ...(storagePath ? { storagePath } : {}),
     ...(vaultDir ? { vaultDir } : {}),
+    ...(help ? { help: true } : {}),
   }
 }
 
@@ -1153,7 +1341,18 @@ function isExecutedDirectly(): boolean {
 }
 
 if (isExecutedDirectly()) {
-  const cliArgs = parseStudioServerCliArgs(process.argv.slice(2))
+  let cliArgs: ReturnType<typeof parseStudioServerCliArgs>
+  try {
+    cliArgs = parseStudioServerCliArgs(process.argv.slice(2))
+  } catch (err) {
+    console.error(`[studio] ${err instanceof Error ? err.message : String(err)}`)
+    console.error(formatStudioServerUsage())
+    process.exit(1)
+  }
+  if (cliArgs.help) {
+    console.log(formatStudioServerUsage())
+    process.exit(0)
+  }
   const env = loadEvalEnvironment()
   const telemetry = initLangfuseTelemetry(env)
   const studioStorage = cliArgs.storagePath
@@ -1188,10 +1387,26 @@ if (isExecutedDirectly()) {
     ...(studioStorage ? { studioStorage } : {}),
     ...(cliArgs.vaultDir ? { vaultDir: cliArgs.vaultDir } : {}),
   })
-    .then(({ baseUrl, studioStorage: activeStorage, vault }) => {
+    .then(({ baseUrl, studioStorage: activeStorage, vault, close }) => {
       console.error(
         `[studio] Listening on ${baseUrl} (langfuse=${env.langfuse.enabled}, persistentStorage=${Boolean(activeStorage?.isPersistent)}, vault=${Boolean(vault)}, modelPolicy=cost-first)`,
       )
+      let shuttingDown = false
+      const shutdown = (signal: string) => {
+        if (shuttingDown) return
+        shuttingDown = true
+        console.error(`[studio] Received ${signal}, shutting down gracefully...`)
+        void close()
+          .catch((err) => {
+            console.error('[studio] Shutdown error:', err)
+            process.exitCode = 1
+          })
+          .finally(() => {
+            process.exit(process.exitCode ?? 0)
+          })
+      }
+      process.once('SIGINT', () => shutdown('SIGINT'))
+      process.once('SIGTERM', () => shutdown('SIGTERM'))
     })
     .catch((err) => {
       console.error('[studio] Fatal error:', err)
