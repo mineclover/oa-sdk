@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -549,18 +549,38 @@ describe('Spec-Ops Mastra + Vercel AI SDK v7 Studio Pipeline', () => {
     }
 
     const srcDir = resolve(import.meta.dirname, '../src')
+    const acpV2Modules = readdirSync(join(srcDir, 'acp-v2-adapter'))
+      .filter((f) => f.endsWith('.ts'))
+      .map((f) => `acp-v2-adapter/${f}`)
+    const round2And3Modules = [
+      'agent-catalog-loader.ts',
+      'mastra-mcp-gateway.ts',
+      'acp-client-bridge.ts',
+      'studio-storage.ts',
+      'dag-schemas.ts',
+      'dag-stage-executors.ts',
+      'dag-runtime.ts',
+      'studio-workflow-types.ts',
+      'author-workflow.ts',
+      'recipe-workflow.ts',
+      'slot-fill-apply.ts',
+      'slot-fill-prompt.ts',
+      'slot-fill-schemas.ts',
+      'procedure-dag-compiler.ts',
+      'slot-filler-workflow.ts',
+      'studio-workflows.ts',
+      'studio-server.ts',
+      ...acpV2Modules,
+    ]
     const prodModules = [
       'aisdk-runner.ts',
       'authoring-eval-core.ts',
       'mastra-runner.ts',
-      'procedure-dag-compiler.ts',
       'prompt-architecture.ts',
       'recipe-studio.ts',
-      'slot-filler-workflow.ts',
-      'studio-server.ts',
       'studio-ui.ts',
-      'studio-workflows.ts',
       'workspace-registry.ts',
+      ...round2And3Modules,
     ]
     for (const file of prodModules) {
       const source = readFileSync(join(srcDir, file), 'utf8')
@@ -571,6 +591,12 @@ describe('Spec-Ops Mastra + Vercel AI SDK v7 Studio Pipeline', () => {
         source,
         `${file} must not bypass through ../../spec-ops/src/model-routing`,
       ).not.toMatch(/spec-ops\/src\/model-routing/)
+    }
+    for (const file of round2And3Modules) {
+      const source = readFileSync(join(srcDir, file), 'utf8')
+      const codeOnly = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
+      expect(codeOnly, `${file} must not call execFileSync`).not.toMatch(/\bexecFileSync\b/)
+      expect(codeOnly, `${file} must not invoke startSSE`).not.toMatch(/\bstartSSE\s*\(/)
     }
   })
 })

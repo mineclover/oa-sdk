@@ -204,9 +204,9 @@ flowchart TB
 
     G2["통합 체크포인트 2 ✓ 완료<br/>12 스위트 검증 · 문서 3종 동기화 · origin/main 푸시"]
 
-    subgraph R3["Round 3 — 단독 통합 완료 & 선택 리팩토링 대기"]
+    subgraph R3["Round 3 — 단독 통합 & 대형 파일 분할 완료"]
         S7["S7: Full-Stack 통합 E2E ✓ 완료<br/>tests/fullstack-orchestration-e2e.test.ts · 가이드 3종 동기화"]
-        S8["S8: Track D (T-11 · 선택 단독)<br/>1,500줄+ 대형 파일 모듈 분할"]
+        S8["S8: Track D (T-11) ✓ 완료<br/>DAG · Studio · Slot-Filler 9개 내부 모듈 분할 + 정적 가드 확장"]
     end
 
     BASE --> S1 & S2 & S3
