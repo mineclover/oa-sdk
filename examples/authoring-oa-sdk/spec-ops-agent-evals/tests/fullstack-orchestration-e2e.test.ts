@@ -931,6 +931,8 @@ describe('Milestone S7: Full-Stack Integrated E2E Orchestration (MCP + ACP v2 + 
       const tempCatalog = await loadAgentCatalog({ catalogDir: tempVaultWsDir })
       const liveBridge = createAcpV2DelegationBridge({
         catalog: tempCatalog,
+        maxTimeoutRetries: 1,
+        retryBackoffMs: 500,
         defaultEndpoint: {
           command: process.execPath,
           args: [
@@ -1054,7 +1056,7 @@ describe('Milestone S7: Full-Stack Integrated E2E Orchestration (MCP + ACP v2 + 
         ? process.env.OA_EXTERNAL_ACP_ARGS.split(' ').filter(Boolean)
         : cmd === 'opencode'
           ? ['acp']
-          : ['--experimental-acp']
+          : ['--acp']
 
       const { stdout } = await execFileAsync('which', [cmd]).catch(() => ({ stdout: '' }))
       expect(stdout.trim().length).toBeGreaterThan(0)

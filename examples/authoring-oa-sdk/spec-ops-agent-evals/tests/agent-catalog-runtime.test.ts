@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -888,8 +889,171 @@ describe('Track C (T-06 & T-07): agent-catalog md-meta Mastra Runtime & MCP 2026
     }
   }, 30_000)
 
+  it('spawns mastra-mcp-cli.ts in both STDIO and Streamable HTTP modes with clean shutdown (<3s)', async () => {
+    const cliPath = resolve(SRC_DIR, 'mastra-mcp-cli.ts')
+
+    // 1. STDIO subprocess lifecycle: initialize -> tools/call list_agents -> stdin EOF clean exit
+    const stdioChild = spawn(
+      process.execPath,
+      ['--import', 'tsx', cliPath, '--transport', 'stdio', '--mock-mode', 'valid-review'],
+      { stdio: ['pipe', 'pipe', 'pipe'] },
+    )
+    try {
+      await new Promise<void>((resolveReady, rejectReady) => {
+        const timer = setTimeout(() => rejectReady(new Error('mastra-mcp-cli STDIO ready timeout')), 15_000)
+        stdioChild.stderr.on('data', (chunk: Buffer | string) => {
+          if (String(chunk).includes('listening on STDIO')) {
+            clearTimeout(timer)
+            resolveReady()
+          }
+        })
+        stdioChild.once('exit', (code, sig) => {
+          clearTimeout(timer)
+          rejectReady(new Error(`mastra-mcp-cli STDIO exited prematurely (${code}, ${sig})`))
+        })
+      })
+
+      let outBuf = ''
+      const replies = new Map<number, Record<string, unknown>>()
+      const waiters = new Map<number, (msg: Record<string, unknown>) => void>()
+      stdioChild.stdout.on('data', (chunk: Buffer | string) => {
+        outBuf += Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk)
+        const lines = outBuf.split('\n')
+        outBuf = lines.pop() ?? ''
+        for (const rawLine of lines) {
+          const trimmed = rawLine.trim()
+          if (!trimmed) continue
+          const parsed = JSON.parse(trimmed) as Record<string, unknown>
+          const id = parsed.id as number | undefined
+          if (typeof id === 'number') {
+            replies.set(id, parsed)
+            const waiter = waiters.get(id)
+            if (waiter) {
+              waiters.delete(id)
+              waiter(parsed)
+            }
+          }
+        }
+      })
+
+      const callStdio = (id: number, method: string, params?: Record<string, unknown>) =>
+        new Promise<Record<string, unknown>>((resolveReq, rejectReq) => {
+          const existing = replies.get(id)
+          if (existing) {
+            resolveReq(existing)
+            return
+          }
+          const timer = setTimeout(() => rejectReq(new Error(`Timeout waiting for ${method} (id=${id})`)), 10_000)
+          waiters.set(id, (msg) => {
+            clearTimeout(timer)
+            resolveReq(msg)
+          })
+          stdioChild.stdin.write(
+            `${JSON.stringify({ jsonrpc: '2.0', id, method, ...(params ? { params } : {}) })}\n`,
+          )
+        })
+
+      const initResp = await callStdio(1, 'initialize', { protocolVersion: MCP_PROTOCOL_VERSION })
+      expect((initResp.result as { protocolVersion: string }).protocolVersion).toBe(MCP_PROTOCOL_VERSION)
+
+      const listResp = await callStdio(2, 'tools/call', { name: 'list_agents', arguments: {} })
+      const listedAgents = (
+        listResp.result as { structuredContent: { agents: Array<{ agentId: string }> } }
+      ).structuredContent.agents
+      expect(listedAgents.map((a) => a.agentId)).toContain('AGENT-ARCHITECTURE-REVIEWER')
+
+      const eofStart = Date.now()
+      const exitCode = await new Promise<number | null>((resolveExit, rejectExit) => {
+        const timer = setTimeout(() => {
+          stdioChild.kill('SIGKILL')
+          rejectExit(new Error('mastra-mcp-cli STDIO did not exit within 3000ms after EOF'))
+        }, 3_000)
+        stdioChild.once('exit', (code) => {
+          clearTimeout(timer)
+          resolveExit(code)
+        })
+        stdioChild.stdin.end()
+      })
+      expect(exitCode).toBe(0)
+      expect(Date.now() - eofStart).toBeLessThan(3_000)
+    } finally {
+      if (!stdioChild.killed && stdioChild.exitCode === null) {
+        stdioChild.kill('SIGKILL')
+      }
+    }
+
+    // 2. Streamable HTTP subprocess lifecycle: ephemeral port 0 -> POST /mcp list_agents -> SIGTERM clean exit
+    const httpChild = spawn(
+      process.execPath,
+      [
+        '--import',
+        'tsx',
+        cliPath,
+        '--transport',
+        'http',
+        '--host',
+        '127.0.0.1',
+        '--port',
+        '0',
+        '--mock-mode',
+        'valid-review',
+      ],
+      { stdio: ['ignore', 'pipe', 'pipe'] },
+    )
+    try {
+      const endpointUrl = await new Promise<string>((resolveUrl, rejectUrl) => {
+        let stderrBuf = ''
+        const timer = setTimeout(() => rejectUrl(new Error('mastra-mcp-cli HTTP ready timeout')), 15_000)
+        httpChild.stderr.on('data', (chunk: Buffer | string) => {
+          stderrBuf += Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk)
+          const match = /listening on Streamable HTTP (http:\/\/127\.0\.0\.1:\d+\/mcp)/.exec(stderrBuf)
+          if (match?.[1]) {
+            clearTimeout(timer)
+            resolveUrl(match[1])
+          }
+        })
+        httpChild.once('exit', (code, sig) => {
+          clearTimeout(timer)
+          rejectUrl(new Error(`mastra-mcp-cli HTTP exited prematurely (${code}, ${sig})`))
+        })
+      })
+
+      const httpReply = await sendHttpJsonRpc(endpointUrl, {
+        jsonrpc: '2.0',
+        id: 10,
+        method: 'tools/call',
+        params: { name: 'list_agents', arguments: {} },
+      })
+      expect(httpReply.status).toBe(200)
+      const httpAgents = (
+        (httpReply.body as { result: { structuredContent: { agents: Array<{ agentId: string }> } } })
+          .result.structuredContent.agents
+      )
+      expect(httpAgents.map((a) => a.agentId)).toContain('AGENT-ARCHITECTURE-REVIEWER')
+
+      const termStart = Date.now()
+      const termExitCode = await new Promise<number | null>((resolveExit, rejectExit) => {
+        const timer = setTimeout(() => {
+          httpChild.kill('SIGKILL')
+          rejectExit(new Error('mastra-mcp-cli HTTP did not exit within 3000ms after SIGTERM'))
+        }, 3_000)
+        httpChild.once('exit', (code) => {
+          clearTimeout(timer)
+          resolveExit(code)
+        })
+        httpChild.kill('SIGTERM')
+      })
+      expect(termExitCode).toBe(0)
+      expect(Date.now() - termStart).toBeLessThan(3_000)
+    } finally {
+      if (!httpChild.killed && httpChild.exitCode === null) {
+        httpChild.kill('SIGKILL')
+      }
+    }
+  }, 30_000)
+
   it('enforces Zero-LangChain, zero spec-ops model-routing bypass, async-only subprocess, and zero deprecated SSE in new Track C modules', () => {
-    for (const fileName of ['agent-catalog-loader.ts', 'mastra-mcp-gateway.ts']) {
+    for (const fileName of ['agent-catalog-loader.ts', 'mastra-mcp-gateway.ts', 'mastra-mcp-cli.ts']) {
       const source = readFileSync(join(SRC_DIR, fileName), 'utf8')
       expect(source, `${fileName} must not import @langchain/*`).not.toMatch(
         /from\s+['"]@langchain\//,

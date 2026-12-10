@@ -78,6 +78,10 @@ export interface CreateAcpV2DelegationBridgeOptions {
   readonly permissionDecision?: 'auto-approve-read-only' | 'deny-mutations' | 'cancel-all'
   /** Optional input validation mode (`'strip-envelope'` default). */
   readonly validateInput?: 'strip-envelope' | 'strict' | 'off'
+  /** Optional bounded retries on transient ACP execution timeouts (default `0`, max `3`). */
+  readonly maxTimeoutRetries?: number
+  /** Linear backoff base in ms between timeout retries (default `250`). */
+  readonly retryBackoffMs?: number
 }
 
 export interface AcpV2DelegationBridge extends AgentDelegationBridge {
@@ -657,47 +661,6 @@ export function createAcpV2DelegationBridge(
         ? `${profile.id}:${request.correlation.processId || request.correlation.runId}`
         : `${profile.id}:ephemeral:${randomUUID().slice(0, 8)}`
 
-    let managedSession = persistSession ? persistentSessions.get(sessionKey) : undefined
-    if (!managedSession) {
-      const workspace = createPolicyEnforcedWorkspace({ profile, basePath })
-      await workspace.init()
-      const tracker = createTurnTracker()
-      const onPermissionRequest = buildPolicyEnforcedPermissionHandler({
-        profile,
-        permissionDecision: options.permissionDecision,
-        customHandler: endpoint.onPermissionRequest,
-      })
-
-      const agent = new AcpAgent({
-        id: profile.id,
-        name: profile.name,
-        description: `ACP v2 external bridge for ${profile.id}`,
-        command: endpoint.command,
-        ...(endpoint.args ? { args: [...endpoint.args] } : {}),
-        cwd: endpoint.cwd ?? basePath,
-        ...(endpoint.env ? { env: { ...endpoint.env } } : {}),
-        ...(endpoint.model ? { model: endpoint.model } : {}),
-        ...(endpoint.authMethodId ? { authMethodId: endpoint.authMethodId } : {}),
-        persistSession,
-        workspace,
-        onPermissionRequest,
-        createClient: (defaultClient) =>
-          createTrackedAcpClient({
-            defaultClient,
-            tracker,
-            customCreateClient: endpoint.createClient,
-          }),
-      })
-
-      managedSession = { agent, workspace, tracker }
-      if (persistSession) {
-        persistentSessions.set(sessionKey, managedSession)
-      }
-    } else {
-      resetTurnTracker(managedSession.tracker)
-    }
-
-    const { agent: acpAgent, workspace, tracker } = managedSession
     const compiledInstructions = buildCompiledInstructionsForProfile(options.catalog, profile)
     const promptPayload = JSON.stringify(
       {
@@ -713,126 +676,201 @@ export function createAcpV2DelegationBridge(
     const promptText = `Execute your assigned task and reply ONLY with JSON matching your output schema.\n\n${promptPayload}`
 
     const timeoutMs = request.timeoutMs ?? 120_000
-    const abortController = new AbortController()
-    let timer: ReturnType<typeof setTimeout> | undefined
-    let hardTimer: ReturnType<typeof setTimeout> | undefined
-    const hardTimeoutPromise = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => {
-        const timeoutErr = new Error(`ACP delegation timed out after ${timeoutMs}ms`)
-        abortController.abort(timeoutErr)
-        const graceMs = Math.min(250, Math.max(50, timeoutMs))
-        hardTimer = setTimeout(() => {
+    const maxTimeoutRetries = Math.min(3, Math.max(0, Math.floor(options.maxTimeoutRetries ?? 0)))
+    const retryBackoffMs = Math.max(0, Math.floor(options.retryBackoffMs ?? 250))
+
+    for (let attempt = 0; attempt <= maxTimeoutRetries; attempt += 1) {
+      let managedSession = persistSession ? persistentSessions.get(sessionKey) : undefined
+      if (!managedSession) {
+        const workspace = createPolicyEnforcedWorkspace({ profile, basePath })
+        await workspace.init()
+        const tracker = createTurnTracker()
+        const onPermissionRequest = buildPolicyEnforcedPermissionHandler({
+          profile,
+          permissionDecision: options.permissionDecision,
+          customHandler: endpoint.onPermissionRequest,
+        })
+
+        const agent = new AcpAgent({
+          id: profile.id,
+          name: profile.name,
+          description: `ACP v2 external bridge for ${profile.id}`,
+          command: endpoint.command,
+          ...(endpoint.args ? { args: [...endpoint.args] } : {}),
+          cwd: endpoint.cwd ?? basePath,
+          ...(endpoint.env ? { env: { ...endpoint.env } } : {}),
+          ...(endpoint.model ? { model: endpoint.model } : {}),
+          ...(endpoint.authMethodId ? { authMethodId: endpoint.authMethodId } : {}),
+          persistSession,
+          workspace,
+          onPermissionRequest,
+          createClient: (defaultClient) =>
+            createTrackedAcpClient({
+              defaultClient,
+              tracker,
+              customCreateClient: endpoint.createClient,
+            }),
+        })
+
+        managedSession = { agent, workspace, tracker }
+        if (persistSession) {
+          persistentSessions.set(sessionKey, managedSession)
+        }
+      } else {
+        resetTurnTracker(managedSession.tracker)
+      }
+
+      const { agent: acpAgent, workspace, tracker } = managedSession
+      const abortController = new AbortController()
+      let timer: ReturnType<typeof setTimeout> | undefined
+      let hardTimer: ReturnType<typeof setTimeout> | undefined
+      const hardTimeoutPromise = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          const timeoutErr = new Error(`ACP delegation timed out after ${timeoutMs}ms`)
+          abortController.abort(timeoutErr)
+          const graceMs = Math.min(250, Math.max(50, timeoutMs))
+          hardTimer = setTimeout(() => {
+            try {
+              acpAgent.connection.disconnect()
+            } catch {
+              // ignore disconnect errors on hung agent
+            }
+            reject(timeoutErr)
+          }, graceMs)
+        }, timeoutMs)
+      })
+
+      let executionFailed = false
+      let capturedSessionId: string | undefined
+      let shouldRetryAfterTimeout = false
+
+      try {
+        const generatePromise = acpAgent.generate(promptText, {
+          instructions: compiledInstructions,
+          abortSignal: abortController.signal,
+        })
+        generatePromise.catch(() => void 0)
+        const genResult = await Promise.race([generatePromise, hardTimeoutPromise])
+        capturedSessionId = acpAgent.connection.sessionId
+
+        const touchedFiles = [...tracker.touchedFiles]
+        const foregroundState: AcpForegroundState =
+          tracker.explicitForegroundState !== undefined
+            ? tracker.explicitForegroundState
+            : tracker.pendingPermissions > 0
+              ? 'requires_action'
+              : 'idle'
+
+        const parsed = parseJsonObjectFromAssistantText(genResult.text)
+        const outputForGates = parsed.ok ? parsed.value : genResult.text
+        const gateResult = runDeterministicValidationGates({
+          output: outputForGates,
+          outputSchema,
+          profile,
+          workflow,
+          request,
+          touchedFiles,
+          customGates: options.customValidationGates,
+        })
+
+        const diagnostics = parsed.ok
+          ? gateResult.diagnostics
+          : [`[schema-compliance] ${parsed.error}`, ...gateResult.diagnostics]
+        const validationPassed = parsed.ok && gateResult.passed
+        const settledState = foregroundState === 'idle'
+        const passed = validationPassed && settledState
+
+        const failureReason = passed
+          ? undefined
+          : !settledState
+            ? `ACP agent '${profile.id}' ended in unsettled foregroundState='${foregroundState}'.`
+            : `Deterministic output validation failed: ${diagnostics.join('; ')}`
+
+        return {
+          completed: true,
+          validationPassed,
+          passed,
+          agentId: profile.id,
+          protocol: 'acp-v2',
+          ...(capturedSessionId ? { sessionId: capturedSessionId } : {}),
+          foregroundState,
+          output: outputForGates,
+          ...(touchedFiles.length > 0 ? { touchedFiles } : {}),
+          ...(diagnostics.length > 0 ? { validationDiagnostics: diagnostics } : {}),
+          ...(failureReason ? { failureReason } : {}),
+        }
+      } catch (err) {
+        executionFailed = true
+        capturedSessionId = capturedSessionId ?? acpAgent.connection.sessionId
+        const message = err instanceof Error ? err.message : String(err)
+        const isTimeoutOrAborted =
+          abortController.signal.aborted || /abort|timed out|timeout/i.test(message)
+
+        if (isTimeoutOrAborted && attempt < maxTimeoutRetries) {
+          shouldRetryAfterTimeout = true
+        } else {
+          const foregroundState: AcpForegroundState = isTimeoutOrAborted ? 'unknown' : 'idle'
+          const touchedFiles = [...tracker.touchedFiles]
+          const diagnostics = [`[acp-execution] ${message}`]
+          if (maxTimeoutRetries > 0 && isTimeoutOrAborted) {
+            diagnostics.push(
+              `[acp-retry] exhausted ${maxTimeoutRetries + 1} timeout attempt(s) (timeoutMs=${timeoutMs})`,
+            )
+          }
+          if (profile.workspacePolicy === 'read-only' && touchedFiles.length > 0) {
+            diagnostics.push(
+              `[workspace-policy] read-only agent '${profile.id}' attempted to mutate files: [${touchedFiles.join(', ')}]`,
+            )
+          }
+
+          return {
+            completed: false,
+            validationPassed: false,
+            passed: false,
+            agentId: profile.id,
+            protocol: 'acp-v2',
+            ...(capturedSessionId ? { sessionId: capturedSessionId } : {}),
+            foregroundState,
+            ...(touchedFiles.length > 0 ? { touchedFiles } : {}),
+            validationDiagnostics: diagnostics,
+            failureReason: message,
+          }
+        }
+      } finally {
+        if (timer) clearTimeout(timer)
+        if (hardTimer) clearTimeout(hardTimer)
+        if (request.sessionMode === 'ephemeral' || !persistSession || executionFailed) {
+          persistentSessions.delete(sessionKey)
           try {
             acpAgent.connection.disconnect()
           } catch {
-            // ignore disconnect errors on hung agent
+            // ignore disconnect errors during cleanup
           }
-          reject(timeoutErr)
-        }, graceMs)
-      }, timeoutMs)
-    })
-
-    let executionFailed = false
-    let capturedSessionId: string | undefined
-
-    try {
-      const generatePromise = acpAgent.generate(promptText, {
-        instructions: compiledInstructions,
-        abortSignal: abortController.signal,
-      })
-      generatePromise.catch(() => void 0)
-      const genResult = await Promise.race([generatePromise, hardTimeoutPromise])
-      capturedSessionId = acpAgent.connection.sessionId
-
-      const touchedFiles = [...tracker.touchedFiles]
-      const foregroundState: AcpForegroundState =
-        tracker.explicitForegroundState !== undefined
-          ? tracker.explicitForegroundState
-          : tracker.pendingPermissions > 0
-            ? 'requires_action'
-            : 'idle'
-
-      const parsed = parseJsonObjectFromAssistantText(genResult.text)
-      const outputForGates = parsed.ok ? parsed.value : genResult.text
-      const gateResult = runDeterministicValidationGates({
-        output: outputForGates,
-        outputSchema,
-        profile,
-        workflow,
-        request,
-        touchedFiles,
-        customGates: options.customValidationGates,
-      })
-
-      const diagnostics = parsed.ok
-        ? gateResult.diagnostics
-        : [`[schema-compliance] ${parsed.error}`, ...gateResult.diagnostics]
-      const validationPassed = parsed.ok && gateResult.passed
-      const settledState = foregroundState === 'idle'
-      const passed = validationPassed && settledState
-
-      const failureReason = passed
-        ? undefined
-        : !settledState
-          ? `ACP agent '${profile.id}' ended in unsettled foregroundState='${foregroundState}'.`
-          : `Deterministic output validation failed: ${diagnostics.join('; ')}`
-
-      return {
-        completed: true,
-        validationPassed,
-        passed,
-        agentId: profile.id,
-        protocol: 'acp-v2',
-        ...(capturedSessionId ? { sessionId: capturedSessionId } : {}),
-        foregroundState,
-        output: outputForGates,
-        ...(touchedFiles.length > 0 ? { touchedFiles } : {}),
-        ...(diagnostics.length > 0 ? { validationDiagnostics: diagnostics } : {}),
-        ...(failureReason ? { failureReason } : {}),
-      }
-    } catch (err) {
-      executionFailed = true
-      capturedSessionId = capturedSessionId ?? acpAgent.connection.sessionId
-      const message = err instanceof Error ? err.message : String(err)
-      const isTimeoutOrAborted =
-        abortController.signal.aborted || /abort|timed out|timeout/i.test(message)
-      const foregroundState: AcpForegroundState = isTimeoutOrAborted ? 'unknown' : 'idle'
-      const touchedFiles = [...tracker.touchedFiles]
-      const diagnostics = [`[acp-execution] ${message}`]
-      if (profile.workspacePolicy === 'read-only' && touchedFiles.length > 0) {
-        diagnostics.push(
-          `[workspace-policy] read-only agent '${profile.id}' attempted to mutate files: [${touchedFiles.join(', ')}]`,
-        )
-      }
-
-      return {
-        completed: false,
-        validationPassed: false,
-        passed: false,
-        agentId: profile.id,
-        protocol: 'acp-v2',
-        ...(capturedSessionId ? { sessionId: capturedSessionId } : {}),
-        foregroundState,
-        ...(touchedFiles.length > 0 ? { touchedFiles } : {}),
-        validationDiagnostics: diagnostics,
-        failureReason: message,
-      }
-    } finally {
-      if (timer) clearTimeout(timer)
-      if (hardTimer) clearTimeout(hardTimer)
-      if (request.sessionMode === 'ephemeral' || !persistSession || executionFailed) {
-        persistentSessions.delete(sessionKey)
-        try {
-          acpAgent.connection.disconnect()
-        } catch {
-          // ignore disconnect errors during cleanup
-        }
-        try {
-          await workspace.destroy()
-        } catch {
-          // ignore workspace destroy errors during cleanup
+          try {
+            await workspace.destroy()
+          } catch {
+            // ignore workspace destroy errors during cleanup
+          }
         }
       }
+
+      if (shouldRetryAfterTimeout && retryBackoffMs > 0) {
+        await new Promise<void>((resolveDelay) => {
+          setTimeout(resolveDelay, retryBackoffMs * (attempt + 1))
+        })
+      }
+    }
+
+    // Unreachable defensive fallback
+    return {
+      completed: false,
+      validationPassed: false,
+      passed: false,
+      agentId: profile.id,
+      protocol: 'acp-v2',
+      foregroundState: 'unknown',
+      validationDiagnostics: ['[acp-execution] ACP delegation exited retry loop unexpectedly'],
+      failureReason: 'ACP delegation exited retry loop unexpectedly',
     }
   }
 

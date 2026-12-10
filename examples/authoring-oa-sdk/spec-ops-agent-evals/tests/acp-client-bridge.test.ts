@@ -983,13 +983,159 @@ describe('Milestone S5 (T-09): External ACP Agent Delegation Bridge (@mastra/acp
     }
   }, 30_000)
 
+  it('5b) recovers from a transient ACP timeout when maxTimeoutRetries >= 1 and fails closed when retries exhaust', async () => {
+    const catalog = await loadAgentCatalog()
+    const tempDir = mkdtempSync(join(tmpdir(), 'acp-retry-test-'))
+    const counterFile = join(tempDir, 'attempts.txt')
+    const flakyServerPath = join(tempDir, 'flaky-acp-server.mjs')
+    writeFileSync(
+      flakyServerPath,
+      [
+        "import { readFileSync, writeFileSync } from 'node:fs'",
+        `const counterPath = ${JSON.stringify(counterFile)}`,
+        'let attempt = 0',
+        'try { attempt = Number(readFileSync(counterPath, "utf8")) || 0 } catch {}',
+        'attempt += 1',
+        'writeFileSync(counterPath, String(attempt), "utf8")',
+        'let buf = ""',
+        'process.stdin.setEncoding("utf8")',
+        'process.stdin.on("data", (chunk) => {',
+        '  buf += chunk',
+        '  const lines = buf.split("\\n")',
+        '  buf = lines.pop() ?? ""',
+        '  for (const raw of lines) {',
+        '    const line = raw.trim()',
+        '    if (!line) continue',
+        '    const msg = JSON.parse(line)',
+        '    if (msg.method === "initialize") {',
+        '      process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 1, agentCapabilities: {} } }) + "\\n")',
+        '    } else if (msg.method === "session/new") {',
+        '      process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { sessionId: `sess-retry-${attempt}` } }) + "\\n")',
+        '    } else if (msg.method === "session/prompt") {',
+        '      if (attempt === 1) {',
+        '        // Deliberately hang on attempt 1 so timeout triggers retry',
+        '        continue',
+        '      }',
+        '      const review = JSON.stringify({ requestId: "req-retry-ok", verdict: "approved", findings: [], evidenceRefs: ["docs/agents/architecture-reviewer.md"] })',
+        '      process.stdout.write(JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: { sessionId: `sess-retry-${attempt}`, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: review } } } }) + "\\n")',
+        '      process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "end_turn" } }) + "\\n")',
+        '    }',
+        '  }',
+        '})',
+      ].join('\n'),
+      'utf8',
+    )
+
+    const bridge = createAcpV2DelegationBridge({
+      catalog,
+      defaultEndpoint: { command: process.execPath, args: [flakyServerPath] },
+      maxTimeoutRetries: 1,
+      retryBackoffMs: 50,
+    })
+
+    try {
+      const recovered = await executeAgentDelegationTransport({
+        bridge,
+        request: {
+          agentId: 'AGENT-ARCHITECTURE-REVIEWER',
+          protocol: 'acp-v2',
+          sessionMode: 'ephemeral',
+          workspacePolicy: 'read-only',
+          correlation: {
+            runId: 'run-retry-ok',
+            workflowId: 'WF-ARCHITECTURE-REVIEW',
+            processId: 'proc-retry-ok',
+          },
+          input: {
+            requestId: 'req-retry-ok',
+            targetScope: 'oa-sdk/orchestration',
+            artifacts: ['docs/agents/architecture-reviewer.md'],
+          },
+          validationGates: ['schema-compliance', 'evidence-required'],
+          timeoutMs: 2_500,
+        },
+      })
+      expect(recovered.passed).toBe(true)
+      expect(recovered.completed).toBe(true)
+      expect(recovered.validationPassed).toBe(true)
+      expect(Number(readFileSync(counterFile, 'utf8'))).toBe(2)
+
+      // Exhausting retries on a permanently hanging server must still fail closed with diagnostic
+      const alwaysHangPath = join(tempDir, 'hang-acp-server.mjs')
+      writeFileSync(
+        alwaysHangPath,
+        [
+          'let buf = ""',
+          'process.stdin.setEncoding("utf8")',
+          'process.stdin.on("data", (chunk) => {',
+          '  buf += chunk',
+          '  const lines = buf.split("\\n")',
+          '  buf = lines.pop() ?? ""',
+          '  for (const raw of lines) {',
+          '    const line = raw.trim()',
+          '    if (!line) continue',
+          '    const msg = JSON.parse(line)',
+          '    if (msg.method === "initialize") {',
+          '      process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 1, agentCapabilities: {} } }) + "\\n")',
+          '    } else if (msg.method === "session/new") {',
+          '      process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { sessionId: "sess-hang" } }) + "\\n")',
+          '    }',
+          '  }',
+          '})',
+        ].join('\n'),
+        'utf8',
+      )
+
+      const hangBridge = createAcpV2DelegationBridge({
+        catalog,
+        defaultEndpoint: { command: process.execPath, args: [alwaysHangPath] },
+        maxTimeoutRetries: 1,
+        retryBackoffMs: 25,
+      })
+      try {
+        const exhausted = await executeAgentDelegationTransport({
+          bridge: hangBridge,
+          request: {
+            agentId: 'AGENT-ARCHITECTURE-REVIEWER',
+            protocol: 'acp-v2',
+            sessionMode: 'ephemeral',
+            workspacePolicy: 'read-only',
+            correlation: {
+              runId: 'run-retry-exhaust',
+              workflowId: 'WF-ARCHITECTURE-REVIEW',
+              processId: 'proc-retry-exhaust',
+            },
+            input: {
+              requestId: 'req-retry-exhaust',
+              targetScope: 'oa-sdk/orchestration',
+              artifacts: ['docs/agents/architecture-reviewer.md'],
+            },
+            validationGates: ['schema-compliance', 'evidence-required'],
+            timeoutMs: 700,
+          },
+        })
+        expect(exhausted.passed).toBe(false)
+        expect(exhausted.completed).toBe(false)
+        expect(exhausted.foregroundState).toBe('unknown')
+        expect(exhausted.validationDiagnostics?.some((d) => d.includes('[acp-retry]'))).toBe(true)
+      } finally {
+        await hangBridge.dispose()
+      }
+    } finally {
+      await bridge.dispose()
+      rmSync(tempDir, { recursive: true, force: true })
+    }
+  }, 30_000)
+
   it.skipIf(process.env.OA_RUN_EXTERNAL_ACP !== '1')(
     '6) [Opt-in OA_RUN_EXTERNAL_ACP=1] probes configured external ACP agent binary over STDIO',
     async () => {
       const cmd = process.env.OA_EXTERNAL_ACP_CMD ?? 'gemini'
       const args = process.env.OA_EXTERNAL_ACP_ARGS
         ? process.env.OA_EXTERNAL_ACP_ARGS.split(' ').filter(Boolean)
-        : ['--experimental-acp']
+        : cmd === 'opencode'
+          ? ['acp']
+          : ['--acp']
 
       const { stdout } = await execFileAsync('which', [cmd]).catch(() => ({ stdout: '' }))
       expect(stdout.trim().length).toBeGreaterThan(0)
