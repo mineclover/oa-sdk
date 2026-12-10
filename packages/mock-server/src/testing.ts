@@ -128,3 +128,97 @@ export function createCallbackTracker(): CallbackTracker {
     reset() { attempts.length = 0 },
   }
 }
+
+export interface ScenarioMatrixCase<TClient> {
+  id: string
+  name?: string
+  run(client: TClient): Promise<void> | void
+}
+
+export interface ScenarioMatrixTarget<TClient> {
+  name: string
+  createClient(): TClient | Promise<TClient>
+  beforeAll?: () => Promise<void> | void
+  afterAll?: () => Promise<void> | void
+  beforeEach?: (scenarioId: string) => Promise<void> | void
+  afterEach?: (scenarioId: string) => Promise<void> | void
+}
+
+export interface ScenarioMatrixCaseResult {
+  id: string
+  ok: boolean
+  durationMs: number
+  error?: string
+}
+
+export interface ScenarioMatrixTargetResult {
+  name: string
+  passed: number
+  failed: number
+  results: ScenarioMatrixCaseResult[]
+}
+
+export interface ScenarioMatrixResult {
+  ok: boolean
+  targets: ScenarioMatrixTargetResult[]
+}
+
+/**
+ * Executes an identical set of typed client test scenarios across multiple protocol
+ * targets (e.g., 0-socket `createFetchMockHandler`, in-process `PortableGraphNode.fetch`,
+ * and real HTTP `createNodeMockServer`) and aggregates per-target parity results.
+ */
+export async function runScenarioMatrix<TClient>(options: {
+  targets: readonly ScenarioMatrixTarget<TClient>[]
+  cases: readonly ScenarioMatrixCase<TClient>[]
+}): Promise<ScenarioMatrixResult> {
+  const targetResults: ScenarioMatrixTargetResult[] = []
+
+  for (const target of options.targets) {
+    const caseResults: ScenarioMatrixCaseResult[] = []
+    let passed = 0
+    let failed = 0
+
+    try {
+      await target.beforeAll?.()
+      for (const testCase of options.cases) {
+        const startedAt = Date.now()
+        try {
+          await target.beforeEach?.(testCase.id)
+          const client = await target.createClient()
+          await testCase.run(client)
+          passed += 1
+          caseResults.push({
+            id: testCase.id,
+            ok: true,
+            durationMs: Math.max(0, Date.now() - startedAt),
+          })
+        } catch (err) {
+          failed += 1
+          caseResults.push({
+            id: testCase.id,
+            ok: false,
+            durationMs: Math.max(0, Date.now() - startedAt),
+            error: err instanceof Error ? err.message : String(err),
+          })
+        } finally {
+          await target.afterEach?.(testCase.id)
+        }
+      }
+    } finally {
+      await target.afterAll?.()
+    }
+
+    targetResults.push({
+      name: target.name,
+      passed,
+      failed,
+      results: caseResults,
+    })
+  }
+
+  return {
+    ok: targetResults.every((t) => t.failed === 0),
+    targets: targetResults,
+  }
+}

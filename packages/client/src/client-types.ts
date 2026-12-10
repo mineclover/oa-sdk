@@ -23,6 +23,22 @@ export type ClientResponse<TBody = unknown, THeaders extends object = Record<str
   response: Response
 }
 
+export type ClientFetchLike = (
+  input: string | URL | Request,
+  init?: RequestInit,
+) => Promise<Response>
+
+export type ClientTransportRequest = {
+  url: string
+  init: RequestInit
+  operationId?: string | undefined
+}
+
+export type ClientTransport = {
+  readonly name?: string | undefined
+  send(request: ClientTransportRequest): Promise<Response>
+}
+
 export type ClientConfig = {
   baseUrl?: string | undefined
   headers?: Record<string, string> | undefined
@@ -34,6 +50,48 @@ export type ClientConfig = {
   } | undefined
   validate?: boolean | undefined
   codecs?: Record<string, BinaryCodecAdapter> | readonly BinaryCodecAdapter[] | undefined
+  transport?: ClientTransport | undefined
+  fetch?: ClientFetchLike | undefined
+}
+
+/**
+ * Wrap any Web-standard `fetch` function into a reusable {@link ClientTransport}.
+ */
+export function createFetchTransport(
+  fetchImpl?: ClientFetchLike,
+  name = 'fetch',
+): ClientTransport {
+  const impl: ClientFetchLike =
+    fetchImpl ?? ((input, init) => globalThis.fetch(input, init))
+  return {
+    name,
+    send: ({ url, init }) => impl(url, init),
+  }
+}
+
+/**
+ * Adapt an in-process `(request: Request) => Promise<Response>` handler (such as
+ * `PortableGraphNode.fetch` or `@oa-sdk/mock-server`'s `createFetchMockHandler`) into
+ * a zero-socket {@link ClientTransport}.
+ */
+export function createInProcessFetchTransport(
+  handler: (request: Request) => Promise<Response>,
+  options?: { name?: string },
+): ClientTransport {
+  return {
+    name: options?.name ?? 'in-process-fetch',
+    send: ({ url, init }) => handler(new Request(url, init)),
+  }
+}
+
+/**
+ * Resolve the effective {@link ClientTransport} from `ClientConfig` (`transport` takes precedence over `fetch`).
+ */
+export function resolveClientTransport(
+  config: Pick<ClientConfig, 'transport' | 'fetch'> = {},
+): ClientTransport {
+  if (config.transport) return config.transport
+  return createFetchTransport(config.fetch, config.fetch ? 'custom-fetch' : 'global-fetch')
 }
 
 /** Auth middleware — HTTP Bearer token */

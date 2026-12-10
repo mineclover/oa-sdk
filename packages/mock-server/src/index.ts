@@ -5,6 +5,8 @@
 // entry points release-policy.json declares under optionalPeerEntryPoints.
 export { createNodeMockServer } from './adapters/node-http.js'
 export type { NodeMockServer, NodeMockServerOptions, OverrideResponse } from './adapters/node-http.js'
+export { createFetchMockHandler } from './adapters/fetch-handler.js'
+export type { FetchMockHandler, FetchMockHandlerOptions } from './adapters/fetch-handler.js'
 
 // ─── 스키마 해석 (@oa-sdk/parser re-export) ──────────────────────────────────
 export { foldSchema } from '@oa-sdk/parser'
@@ -35,11 +37,34 @@ export type { MockErrorCode, MockValidationStage, MockReceivedValueSummary, Mock
 export { classifyAjvErrors } from './errors/classifier.js'
 
 // ─── 테스트 헬퍼 ──────────────────────────────────────────────────────────────
-export { createTestClient, createCoverageTracker, createCallbackTracker } from './testing.js'
-export type { TestClient, TestResponse, CoverageTracker, CallbackTracker } from './testing.js'
+export {
+  createTestClient,
+  createCoverageTracker,
+  createCallbackTracker,
+  runScenarioMatrix,
+} from './testing.js'
+export type {
+  TestClient,
+  TestResponse,
+  CoverageTracker,
+  CallbackTracker,
+  ScenarioMatrixCase,
+  ScenarioMatrixTarget,
+  ScenarioMatrixCaseResult,
+  ScenarioMatrixTargetResult,
+  ScenarioMatrixResult,
+} from './testing.js'
 
 // ─── 플러그인 ─────────────────────────────────────────────────────────────────
 export type { MockPlugin, MockPluginContext, MockPluginResponse } from './core/plugin.js'
 export { inMemoryStorePlugin } from './plugins/in-memory-store.js'
 export type { InMemoryStorePlugin, InMemoryStoreOptions } from './plugins/in-memory-store.js'
+export { createScenarioManager } from './plugins/scenario-manager.js'
+export type {
+  ScenarioManager,
+  ScenarioManagerOptions,
+  TestScenarioDefinition,
+  ScenarioOperationRule,
+  ScenarioStepResponse,
+} from './plugins/scenario-manager.js'
 

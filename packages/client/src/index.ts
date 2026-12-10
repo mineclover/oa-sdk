@@ -18,6 +18,9 @@ export {
   bearerAuth,
   basicAuth,
   apiKeyAuth,
+  createFetchTransport,
+  createInProcessFetchTransport,
+  resolveClientTransport,
 } from './client-types.js'
 
 export type {
@@ -25,6 +28,9 @@ export type {
   ClientMiddleware,
   ClientMethodOptions,
   ClientResponse,
+  ClientFetchLike,
+  ClientTransportRequest,
+  ClientTransport,
 } from './client-types.js'
 
 export {
