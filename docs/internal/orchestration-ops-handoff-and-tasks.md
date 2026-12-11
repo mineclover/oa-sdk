@@ -257,7 +257,7 @@ flowchart TB
 
 | 구분 | 과제 | 현재 상태 | 비고 / 잔여 의사결정 |
 | :--- | :--- | :--- | :--- |
-| **CI 자동화** | GitHub Actions([ops-gate.yml](../../.github/workflows/ops-gate.yml))에 포터블 `ci:ops-gate -- --ci-portable` + `cargo clippy` 연동 | **완료** (`19/19 PASS` + `clippy` 0경고) | 형제 저장소(`spec-management-platform` 등)가 필요한 `meta-check`/`upstream pins`는 로컬 전체 `pnpm run ci:ops-gate`(31/31)로 유지 |
+| **CI 자동화** | GitHub Actions([ops-gate.yml](../../.github/workflows/ops-gate.yml))에 포터블 `ci:ops-gate -- --ci-portable` + `cargo fmt --check` + `cargo clippy` 연동 | **완료** (`19/19 PASS` + `fmt` 0차이 + `clippy` 0경고) | 형제 저장소(`spec-management-platform` 등)가 필요한 `meta-check`/`upstream pins`는 로컬 전체 `pnpm run ci:ops-gate`(31/31)로 유지 |
 | **CLI 운영 편의** | ACP v2 STDIO 서버(`acp:serve`) 및 MCP 2026-07-28 게이트웨이(`mcp:serve`, `mcp:serve:http`) 독립 CLI([mastra-mcp-cli.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/mastra-mcp-cli.ts)) 추가 | **완료** (STDIO EOF + HTTP SIGTERM `<3s` 검증) | [서버 기동 가이드](../guides/orchestration-server-operations.md) 동기화 완료 |
 | **외부 ACP · 라이브 복원력** | 다중 외부 ACP 매트릭스([ops-acp-matrix.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/scripts/ops-acp-matrix.ts)) 및 `@mastra/acp` 타임아웃 재시도 복원력(`maxTimeoutRetries` / `retryBackoffMs`) | **완료** (`5/5 PASS`: 내장 3모드 + `OpenCode@2.3.2` + `gemini-cli@0.70.0`) | `claude`/`codex`가 네이티브 ACP 모드를 제공할 경우 후보 목록에 즉시 추가 가능 |
 | **Studio UI 확장** | [studio-ui.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/studio-ui.ts)에 `Storage`/`SpecVault` 배지, SQLite Run 복구 패널(카드 5), `GET /api/studio/agents` 기반 Agent Catalog & DAG 실행 패널(카드 6) 추가 | **완료** (`studio-pipeline.test.ts` + `studio-persistence-hitl.test.ts` 10/10 PASS) | — |
@@ -265,3 +265,17 @@ flowchart TB
 | **Type Registry 거버넌스** | `@oa-sdk/authoring-kit`·`@oa-sdk/mock-server` 경계 위반 15건(`boundary:double-assertion` 5건 · `boundary:unvalidated-deserialize` 35건) 제거 및 베이스라인 동기화 | **완료** (`type-registry:check` 0위반, 예산 증액 0) | `docs/internal/type-registry-baseline.json` 동기화 + 루트 CI 게이트 전항목 통과 |
 | **패키지 승격 경계** | `spec-ops-agent-evals` 내 L2 오케스트레이션 런타임의 `packages/*` 승격 검토 | **의도적 보류 (L1/L2 경계 준수)** | [platform-scope.md](./platform-scope.md) Scope Reactivation 규칙 및 L1 무의존성 원칙에 따라 별도 Owner 결정 전까지 `examples/authoring-oa-sdk/spec-ops-agent-evals` 유지 |
 | **저장소 공통 열린 작업** | 외부 문서 상호운용(`tools-table-file-io` 실무 제품 Excel/Google Sheets/Notion XLSX·CSV E2E) | **코덱 결함 3건 수정 완료 · Excel/Sheets/Notion 대기** | [table-file-io.ts](../../packages/tools/src/table-file-io.ts) 3건 수정 및 선택적 검증([tools-document-interop-2026-12-11.json](../reports/tools-document-interop-2026-12-11.json)) 완료; LibreOffice는 선택적 참고 하네스로만 유지하고 실무 타깃(Excel/Google Sheets/Notion) 미검증으로 `external-document-interop` claim은 `unverified` 유지 |
+
+---
+
+## 7. 안정화 & 폴리싱 완료 원장 (Stabilization & Polishing Ledger)
+
+전체 저장소 보안·프로토콜·동시성·UI/UX·리소스 누수 감사 및 일괄 하드닝 완료 내역입니다 (`main` 푸시 완료, 전 게이트 PASS).
+
+| 커밋 | 트랙 | 핵심 안정화 · 폴리싱 내역 | 검증 결과 |
+| :--- | :--- | :--- | :--- |
+| `28690c56` | `@oa-sdk/client` · `@oa-sdk/mock-server` | `204`/`205`/`304`/`HEAD` 널 바디 응답 크래시 수정, `AbortSignal` · `ReadableStream` `duplex: 'half'` · 스트림 취소 안전성, 쿼리/폼 프로토타입 키 충돌 차단 | `client` 281/281 · `mock-server` 818/818 PASS |
+| `f95122af` | `@oa-sdk/authoring-kit` · `vault-edge-worker` | 순수 Web Standard 상수 시간 Bearer 검증·빈 토큰 fail-closed·사전 인증 DO 보호, 테넌트 R2 prefix 격리·`X-Vault-Key` `.`/`..` 차단, 멀티 부모 push 위상 정렬, `COMMIT_ID_MISMATCH`, pin 누락 fail-closed, HTTP `400`/`413`/`500`·`busy_timeout=5000`·`StringDecoder` | `authoring-kit` 41/41 · `vault-edge-worker verify:local` · `type-registry:check` 0위반 |
+| `ccda1ee4` | `crates/spec-vault-rs` · CI | 상수 시간 인증·`--auth-env` fail-closed·`413` 바디 상한·`import_pack` OOM 상한, HTTP 동기화 non-2xx fail-closed·멀티 부모 push, `COMMIT_ID_MISMATCH`, `cargo fmt` 및 `ops-gate.yml` `cargo fmt --check` 연동 | `fmt --check` 0차이 · `clippy -D warnings` 0경고 · `cargo test` 9/9 PASS |
+| `17df86b9` | Studio UI · Server · Storage | Procedure DAG 드롭다운(`res.procedures`)·`data-procedure` 스트림·`runKind: 'procedure-dag'` HITL 복구, `innerHTML` XSS 제거, 멀티 스테이지 HITL 유지, 스트림 중지/JSON 복사/접근성 UX, SSE 프록시 정리·`ERR_HTTP_HEADERS_SENT` 방지·4 MiB 상한·보안 헤더·경로 탈출 차단, `busy_timeout` 선행·동시 `resume` `409` 락 | `studio-pipeline` + `studio-persistence-hitl` 10/10 PASS |
+| `62be2513` | ACP · MCP · Catalog · CLI | 멀티바이트 UTF-8 `StringDecoder`·`EPIPE` 가드, JSON-RPC `-32600`/`-32602` 규격 준수, ACP 취소 레이스/EOF 드레인·브리지 직렬화/`dispose()` 정리, MCP 4 MiB 상한·STDIO 큐 복구·IPv6 브래킷, Catalog 동시성/세션 누수/순환 `$ref` 가드, 4개 CLI `--help`/플래그 차단(`pnpm --` 호환), 테스트 NDJSON 버퍼링·타이머 정리 | `spec-ops-agent-evals` 12/12 (66 passed) · `ops:acp:matrix` 5/5 · `ci:ops-gate` 31/31 · `--ci-portable` 19/19 PASS |

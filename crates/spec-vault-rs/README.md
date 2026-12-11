@@ -9,14 +9,16 @@
 
 - **비트 일치 해시 엔진 (`hash.rs`)**: SIMD `blake3` (`b3:<64-hex>`) + NFC/CRLF 정규화 + `rapidhash` V3 (`rh3:<16-hex>`)로 TypeScript `hash-spec-v1`과 동일한 섹션 봉인 산출.
 - **독립 로컬 워크스페이스 스캐너 (`scanner.rs`, `workspace-scan/v1`)**: `rayon` 병렬 워킹, `.vaultignore`(`!` 부정 포함) · 글롭 필터, `stat(mtimeMs, size)` 증분 캐시(`--cache`), `noCache: true` 암호학적 매니페스트 검증(`--verify`), 섹션 단위 `diff_workspace_scans`(`--diff-base`). `manager.rs`가 커밋·상태 조회 시 동일 스캐너를 재사용합니다.
-- **SQLite CAS + 바이너리 `zstd` 팩파일 (`store.rs`)**: `rusqlite` WAL 및 `TransactionBehavior::Immediate` CAS Ref 갱신, `SVPK01` 바이너리 스트리밍 `spec-vault-pack/v2-bin`(`.svpack.zst`) 백업·복원(`pack`/`unpack`), 경로 탈출 가드(`validate_safe_rel_path`), 미도달 커밋·블롭 `gc`.
-- **`axum` 무잠금 블롭 서버 & HTTPS TLS (`server.rs`, `Cargo.toml`)**: `/v1/vault/*` (`spec-vault-sync/v1`) 엔드포인트, SQLite 락 밖 `tokio::fs` 병렬 블롭 Read/Write, `rustls-tls` HTTPS 클라이언트, Bearer 인증, BLAKE3 업로드 검증(HTTP 400), Optimistic CAS 충돌 차단(HTTP 409 `CAS_MISMATCH`).
+- **SQLite CAS + 바이너리 `zstd` 팩파일 (`store.rs`)**: `rusqlite` WAL(`PRAGMA busy_timeout=5000`) 및 `TransactionBehavior::Immediate` CAS Ref 갱신, `SVPK01` 바이너리 스트리밍 `spec-vault-pack/v2-bin`(`.svpack.zst`) 백업·복원(`pack`/`unpack`, 메타 64 MiB·블롭 128 MiB OOM 상한 보호), 경로 탈출 가드(`validate_safe_rel_path`), `verify_integrity`의 `COMMIT_ID_MISMATCH` 헤더 봉인 검증, 미도달 커밋·블롭 `gc`.
+- **`axum` 무잠금 블롭 서버 & HTTPS TLS (`server.rs`, `manager.rs`, `Cargo.toml`)**: `/v1/vault/*` (`spec-vault-sync/v1`) 엔드포인트, SQLite 락 밖 `tokio::fs` 병렬 블롭 Read/Write, `rustls-tls` HTTPS 클라이언트, 상수 시간 Bearer 인증 및 `--auth-env` 미설정/공백 fail-closed, 128 MiB 바디 상한(`413 PAYLOAD_TOO_LARGE`), `400`/`500` 상태 패리티, BLAKE3 업로드 검증(`400`), Optimistic CAS 충돌 차단(`409 CAS_MISMATCH`), 멀티 부모 위상 정렬 푸시 및 원격 non-2xx fail-closed.
 - **IR 의미론적 Diff (`diff.rs`)**: Stage-1 TS 컴파일러가 생성한 `spec.ir.json`을 직접 비교(`ir-diff`)해 Breaking/Additive/Non-Breaking 및 `recommendedBump` 판정.
 - **STDIO MCP 서버 (`mcp.rs`)**: line-delimited JSON-RPC 2.0 (`vault_status`, `vault_log`, `vault_diff`, `vault_verify`, `vault_find_section`, `vault_ir_diff`, `vault_scan` — `vault_scan`은 `.spec-vault` 미초기화 폴더에서도 동작).
 
 ## 빌드 및 테스트
 
 ```bash
+cargo fmt --manifest-path crates/spec-vault-rs/Cargo.toml -- --check
+cargo clippy --manifest-path crates/spec-vault-rs/Cargo.toml --all-targets -- -D warnings
 cargo test --manifest-path crates/spec-vault-rs/Cargo.toml
 cargo build --manifest-path crates/spec-vault-rs/Cargo.toml
 

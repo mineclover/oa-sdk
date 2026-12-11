@@ -163,6 +163,12 @@ oa-authoring blueprint validate --dir . --json
 oa-authoring pins verify --json
 oa-authoring scan verify --dir . --baseline baseline.scan.json --json
 oa-authoring vault commit --workspace . --message "CI check" --entry tsp/my-domain.tsp --reject-breaking --json
+
+# 4. 저장소 통합 Ops Gate & 거버넌스 검증 (oa-sdk 루트)
+pnpm run ci:ops-gate                  # 로컬 전체 31/31 게이트 (L1 TS/Rust · 4 도메인 · L2 Evals/Smoke · Phase F 1B 변조 차단)
+pnpm run ci:ops-gate -- --ci-portable # GitHub Actions 포터블 19/19 게이트
+pnpm run ci:ops-gate -- --help        # 단계 필터(--only) 및 플래그 도움말
+pnpm run type-registry:check          # 경계 위반(any/double-assertion/unvalidated-deserialize) 0건 검증
 ```
 
 ---
@@ -178,6 +184,9 @@ oa-authoring vault commit --workspace . --message "CI check" --entry tsp/my-doma
 | `CONF_NAMESPACE_COLLISION` | 동일 청사진 내 PM 계약(`CONF-ART-*`)과 회의 원장(`CONF-01`) 혼용 | PM 절차와 Meeting 원장 절차를 별도 `*.procedure.json` 청사진으로 분리 |
 | `Zero Root Pollution violation` | `novel-engine-ts/` 또는 `google-tools/` 루트 경로 직접 쓰기 시도 | `--dir` / `ledgerDir` / `cwd`를 `{{artifactDir}}` 또는 `<repo>/artifacts/runs/<runId>/`로 변경 |
 | `Refused non-loopback dashboardUrl` (HTTP `400`) | `/api/studio/meeting-events/proxy`에 외부 호스트 전달 | `http://127.0.0.1:<port>` 또는 `http://localhost:<port>`만 허용 (SSRF 방어) |
-| `404 Run not found` on `/resume` | Studio 재기동으로 `InMemoryStore` 핸들 소실 | 재실행하거나 `ProcedureDagRuntime`에 `SpecVaultManager` 연결로 `draft/<runId>` 영속화 |
+| `404 Run not found` on `/resume` | `--storage-path` 미지정(`InMemoryStore`) 상태에서 Studio 재기동으로 핸들 소실 | `--storage-path .studio/studio.db`(Two-Store SQLite 영속화) + `--vault-dir` 지정 기동 |
+| `HTTP 409` (`status=resuming` / `is not suspended`) | 동일 `runId`에 중복 `resume` 요청 또는 이미 완료·반려된 실행 재개 시도 | 진행 중 요청 완료 대기 후 `GET /api/studio/runs/:runId`로 최신 상태 확인 |
+| `HTTP 413 Payload Too Large` | 요청 본문 상한 초과 (Studio/MCP HTTP 4 MiB, Spec Vault HTTP 128 MiB) | 대용량 아티팩트는 파일/Spec Vault 블롭 경로 참조로 분할 전달 |
+| `--auth-env` 환경변수 미설정/공백 오류 | `vault serve` / `spec-vault serve`가 fail-closed로 빈 토큰 기동을 차단 | `export VAULT_TOKEN="<strong-token>"` 설정 후 재기동 |
 | `HTTP 409 CAS_MISMATCH` / `CONFLICT_DIVERGED_REF` | 동시 두 워크스페이스가 동일 Spec Vault 브랜치를 분기 수정 | `oa-authoring vault fetch` → `diff` 확인 후 병합/재커밋(덮어쓰기 차단 정책) |
-| `Unknown workspace '<id>'` | 내장 3종(`spec-ops`, `evidence-flow-graph`, `character-bible`) 외 미등록 ID | 런타임 생성 시 `workspaceDirs: { '<id>': '<abs-path>' }` 등록 |
+| `Unknown workspace '<id>'` | 내장 4종(`spec-ops`, `evidence-flow-graph`, `character-bible`, `agent-catalog`) 외 미등록 ID | 런타임 생성 시 `workspaceDirs: { '<id>': '<abs-path>' }` 등록 |

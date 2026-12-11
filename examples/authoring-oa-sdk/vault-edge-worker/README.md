@@ -10,8 +10,8 @@
 ## 구성 요소
 
 - [wrangler.jsonc](./wrangler.jsonc): 단일 프로덕션 Worker(`oa-sdk-spec-vault-edge`), SQLite Durable Object(`SPEC_VAULT` / `new_sqlite_classes`), R2 버킷(`VAULT_BLOBS`), `observability` 로그·트레이스 활성화.
-- [src/index.ts](./src/index.ts): `SpecVaultDurableObject`(`DurableObject` 상속) + `createCloudflareVaultWorker()` 멀티테넌트(`X-Vault-Key`) 라우터 + 구조화 JSON 로그.
-- [scripts/verify-edge-worker.ts](./scripts/verify-edge-worker.ts): 로컬 `workerd`(`--local`) 및 프로덕션 원격 URL(`--url`)에 대해 `401→200` 인증, BLAKE3 CAS 블롭 업로드, `409 CAS_MISMATCH`, `HttpSpecVaultRemoteTransport` `push`→`pull`→`verifyIntegrity`를 일괄 검증.
+- [src/index.ts](./src/index.ts): `SpecVaultDurableObject`(`DurableObject` 상속) + `createCloudflareVaultWorker()` 멀티테넌트(`X-Vault-Key`) 라우터 + 구조화 JSON 로그. 운영 시 `VAULT_TOKEN`이 비어 있거나 미설정이면 `HTTP 503` fail-closed로 차단하며, 인증 실패 요청은 DO 라우팅 전 차단되고 R2 블롭은 테넌트별 키 프리픽스로 격리됩니다.
+- [scripts/verify-edge-worker.ts](./scripts/verify-edge-worker.ts): 로컬 `workerd`(`--local`) 및 프로덕션 원격 URL(`--url`)에 대해 `401→200` 인증, BLAKE3 CAS 블롭 업로드, `409 CAS_MISMATCH`, `HttpSpecVaultRemoteTransport` `push`→`pull`→`verifyIntegrity`, 테넌트 R2 격리를 일괄 검증.
 
 ## 로컬 검증 (`workerd` + DO SQLite + R2, 과금 0)
 

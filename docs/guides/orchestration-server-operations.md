@@ -90,10 +90,11 @@ curl -s http://127.0.0.1:8788/api/studio/pins
 curl -s http://127.0.0.1:8788/api/studio/runs
 ```
 
-- CLI 플래그는 `--flag value`와 `--flag=value` 형식을 모두 지원합니다(`--port`, `--host`, `--storage-path`, `--vault-dir`).
+- CLI 플래그는 `--flag value`, `--flag=value`, `pnpm --` 패스스루, `-h`/`--help`를 모두 지원하며(`--port`, `--host`, `--storage-path`, `--vault-dir`), 미지원 플래그 전달 시 fail-closed로 즉시 종료합니다. `SIGINT`/`SIGTERM` 수신 시 활성 실행·SQLite를 안전하게 정리합니다.
+- HTTP 보안·경계 가드: 모든 응답에 `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`를 기본 적용합니다. 요청 본문은 4 MiB 초과 시 `HTTP 413`, 잘못된 JSON·퍼센트 인코딩·쿼리 경로 탈출(`..`)은 `HTTP 400`으로 차단하며, SSE 클라이언트 연결이 끊기면 진행 중인 스트림을 즉시 중단(`AbortSignal`)합니다.
 - `--vault-dir`은 워크스페이스 루트(`<dir>`, 내부 `.spec-vault/` 자동 열기·초기화) 또는 `.spec-vault` 디렉터리 경로(`basename === '.spec-vault'` 자동 감지) 모두 허용하며, 초기화된 `SpecVaultManager`가 `ProcedureDagRuntime`에 자동 연결됩니다.
 - `GET /api/studio/health`는 `status`, `engine`, `defaultQualityMode`, `langfuseEnabled`, `persistentStorage` (`boolean`), `vaultEnabled` (`boolean`), `activeRuns`, `workspaces`를 반환합니다.
-- 브라우저에서 `http://127.0.0.1:8788/`에 접속하면 Zero-Build Studio 콘솔([studio-ui.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/studio-ui.ts))이 열리며, 워크스페이스·레시피 작성(카드 1~2), 실시간 SSE 로그(카드 3), 재기동 안전 HITL 승인 게이트(카드 4), 영속 SQLite 실행 이력 복구(카드 5, `GET /api/studio/runs`), Agent Catalog MCP/ACP 발견 및 DAG 청사진 실행(카드 6, `GET /api/studio/agents`)을 브라우저에서 직접 조작할 수 있습니다.
+- 브라우저에서 `http://127.0.0.1:8788/`에 접속하면 Zero-Build Studio 콘솔([studio-ui.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/studio-ui.ts))이 열리며, 워크스페이스·레시피 작성(카드 1~2), 실시간 `data-procedure` SSE 로그·스트림 중단·JSON 복사(카드 3), 다단계 재기동 안전 HITL 승인 배너/재개(카드 4), 영속 SQLite 실행 이력 복구(카드 5, `GET /api/studio/runs`), Agent Catalog MCP/ACP 발견 및 DAG 청사진 실행(카드 6, `GET /api/studio/agents`)을 브라우저에서 직접 조작할 수 있습니다.
 
 ### 3.2 전체 HTTP / `UIMessageStream` SSE 엔드포인트
 
@@ -114,7 +115,7 @@ curl -s http://127.0.0.1:8788/api/studio/runs
 | **스트리밍 실행** | `POST /api/studio/procedures/run/stream` | 청사진 전체 DAG(`.then`/`.parallel`/`.branch` + 4대 트랜스포트) 스트리밍 실행 |
 | **스트리밍 실행** | `POST /api/studio/stages/fill/stream` | `mode: "llm" \| "manual"` 단일 단계 슬롯 필링 스트리밍 |
 | **실행 조회 · HITL 재개** | `GET /api/studio/runs` · `GET /api/studio/runs/:runId` | 4종 런타임(`author`, `recipe`, `procedure-stage`, `procedure-dag`) 및 `studioStorage`(`studio_runs`) 통합 조회 (재기동 후에도 `suspended`/`completed` 복원 조회) |
-| **실행 조회 · HITL 재개** | `POST /api/studio/runs/:runId/resume` | `authorDocument` / `createRecipe` HITL 승인·반려(`{ approved, commitToTarget, reviewerNote }`, 재기동 복구 포함) |
+| **실행 조회 · HITL 재개** | `POST /api/studio/runs/:runId/resume` | 통합 HITL 재개 엔드포인트 (`authorDocument` · `createRecipe` · `procedure-stage` · `procedure-dag` 자동 라우팅, 재기동 복구, 스테이징 손실 검증 및 동시 중복 재개 `HTTP 409` 잠금 포함) |
 | **실행 조회 · HITL 재개** | `POST /api/studio/procedures/runs/:runId/resume` | 일시 정지된 DAG HITL 단계 승인·반려 후 후속 단계 완료 및 원자적 커밋 (재기동 후 `studioStorage`에서 블루프린트·`preSuspendByStage` 복구 및 `SpecVault` `main` 병합 지원) |
 | **실행 조회 · HITL 재개** | `POST /api/studio/stages/runs/:runId/resume` | 단일 단계 슬롯 필링 HITL 승인·반려 및 원자적 커밋 (재기동 복구 포함) |
 
@@ -124,7 +125,7 @@ curl -s http://127.0.0.1:8788/api/studio/runs
    - `--storage-path`를 생략하거나 `':memory:'`로 지정하면 `InMemoryStore` + 메모리 `Map`(`isPersistent: false`)으로 기동합니다.
    - `--storage-path <abs-or-rel-db-path>`를 지정하면 **이중 저장소 잠금 규칙(Zero `SQLITE_BUSY`)**에 따라 저장소를 분리합니다:
      - Mastra 워크플로/메모리 상태(`MastraCompositeStore`): `@mastra/libsql@^1.34.0` `LibSQLStore`가 `file:<absPath>`를 단독 점유합니다(`@libsql/client` 직접 임포트 금지).
-     - Studio 실행 인덱스(`studio_runs` 테이블): Node 26 내장 `node:sqlite`(`DatabaseSync`)가 전용 동반 파일 `<absPath>.studio.db`(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;`)로 관리합니다.
+     - Studio 실행 인덱스(`studio_runs` 테이블): Node 26 내장 `node:sqlite`(`DatabaseSync`)가 전용 동반 파일 `<absPath>.studio.db`(`PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;`)로 관리합니다.
    - 두 엔진이 동일한 `.db` 파일을 동시에 열지 않으므로 경합 잠금(`SQLITE_BUSY`) 없이 모든 4종 런타임(`author`, `recipe`, `procedure-stage`, `procedure-dag`)의 상태·스냅샷이 영속화됩니다.
 2. **서버 재기동 후 HITL 복구 절차 (`GET /api/studio/runs/:runId` → `POST .../resume`)**:
    - 서버가 `suspended` 상태에서 종료되더라도 `isPersistent: true`일 때는 `dispose()`가 미완료 `suspended` 실행의 `tempRoot`/`stagedDir`을 삭제하지 않고 보존합니다.
@@ -160,8 +161,9 @@ node packages/authoring-kit/dist/cli/index.js vault verify --workspace examples/
 node packages/authoring-kit/dist/cli/index.js vault gc --workspace examples/authoring-oa-sdk/character-bible --apply --json
 ```
 
-- **Cloudflare Workers / Durable Objects 배포**: `@oa-sdk/authoring-kit/vault-edge`의 `createCloudflareDurableObjectVault` / `createCloudflareVaultWorker`로 Node 프로세스 없이 동일 `spec-vault-sync/v1` 서버를 엣지에 배포할 수 있습니다([Spec Vault 가이드 6절](./spec-vault-vcs.md#6-3-런타임-이식-포트--bun-graph-db-시맨틱-그래프-투영)).
-- **Rust 서버 전환 & 팩파일 백업**: 동시 푸시 부하가 크거나 `zstd` 바이너리 백업(`spec-vault pack`/`unpack`)이 필요할 때는 동일 `.spec-vault/`에 대해 `spec-vault serve --port 8789`로 대체합니다.
+- **보안·프로토콜 경계 (TS · Rust 공통)**: `--auth-env <ENV>` 지정 시 환경변수가 비어 있거나 미설정이면 서버가 **fail-closed로 즉시 기동 실패**하며, Bearer 토큰은 상수 시간(constant-time)으로 비교합니다. 요청 본문은 128 MiB 초과 시 `HTTP 413 PAYLOAD_TOO_LARGE`, `blobs/has`의 `digests` 배열은 10,000건 초과 시 `HTTP 400`, 비정상 `refName`(경로 탈출·제어문자) 및 `COMMIT_ID_MISMATCH`는 fail-closed로 거부하며, 다중 부모 커밋 푸시는 위상 정렬 순서로 안전하게 전송됩니다. SQLite 연결은 `PRAGMA busy_timeout=5000`을 선행 설정합니다.
+- **Cloudflare Workers / Durable Objects 배포**: `@oa-sdk/authoring-kit/vault-edge`의 `createCloudflareDurableObjectVault` / `createCloudflareVaultWorker`로 Node 프로세스 없이 동일 `spec-vault-sync/v1` 서버를 엣지에 배포할 수 있습니다([Spec Vault 가이드 6절](./spec-vault-vcs.md#6-3-런타임-이식-포트--bun-graph-db-시맨틱-그래프-투영)). 운영 시 `VAULT_TOKEN` 미설정이면 `HTTP 503` fail-closed로 차단되며, 인증 실패 요청은 Durable Object 라우팅 전에 차단되고 R2 객체는 테넌트별 프리픽스로 격리됩니다.
+- **Rust 서버 전환 & 팩파일 백업**: 동시 푸시 부하가 크거나 `zstd` 바이너리 백업(`spec-vault pack`/`unpack`, 메타 64 MiB·블롭 128 MiB OOM 상한 적용)이 필요할 때는 동일 `.spec-vault/`에 대해 `spec-vault serve --port 8789`로 대체합니다.
 
 ---
 
@@ -172,7 +174,20 @@ node packages/authoring-kit/dist/cli/index.js vault gc --workspace examples/auth
 [mastra-mcp-gateway.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/mastra-mcp-gateway.ts)는 `agent-catalog/docs/*.md`의 `service-exposure`(`EXP-*`, `mcpEnabled: true`) 계약을 읽어 Mastra `@mastra/core/mcp` `MCPServerBase`(`mcpVersion: 2`, `protocolVersion: '2026-07-28'`)로 노출합니다. 레거시 `startSSE`는 구현하지 않으며 거부합니다.
 
 - **노출 도구**: `list_agents` · `get_agent` · `call_agent` 및 Bound `WF-*` 레코드의 `featuredMcpTool`(예: `run_architecture_review`).
-- **Streamable HTTP 기동 (`port: 0` 권장)**:
+- **독립 CLI 기동 ([mastra-mcp-cli.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/mastra-mcp-cli.ts))**: Streamable HTTP 서버는 4 MiB 요청 본문 상한(`HTTP 413`), IPv6 리터럴(`[::1]`) URL 포맷, 미지원 플래그 fail-closed 및 `SIGINT`/`SIGTERM` 안전 종료를 지원합니다.
+  ```bash
+  cd examples/authoring-oa-sdk/spec-ops-agent-evals
+
+  # 도움말 확인
+  pnpm run mcp:serve -- --help
+
+  # STDIO 모드 (MCP 클라이언트 서브프로세스 연동)
+  pnpm run mcp:serve -- --catalog-dir ../agent-catalog
+
+  # Streamable HTTP 모드 (포트 8790)
+  pnpm run mcp:serve:http -- --host 127.0.0.1 --port 8790 --http-path /mcp
+  ```
+- **프로그래매틱 Streamable HTTP 기동 (`port: 0` 권장)**:
   ```ts
   import { loadMastraMcpGateway, startMastraMcpHttpServer } from './src/mastra-mcp-gateway.js'
 
@@ -203,14 +218,17 @@ node packages/authoring-kit/dist/cli/index.js vault gc --workspace examples/auth
 ```bash
 cd examples/authoring-oa-sdk/spec-ops-agent-evals
 
+# 0. 도움말 확인 (미지원 플래그 전달 시 fail-closed 종료)
+pnpm run acp:serve -- --help
+
 # 1. 라이브 OpenAI 모델 연결 + 영속 LibSQLStore 스레드 저장 기동
-node --import tsx src/acp-v2-adapter/cli.ts \
+pnpm run acp:serve -- \
   --catalog-dir ../agent-catalog \
   --agent-id AGENT-ARCHITECTURE-REVIEWER \
   --storage-path .studio/acp-threads.db
 
 # 2. 오프라인 결정적 검증 모드 (--mock-mode / OA_ACP_V2_MOCK_MODE)
-node --import tsx src/acp-v2-adapter/cli.ts \
+pnpm run acp:serve -- \
   --catalog-dir ../agent-catalog \
   --agent-id AGENT-ARCHITECTURE-REVIEWER \
   --mock-mode permission-then-review
@@ -218,6 +236,7 @@ node --import tsx src/acp-v2-adapter/cli.ts \
 
 | CLI 플래그 / 환경변수 | 기본값 | 설명 |
 | :--- | :--- | :--- |
+| `-h`, `--help` | — | 사용법·플래그 목록 출력 후 정상 종료(exit `0`); 미지원 플래그는 fail-closed 오류 종료(exit `1`), stdin EOF 시 진행 중인 JSON-RPC 프레임을 모두 드레인한 뒤 안전 종료 |
 | `--catalog-dir <path>` (`AGENT_CATALOG_DIR`) | 내장 `agent-catalog` 경로 | `md-meta` 에이전트 카탈로그 디렉터리 지정 |
 | `--agent-id <id>` | 첫 활성 `acp.enabled` 바인딩 | `session/new`에서 `agentId` 생략 시 사용할 기본 에이전트 |
 | `--storage-path <path>` | `InMemoryStore` (`:memory:`) | 지정 시 `@mastra/libsql` `LibSQLStore`(`file:<absPath>`)로 스레드 메시지 영속화 |

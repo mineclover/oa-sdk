@@ -24,10 +24,10 @@
 # 1. L1 코어 빌드 (oa-sdk 루트)
 pnpm --filter @oa-sdk/authoring-kit build
 
-# 2. 오프라인 회귀 검증 (7 스위트 / 38 테스트)
+# 2. 오프라인 회귀 검증 (12 스위트 / 66 오프라인 테스트)
 cd examples/authoring-oa-sdk/spec-ops-agent-evals
 pnpm install && pnpm run typecheck && pnpm run test
 
-# 3. Studio 서버 기동 (http://127.0.0.1:8788 — Spec Vault 서버 병행 시 Vault는 --port 8789)
-pnpm run studio:serve -- --port 8788
+# 3. Studio 서버 기동 (영속 SQLite Storage + SpecVault 연결, --help 지원)
+pnpm run studio:serve -- --port 8788 --storage-path .studio/studio.db --vault-dir ../agent-catalog
 ```
