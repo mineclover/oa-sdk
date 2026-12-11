@@ -290,16 +290,17 @@ TypeSpec(`.tsp`)을 단일 정본(SSOT)으로 삼아 디스크 I/O 없이 인메
   - 별도 Origin 팝업을 여는 Origin 검증 핸드셰이크와 `MessageChannel` 위 양방향 JSON-RPC(취소·타임아웃·멱등성 키).
   - `defineContract`/`method`/`event` 타입 선언 규약, `createRpcApi`·`HandlerRegistry` RPC 생성 유틸리티 규격, 오류 코드·와이어 규격, `createMemoryBrowser` 테스트 더블.
 
-### 2.9 Authoring Kit · TypeSpec 스펙 컴파일러 · 로컬 검증 스캐너 · Spec Vault
+### 2.9 Authoring Kit · TypeSpec 스펙 컴파일러 · 로컬 검증 스캐너 · Spec Vault · AOP 인증
 - **[Authoring Kit 표준 가이드](./authoring-kit-standard.md)** (`@oa-sdk/authoring-kit`, 저장소 전용):
-  - `md-meta-authoring-guide/v1` 작성 가이드 스펙/비파괴 동기화, `hash-spec/v1`(RapidHash V3 + BLAKE3), 업스트림 핀 검증, 4대 실행 트랜스포트, 절차 청사진 DAG, GPT-6 3티어 라우터, 12대 서브패스 엔트리포인트 및 `oa-authoring` CLI.
+  - `md-meta-authoring-guide/v1` 작성 가이드 스펙/비파괴 동기화, `hash-spec/v1`(RapidHash V3 + BLAKE3), 업스트림 핀 검증, 4대 실행 트랜스포트, 절차 청사진 DAG, GPT-6 3티어 라우터, 순수 Web Standard AOP 커널(`./aop`), 범용 멀티서피스 인증/게이트웨이(`./auth`, `./auth-edge`), 15대 서브패스 엔트리포인트 및 `oa-authoring` CLI.
 - **[TypeSpec Authoring Compiler](./typespec-authoring-compiler.md)**:
   - 순수 데이터 모델 `.tsp` + `// @md.*` Pragma를 파싱해 `authoring-tsp-ir/v1` IR, 9대 의미 규칙 검증, Draft 2020-12 JSON Schema·`.d.ts`·Zero-Eval 가드·`profile.json`·Mermaid 그래프로 컴파일하는 4단계 파이프라인.
 - **[Spec Vault & Workspace Scanner](./spec-vault-vcs.md)** & **[Rust Data-Plane (`spec-vault-rs`)](../../crates/spec-vault-rs/README.md)**:
   - `.spec-vault` 비의존 `workspace-scan/v1` 로컬 무결성·증분 스캐너(`./scanner`, `.vaultignore`, `stat` 캐시, `noCache` 변조 탐지), Local-First CAS VCS + `spec-vault-sync/v1` 원격 동기화, 순수 Web Standard `./vault-edge`, `bun-graph-db` 그래프 투영 및 Rust `spec-vault` CLI/`axum`/STDIO MCP.
-- **에이전트 오케스트레이션 운영 세트 (역할별 분리 정본)**:
-  - [오케스트레이션 시스템 아키텍처](./orchestration-architecture.md): 3계층 구조, 패키지·런타임 의존성 매트릭스, Zero-LangChain 프로덕션 경계 및 `workspace-registry` · `studio-ui` 분리.
-  - [오케스트레이션 서버 운영 가이드](./orchestration-server-operations.md): `.env` 규칙, 포트 배치(`8788` Studio / `8789` Spec Vault / `4173` Meeting SSE), 전체 Studio HTTP/SSE API 및 Vault 원격 서버 운영.
+- **에이전트 오케스트레이션 & 보안 운영 세트 (역할별 분리 정본)**:
+  - [오케스트레이션 시스템 아키텍처](./orchestration-architecture.md): 3계층 구조, 핵심 관심사 vs AOP 횡단 관심사 경계, 패키지·런타임 의존성 매트릭스, Zero-LangChain 프로덕션 경계 및 15대 서브패스 지도.
+  - [AOP 인증 & 조합형 게이트웨이 가이드](./orchestration-auth-and-gateway.md): `@oa-sdk/authoring-kit/aop` (`JoinPoint`/`Pointcut`/`Advice`/`Weaver`) + `@oa-sdk/authoring-kit/auth(-edge)` (`oa1.*` TS↔Rust↔Edge 와이어 호환 서명 토큰, 단조 권한 축소, 7대 서피스 ACL, 단일 통합 게이트웨이 `gateway:serve`).
+  - [오케스트레이션 서버 운영 가이드](./orchestration-server-operations.md): `.env` 규칙, 포트 배치(`8788` Studio / `8789` Spec Vault / `8790` MCP / `8795` 통합 게이트웨이 / `4173` Meeting SSE), 전체 Studio HTTP/SSE API 및 Vault 원격 서버 운영.
   - [오케스트레이션 에이전트 운영 가이드](./orchestration-agent-operations.md): GPT-6 3티어 라우팅, HITL/DAG/4대 트랜스포트/슬롯 필링 운영 시나리오, Langfuse 관측성 및 장애 트러블슈팅.
   - [오케스트레이션 평가 하네스 & 벤치마크](./orchestration-eval-benchmarks.md): 8종 평가 케이스, 6종 런타임 실측 비교 매트릭스 및 오프라인 회귀 스위트.
   - [Mastra + ACP v2 + MCP + `md-meta` 개념 정본](./orchestration-mastra-acp-md-meta.md): 4-평면 아키텍처, `md-meta` 적합/부적합 경계, `@mastra/core` 실측 기능 대조, `stageKind: "agent-delegate"` 및 `agent-catalog` 실증 워크스페이스.

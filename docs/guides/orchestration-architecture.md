@@ -7,6 +7,7 @@
   - 에이전트 실행 · 라우팅 · HITL · DAG · CI 운영: [오케스트레이션 에이전트 운영 가이드](./orchestration-agent-operations.md)
   - 프레임워크 비교 평가 · 8종 케이스 기준선: [오케스트레이션 평가 하네스 & 벤치마크](./orchestration-eval-benchmarks.md)
   - Mastra + ACP v2 + MCP + `md-meta` 확장 설계: [Mastra + ACP v2 + MCP + `md-meta` 개념 정본](./orchestration-mastra-acp-md-meta.md)
+  - 횡단 관심사 AOP · 멀티서피스 인증 & 조합형 게이트웨이: [AOP 인증 & 조합형 게이트웨이 가이드](./orchestration-auth-and-gateway.md)
 - **하위 라이브러리 & 프로토콜 정본**:
   - [Authoring Kit 표준 가이드](./authoring-kit-standard.md) · [Library Entrypoints](./library-entrypoints.md) · [API Index](../internal/api-index.md#authoring-kit-oa-sdkauthoring-kit)
   - [TypeSpec Authoring Compiler](./typespec-authoring-compiler.md) · [Spec Vault & Workspace Scanner](./spec-vault-vcs.md) · [Rust Data-Plane (`spec-vault-rs`)](../../crates/spec-vault-rs/README.md)
@@ -18,15 +19,17 @@
 
 ```mermaid
 flowchart TB
-    subgraph L1["L1. 정식 표준 코어 (@oa-sdk/authoring-kit · 12 서브패스 + oa-authoring CLI)"]
+    subgraph L1["L1. 정식 표준 코어 (@oa-sdk/authoring-kit · 15 서브패스 + oa-authoring CLI)"]
         L1A["계약 · 가이드 · 프롬프트<br/>./tsp · ./compiler · ./guide · ./prompt-pack"]
         L1B["오케스트레이션 계약 · 라우팅 · 트랜스포트<br/>./blueprint · ./routing · ./transports"]
         L1C["무결성 · 스캔 · 버전 관리<br/>./hash-spec-v1 · ./pins · ./scanner · ./vault · ./vault-edge"]
-        L1RS["Rust Data-Plane (선택 · 비트 일치)<br/>crates/spec-vault-rs (spec-vault CLI/HTTP/MCP)"]
+        L1D["횡단 관심사 (AOP · 멀티서피스 인증 · 게이트웨이)<br/>./aop · ./auth · ./auth-edge (oa-auth-policy/v1 · oa1.*)"]
+        L1RS["Rust Data-Plane (선택 · 비트/토큰 일치)<br/>crates/spec-vault-rs (spec-vault CLI/HTTP/MCP · auth.rs)"]
     end
 
     subgraph L2["L2. 오케스트레이션 · Studio · Eval (examples/authoring-oa-sdk/spec-ops-agent-evals/)"]
         subgraph L2P["프로덕션 경로 (Zero @langchain/* · /v1/responses · Async Only)"]
+            GW["auth.ts · unified-gateway-server.ts<br/>단일 Fail-Closed AOP 멀티서피스 게이트웨이 (gateway:serve)"]
             WR["workspace-registry.ts · studio-ui.ts<br/>동적 도메인 레지스트리 · UI 뷰 분리"]
             CAT["agent-catalog-loader.ts · mastra-mcp-gateway.ts<br/>md-meta 동적 로더 · AgentController · MCP 2026-07-28"]
             ACP["acp-v2-adapter/* · acp-client-bridge.ts<br/>ACP v2 STDIO 서버 · @mastra/acp 외부 위임 브리지"]
@@ -47,9 +50,9 @@ flowchart TB
         CLOUD["외부 서비스<br/>OpenAI /v1/responses · Langfuse Cloud · Spec Vault HTTP / Cloudflare DO+R2"]
     end
 
-    L1A & L1B & L1C --> L2P
+    L1A & L1B & L1C & L1D --> L2P
     L1B --> L2E
-    L1C <-->|spec-vault-sync/v1 · .spec-vault/ 비트 일치| L1RS
+    L1C & L1D <-->|spec-vault-sync/v1 · oa1.* HMAC-SHA256 일치| L1RS
     L1A --> DOM
     L2P --> DOM
     L2P & L2E --> EXT
@@ -65,7 +68,7 @@ flowchart TB
 
 | 레이어 / 패키지 | 선언 파일 | 런타임 의존성 | 금지 / 격리 경계 |
 | :--- | :--- | :--- | :--- |
-| **`@oa-sdk/authoring-kit`** (L1 TS 코어) | [package.json](../../packages/authoring-kit/package.json) | **`@oa-sdk/codegen` (`workspace:*`)**, **`zod` (`^4.6.7`)** 2개 + Node 26 내장 `node:sqlite` | `@mastra/core`, `ai`, `@langchain/*`, OpenAI SDK에 **완전 비의존**. `./vault-edge`는 `node:*`·`Buffer`마저 0개 |
+| **`@oa-sdk/authoring-kit`** (L1 TS 코어) | [package.json](../../packages/authoring-kit/package.json) | **`@oa-sdk/codegen` (`workspace:*`)**, **`zod` (`^4.6.7`)** 2개 + Node 26 내장 `node:sqlite` | `@mastra/core`, `ai`, `@langchain/*`, OpenAI SDK에 **완전 비의존**. `./aop` · `./auth-edge` · `./vault-edge`는 `node:*`·`Buffer`마저 0개 |
 | **`spec-vault-rs`** (L1 Rust Data-Plane, 선택) | [Cargo.toml](../../crates/spec-vault-rs/Cargo.toml) | `axum`, `blake3`, `rusqlite`(bundled), `zstd`, `rayon`, `tokio`, `reqwest`(`rustls-tls`) | Stage-1 `.tsp` 프론트엔드(TS `@typespec/compiler`)를 복제하지 않고 `authoring-tsp-ir/v1` · `.spec-vault/` · `spec-vault-sync/v1`만 비트 일치 공유 |
 | **`spec-ops-agent-evals` 프로덕션 경로** (L2) | [package.json](../../examples/authoring-oa-sdk/spec-ops-agent-evals/package.json) | `@mastra/core@^1.89.0`, **`@mastra/acp@^0.4.5`**, **`@mastra/libsql@^1.34.0`**, `ai@^7.1.4`, `@ai-sdk/openai@^4.0.133`, `@langfuse/{client,otel,tracing}@^6.2.0`, `@opentelemetry/*`, `zod@^4.6.7`, Node 26 내장 `node:sqlite` | **Zero `@langchain/*` 임포트**, **Zero `../../spec-ops/src/model-routing` 우회 임포트**, 레거시 `provider.chat(` · 동기 `execFileSync` · deprecated `startSSE` 호출 금지, **`@libsql/client` 직접 임포트 금지**, 실시간 상태의 `md-meta` 역기록 금지 (`studio-pipeline.test.ts` 및 E2E 테스트에서 회귀 차단) |
 | **`spec-ops-agent-evals` Eval 비교 경로** (L2) | [shared-llm.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/shared-llm.ts) | `@langchain/{core,langgraph,openai}`, `@langfuse/langchain` (프로덕션 경로와 모듈 분리) | LangChain/LangGraph/Direct/`omp` 비교 실행 전용. 프로덕션 `studio-server`·`mastra-runner`·`aisdk-runner`에서 임포트 금지 |
@@ -103,14 +106,19 @@ flowchart TB
    - **Studio 워크플로 런타임 ([studio-workflows.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/studio-workflows.ts))**: 공용 타입/컨텍스트/스키마([studio-workflow-types.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/studio-workflow-types.ts)) → 문서 작성 워크플로([author-workflow.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/author-workflow.ts)) → 레시피 작성/감사 워크플로([recipe-workflow.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/recipe-workflow.ts)).
    - **단일 단계 슬롯 필러 ([slot-filler-workflow.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/slot-filler-workflow.ts))**: 비파괴 패치/격리 스테이징([slot-fill-apply.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/slot-fill-apply.ts)) · 프롬프트 컴파일/AI SDK v7 호출([slot-fill-prompt.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/slot-fill-prompt.ts)) · 상태/이벤트 스키마([slot-fill-schemas.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/slot-fill-schemas.ts)).
 
+10. **AOP 횡단 관심사 분리 경계 ([aop/index.ts](../../packages/authoring-kit/src/aop/index.ts) · [auth/aspects.ts](../../packages/authoring-kit/src/auth/aspects.ts) · [unified-gateway-server.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/unified-gateway-server.ts))**:
+    - 인증·인가(`order: 20`), 레이트 리미트(`30`), 헤더/환경변수 정규화(`40`), 단조 권한 축소(`50`), 비노출 감사/텔레메트리(`60`), 타임아웃(`70`), 보안 헤더(`10`)를 도메인 타깃(FS·MCP·CLI·ACP·Vault·Studio)과 분리된 재사용 `AopAspect` 모듈로 관리합니다.
+    - `@oa-sdk/authoring-kit/aop`는 Auth 모듈에 의존하지 않으며 `AopJoinPoint.principalId`만 공유하므로, 동일한 텔레메트리/레이트 리미트/타임아웃 애스펙트를 7대 서피스 어디에나 0-중복으로 위빙할 수 있습니다([AOP 인증 & 게이트웨이 가이드](./orchestration-auth-and-gateway.md)).
+
 ---
 
-## 4. L1 `@oa-sdk/authoring-kit` 12대 서브패스 역할 지도
+## 4. L1 `@oa-sdk/authoring-kit` 15대 서브패스 역할 지도
 
 상세 Export 목록과 CLI 플래그는 [Library Entrypoints](./library-entrypoints.md)와 [Authoring Kit 표준 가이드](./authoring-kit-standard.md)를 SSOT로 참조합니다.
 
-| 영역 | 서브패스 | 오케스트레이션에서의 책임 |
+| 관심사 축 | 서브패스 | 오케스트레이션에서의 책임 |
 | :--- | :--- | :--- |
-| **오케스트레이션 계약 · 실행 부품** | `./blueprint`, `./transports`, `./routing`, `./prompt-pack` | Kahn 위상 정렬 DAG 청사진 · `CONF_` 충돌 가드 · 4대 실행 트랜스포트 · GPT-6 3티어 사다리 · 상속형 프롬프트 팩 |
+| **오케스트레이션 계약 · 실행 부품** | `./blueprint`, `./transports`, `./routing`, `./prompt-pack` | Kahn 위상 정렬 DAG 청사진 · `CONF_` 충돌 가드 · 4대 실행 트랜스포트(MCP HTTP 포함) · GPT-6 3티어 사다리 · 상속형 프롬프트 팩 |
 | **SSOT 스펙 · 작성 표준** | `./tsp`, `./compiler`, `./guide` | 단일 `.tsp` + `// @md.*` Pragma 4단계 컴파일 · 선언형 작성 가이드 비파괴 동기화/드리프트 검사 |
 | **무결성 · 스캔 · 버전 관리** | `./hash-spec-v1`, `./pins`, `./scanner`, `./vault`, `./vault-edge` | RapidHash V3(`rh3:`) + BLAKE3(`b3:`) 봉인 · 업스트림 핀 검증 · 독립 워크스페이스 스캐너 · Local-First/원격 CAS Vault |
+| **횡단 관심사 (AOP · 인증 · 게이트웨이)** | `./aop`, `./auth-edge`, `./auth` | 순수 Web Standard AOP 합성 커널(`JoinPoint`/`Pointcut`/`Advice`/`Weaver`) · `oa1.*` HMAC-SHA256 능력 토큰 · 단조 축소 · 인증 FS/MCP/CLI 어댑터 · 조합형 게이트웨이 |

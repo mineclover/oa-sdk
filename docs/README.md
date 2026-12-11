@@ -85,7 +85,7 @@ Core/Downstream, 저장소 전용, maintenance, 외부 제품·미래 TODO는 �
 | 공개 OpenAPI 문서를 검증하고 TypeScript 타입을 생성 | [Quick Start](./guides/quick-start.md) |
 | 상태 유지 Mock 서버 구동 및 프론트엔드 병렬 개발 | [Mock 서버 사용법](./guides/mock-server-usage.md) |
 | OpenAPI artifact를 Cloudflare Forge SDK/CLI 표면으로 투영 | [Cloudflare Forge 지원](./guides/forge-support.md) |
-| `.tsp` 단일 정본 작성 가이드·컴파일러 · 로컬 검증 스캐너 · Spec Vault VCS 운용 | [Authoring Kit 표준 가이드](./guides/authoring-kit-standard.md) → [TypeSpec 컴파일러](./guides/typespec-authoring-compiler.md) → [Spec Vault & Scanner](./guides/spec-vault-vcs.md) |
+| `.tsp` 단일 정본 작성 가이드·컴파일러 · 로컬 검증 스캐너 · Spec Vault VCS · AOP 인증/게이트웨이 운용 | [Authoring Kit 표준 가이드](./guides/authoring-kit-standard.md) → [TypeSpec 컴파일러](./guides/typespec-authoring-compiler.md) → [Spec Vault & Scanner](./guides/spec-vault-vcs.md) → [AOP 인증 & 게이트웨이](./guides/orchestration-auth-and-gateway.md) |
 | 선언적 다중 프로파일 스펙 및 거버넌스를 설정 | [선언적 스펙 설정 (oa.config.ts)](./guides/declarative-spec-configuration.md) → [스키마 아키텍처 및 작성 규칙](./guides/schema-architecture-and-conventions.md) |
 | 브라우저(WebMCP) 도구 노출, 게이트웨이 및 P2P 중계 연동 | [WebMCP 프로젝션 가이드](./guides/webmcp-projection-and-relay-guide.md) → [WebMCP 개념 아키텍처](./concepts/webmcp-peering-mesh-and-collab.md) |
 | TypeSpec(.tsp) 단일 정본 인메모리 빌더 및 openapi-ts 스타일 클라이언트·Query 연동 | [TypeSpec Builder Platform](./guides/typespec-builder-platform.md) → [빌더 사용성 평가 리포트](./reports/typespec-builder-usability-report.md) |

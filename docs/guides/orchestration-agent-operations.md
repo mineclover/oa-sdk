@@ -4,6 +4,7 @@
 
 - 시스템 구조 · 의존성 경계: [오케스트레이션 시스템 아키텍처](./orchestration-architecture.md)
 - 서버 기동 · 포트 · 엔드포인트: [오케스트레이션 서버 운영 가이드](./orchestration-server-operations.md)
+- 횡단 관심사 AOP · 멀티서피스 인증 & 게이트웨이: [AOP 인증 & 조합형 게이트웨이 가이드](./orchestration-auth-and-gateway.md)
 - 프레임워크 비교 평가 기준선: [오케스트레이션 평가 하네스 & 벤치마크](./orchestration-eval-benchmarks.md)
 
 ---

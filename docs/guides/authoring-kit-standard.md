@@ -6,31 +6,34 @@
 - `.tsp` 컴파일러 아키텍처 정본: [4단계 TypeSpec 스펙 컴파일러 가이드](./typespec-authoring-compiler.md)
 - Local-First Spec Vault & 원격 동기화 정본: [Spec Vault & Version Control](./spec-vault-vcs.md) · [Rust Data-Plane (`spec-vault-rs`)](../../crates/spec-vault-rs/README.md)
 - 구현 관리 원장(SSOT): [Authoring Kit 구현 관리 원장](../internal/authoring-kit-implementation-ledger.md)
-- 오케스트레이션 공식 운영 가이드: [아키텍처·의존성](./orchestration-architecture.md) · [서버 운영](./orchestration-server-operations.md) · [에이전트 운영](./orchestration-agent-operations.md) · [평가 기준선](./orchestration-eval-benchmarks.md)
+- 오케스트레이션 공식 운영 가이드: [아키텍처·의존성](./orchestration-architecture.md) · [서버 운영](./orchestration-server-operations.md) · [에이전트 운영](./orchestration-agent-operations.md) · [평가 기준선](./orchestration-eval-benchmarks.md) · [AOP 인증 & 게이트웨이](./orchestration-auth-and-gateway.md)
 - API 정본 인덱스: [API Index](../internal/api-index.md#authoring-kit-oa-sdkauthoring-kit)
 - 예제 규격: [Authoring OA-SDK Overview](../../examples/authoring-oa-sdk/README.md) · [PROCEDURE-BLUEPRINT-SPEC.md](../../examples/authoring-oa-sdk/PROCEDURE-BLUEPRINT-SPEC.md) · [LIFECYCLE-ARCHITECTURE.md](../../examples/authoring-oa-sdk/LIFECYCLE-ARCHITECTURE.md)
 
 ---
 
-## 1. 아키텍처와 12대 서브패스 엔트리포인트
+## 1. 아키텍처와 15대 서브패스 엔트리포인트 (핵심 관심사 vs 횡단 관심사)
 
-`@oa-sdk/authoring-kit`의 런타임 의존성은 **`@oa-sdk/codegen` (`workspace:*`) + `zod` 2개**뿐이며, `@mastra/core` · `ai` · `@langchain/*` 등 LLM/에이전트 프레임워크에 전혀 의존하지 않습니다. (`./vault-edge`는 `node:*`와 `Buffer` 의존성마저 0개인 순수 Web Standard 엔트리포인트입니다.)
+`@oa-sdk/authoring-kit`의 런타임 의존성은 **`@oa-sdk/codegen` (`workspace:*`) + `zod` 2개**뿐이며, `@mastra/core` · `ai` · `@langchain/*` 등 LLM/에이전트 프레임워크에 전혀 의존하지 않습니다. (`./aop` · `./auth-edge` · `./vault-edge`는 `node:*`와 `Buffer` 의존성마저 0개인 순수 Web Standard 엔트리포인트입니다.)
 
-| 서브패스 | 포맷 / 표준 | 핵심 역할 |
-| :--- | :--- | :--- |
-| `@oa-sdk/authoring-kit` | — | 전체 공개 스키마·함수·타입 통합 배럴 |
-| `@oa-sdk/authoring-kit/guide` | `md-meta-authoring-guide/v1` | 선언형 작성 가이드 검증·상속(`extendsGuideId`)·마크다운/프롬프트 렌더링·비파괴 마커 동기화·BLAKE3+RapidHash V3 드리프트 검사 |
-| `@oa-sdk/authoring-kit/hash-spec-v1` | `hash-spec/v1` | 개별 섹션 변경 검출(`RapidHash V3`, seed `0`, `rh3:`) + 원문/전송 봉인(`BLAKE3`, unkeyed 256-bit, `b3:`) |
-| `@oa-sdk/authoring-kit/pins` | `md-meta-recipe-registry/v1` / `video-models-consumption-pin/v1` | 업스트림 원천 SHA-256 검증 + BLAKE3 `transferSeal` 계산·전송 검증(`verifyArtifactTransferSeals`) |
-| `@oa-sdk/authoring-kit/transports` | L1↔L2/L3 4대 트랜스포트 | `pm-dispatch-eval` · `cli-json-step` · `mcp-agent-step` · `md-hitl-ledger`, `CorrelationEnvelope`, `CONF-` / Zero Root Pollution 가드 |
-| `@oa-sdk/authoring-kit/prompt-pack` | `md-meta-prompt-pack/v1` | `CORE_MD_META_PROMPT_PACK` 기반 상속형 프롬프트 컴파일(`PromptPackRegistry`) |
-| `@oa-sdk/authoring-kit/blueprint` | `md-meta-procedure-blueprint/v1` | Kahn 위상 정렬(`computeTopologicalStrata`), `stageKind` 완결성, `CONF_NAMESPACE_COLLISION` 검증 |
-| `@oa-sdk/authoring-kit/routing` | GPT-6 3-Tier | `gpt-6-luna` → `gpt-6.1-terra` → `gpt-6.2-sol` 단계·중요도 라우터 & 복구 가이드 변환 |
-| `@oa-sdk/authoring-kit/tsp` | TypeSpec `.tsp` SSOT | 고수준 `.tsp` 컴파일/드리프트 래퍼 및 단일 파일 스타터 스캐폴더(`scaffoldDomainTypeSpec`) |
-| `@oa-sdk/authoring-kit/compiler` | 4-Stage `.tsp` Compiler | AST + `// @md.*` Pragma 프론트엔드 · `authoring-tsp-ir/v1` IR · 9대 의미 검증기 · 플러그형 타깃 이미터(`TspEmitterRegistry`) |
-| `@oa-sdk/authoring-kit/scanner` | `workspace-scan/v1` | `.vaultignore` + 증분 `stat(mtimeMs, size)` 캐시 기반 독립 로컬 스캐너 · 섹션 단위 `diff` · 암호학적 매니페스트 무결성 검증 |
-| `@oa-sdk/authoring-kit/vault` | `spec-vault-sync/v1` | Local-First `.spec-vault` BLAKE3 CAS + SQLite WAL + `.tsp` IR Diff + `bun-graph-db` 시맨틱 그래프 투영 + HTTP 원격 동기화 |
-| `@oa-sdk/authoring-kit/vault-edge` | Pure Web Standard | 제로 `node:*` · 제로 `Buffer` 전용 Vault/스캐너 코어 (Cloudflare Durable Objects + R2 / Browser WASM `sql.js`) |
+| 관심사 축 | 서브패스 | 포맷 / 표준 | 핵심 역할 |
+| :--- | :--- | :--- | :--- |
+| **통합 배럴** | `@oa-sdk/authoring-kit` | — | 전체 공개 스키마·함수·타입 통합 배럴 |
+| **SSOT 스펙 · 작성** | `@oa-sdk/authoring-kit/tsp` | TypeSpec `.tsp` SSOT | 고수준 `.tsp` 컴파일/드리프트 래퍼 및 단일 파일 스타터 스캐폴더(`scaffoldDomainTypeSpec`) |
+| **SSOT 스펙 · 작성** | `@oa-sdk/authoring-kit/compiler` | 4-Stage `.tsp` Compiler | AST + `// @md.*` Pragma 프론트엔드 · `authoring-tsp-ir/v1` IR · 9대 의미 검증기 · 플러그형 타깃 이미터(`TspEmitterRegistry`) |
+| **SSOT 스펙 · 작성** | `@oa-sdk/authoring-kit/guide` | `md-meta-authoring-guide/v1` | 선언형 작성 가이드 검증·상속(`extendsGuideId`)·마크다운/프롬프트 렌더링·비파괴 마커 동기화·BLAKE3+RapidHash V3 드리프트 검사 |
+| **오케스트레이션 · 실행** | `@oa-sdk/authoring-kit/prompt-pack` | `md-meta-prompt-pack/v1` | `CORE_MD_META_PROMPT_PACK` 기반 상속형 프롬프트 컴파일(`PromptPackRegistry`) |
+| **오케스트레이션 · 실행** | `@oa-sdk/authoring-kit/blueprint` | `md-meta-procedure-blueprint/v1` | Kahn 위상 정렬(`computeTopologicalStrata`), `stageKind` 완결성, `CONF_NAMESPACE_COLLISION` 검증 |
+| **오케스트레이션 · 실행** | `@oa-sdk/authoring-kit/routing` | GPT-6 3-Tier | `gpt-6-luna` → `gpt-6.1-terra` → `gpt-6.2-sol` 단계·중요도 라우터 & 복구 가이드 변환 |
+| **오케스트레이션 · 실행** | `@oa-sdk/authoring-kit/transports` | L1↔L2/L3 트랜스포트 | `pm-dispatch-eval` · `cli-json-step` · `mcp-agent-step`(STDIO + Streamable HTTP) · `md-hitl-ledger`, `CorrelationEnvelope`, `CONF-` / Zero Root Pollution 가드 |
+| **무결성 · 스캔 · Vault** | `@oa-sdk/authoring-kit/hash-spec-v1` | `hash-spec/v1` | 개별 섹션 변경 검출(`RapidHash V3`, seed `0`, `rh3:`) + 원문/전송 봉인(`BLAKE3`, unkeyed 256-bit, `b3:`) |
+| **무결성 · 스캔 · Vault** | `@oa-sdk/authoring-kit/pins` | `md-meta-recipe-registry/v1` / `video-models-consumption-pin/v1` | 업스트림 원천 SHA-256 검증 + BLAKE3 `transferSeal` 계산·전송 검증(`verifyArtifactTransferSeals`) |
+| **무결성 · 스캔 · Vault** | `@oa-sdk/authoring-kit/scanner` | `workspace-scan/v1` | `.vaultignore` + 증분 `stat(mtimeMs, size)` 캐시 기반 독립 로컬 스캐너 · 섹션 단위 `diff` · 암호학적 매니페스트 무결성 검증 |
+| **무결성 · 스캔 · Vault** | `@oa-sdk/authoring-kit/vault` | `spec-vault-sync/v1` | Local-First `.spec-vault` BLAKE3 CAS + SQLite WAL + `.tsp` IR Diff + `bun-graph-db` 시맨틱 그래프 투영 + HTTP 원격 동기화 |
+| **무결성 · 스캔 · Vault** | `@oa-sdk/authoring-kit/vault-edge` | Pure Web Standard | 제로 `node:*` · 제로 `Buffer` 전용 Vault/스캐너/Auth 코어 (Cloudflare Durable Objects + R2 / Browser WASM `sql.js`) |
+| **횡단 관심사 (AOP · 보안)** | `@oa-sdk/authoring-kit/aop` | Pure Web Standard AOP | 도메인 중립 AOP 합성 커널(`JoinPoint`, `Pointcut`, `Advice`, `Aspect`, `createAspectWeaver`, `weaveFunction`/`Object`/`FetchHandler`, RateLimit·Telemetry·Timeout·SecurityHeaders) |
+| **횡단 관심사 (AOP · 보안)** | `@oa-sdk/authoring-kit/auth-edge` | `oa-auth-policy/v1` (Pure Web) | 제로 `node:*` · 제로 `Buffer` 멀티서피스 인증 엔진, `oa1.*` HMAC-SHA256 능력 토큰, 단조 축소(Attenuation), 보안 애스펙트(`createAuthAspect`·`createMcpAuthAspect`·`weaveMcpToolHandler`), AOP 기반 `createAuthGateway` |
+| **횡단 관심사 (AOP · 보안)** | `@oa-sdk/authoring-kit/auth` | `oa-auth-policy/v1` (Full Node) | `./auth-edge` + 심링크 차단 인증 파일시스템(`createAuthenticatedFilesystem`), 인증 CLI 러너(`executeAuthenticatedCliJsonTransport`), 정책 파일/환경변수 빌더, Node 게이트웨이 호스트 |
 
 ---
 
@@ -79,7 +82,13 @@ oa-authoring scan diff --dir . --base baseline.scan.json --json
 oa-authoring vault init   --workspace <dir> --json
 oa-authoring vault commit --workspace <dir> --message "<msg>" --entry tsp/main.tsp --reject-breaking --json
 oa-authoring vault sync   --workspace <dir> --remote origin --json
-oa-authoring vault serve  --vault-dir <dir>/.spec-vault --host 127.0.0.1 --port 8789 --auth-env VAULT_TOKEN
+oa-authoring vault serve  --vault-dir <dir>/.spec-vault --host 127.0.0.1 --port 8789 --auth-secret-env OA_AUTH_SECRET
+
+# 범용 멀티서피스 인증 토큰 발급 · 검증 · 정책 검사 ([AOP 인증 & 게이트웨이 가이드](./orchestration-auth-and-gateway.md))
+oa-authoring auth issue --secret-env OA_AUTH_SECRET --sub agent:reviewer --scopes fs:read,mcp:tools:list --surfaces filesystem,mcp --json
+oa-authoring auth verify --token-env OA_AUTH_TOKEN --secret-env OA_AUTH_SECRET --surface mcp --scope mcp:tools:list --json
+oa-authoring auth inspect --token-env OA_AUTH_TOKEN --json
+oa-authoring auth check-policy --policy auth-policy.json --json
 ```
 
 - **OpenAI API 표준**: 프로덕션 오케스트레이션 러너(`ai-sdk`, `mastra`, `slot-filler`, `studio-workflows`)는 `@ai-sdk/openai`의 `provider.responses(modelId)`(`POST /v1/responses`)를 사용합니다.
