@@ -1,5 +1,12 @@
 import { z } from 'zod'
 import {
+  type AuthCredential,
+  type AuthEngine,
+  type AuthVaultOperation,
+  attachCredentialToHeaders,
+  extractCredentialFromHeaders,
+} from '../auth/core.js'
+import {
   type Blake3Seal,
   SPEC_VAULT_SYNC_PROTOCOL,
   type SpecVaultRemoteTransport,
@@ -220,6 +227,8 @@ export interface HttpSpecVaultRemoteOptions {
   readonly remoteName: string
   readonly endpoint: string
   readonly authToken?: string | undefined
+  readonly authCredential?: AuthCredential | undefined
+  readonly vaultKey?: string | undefined
   readonly timeoutMs?: number | undefined
   readonly fetchImpl?: typeof fetch | undefined
 }
@@ -233,6 +242,8 @@ export class HttpSpecVaultRemoteTransport implements SpecVaultRemoteTransport {
   readonly kind: VaultRemoteKind = 'http'
   readonly endpoint: string
   private readonly authToken?: string | undefined
+  private readonly authCredential?: AuthCredential | undefined
+  private readonly vaultKey?: string | undefined
   private readonly timeoutMs: number
   private readonly fetchImpl: typeof fetch
 
@@ -240,6 +251,8 @@ export class HttpSpecVaultRemoteTransport implements SpecVaultRemoteTransport {
     this.remoteName = options.remoteName
     this.endpoint = options.endpoint.replace(/\/+$/, '')
     this.authToken = options.authToken
+    this.authCredential = options.authCredential
+    this.vaultKey = options.vaultKey
     this.timeoutMs = options.timeoutMs ?? 15_000
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch
   }
@@ -249,8 +262,13 @@ export class HttpSpecVaultRemoteTransport implements SpecVaultRemoteTransport {
     init: RequestInit = {},
   ): Promise<Response> {
     const headers = new Headers(init.headers)
-    if (this.authToken) {
+    if (this.authCredential) {
+      attachCredentialToHeaders(headers, this.authCredential)
+    } else if (this.authToken) {
       headers.set('authorization', `Bearer ${this.authToken}`)
+    }
+    if (this.vaultKey) {
+      headers.set('x-vault-key', this.vaultKey)
     }
     headers.set('x-spec-vault-protocol', SPEC_VAULT_SYNC_PROTOCOL)
 
@@ -546,18 +564,69 @@ export class HttpSpecVaultRemoteTransport implements SpecVaultRemoteTransport {
   }
 }
 
-function jsonResponse(payload: unknown, status = 200): Response {
+function jsonResponse(
+  payload: unknown,
+  status = 200,
+  extraHeaders?: Readonly<Record<string, string>>,
+): Response {
   return new Response(JSON.stringify(payload), {
     status,
     headers: {
       'content-type': 'application/json; charset=utf-8',
       'x-spec-vault-protocol': SPEC_VAULT_SYNC_PROTOCOL,
+      ...(extraHeaders ?? {}),
     },
   })
 }
 
 export interface SpecVaultHttpHandlerOptions {
+  /** Legacy static Bearer token (100% backward compatible). */
   readonly authToken?: string | undefined
+  /** Unified multi-provider `AuthEngine` enforcing scopes (`vault:health|read|write|cas-ref`), `allowVaultKeys`, and `allowRefs`. */
+  readonly auth?: AuthEngine | undefined
+  /** Optional tenant/vault key bound to this store instance (falls back to `x-vault-key` header). */
+  readonly vaultKey?: string | undefined
+  readonly apiKeyHeader?: string | undefined
+}
+
+function classifyVaultRouteAuth(
+  method: string,
+  pathname: string,
+): {
+  readonly operation: AuthVaultOperation
+  readonly requiredScopes: readonly string[]
+  readonly refName?: string | undefined
+} {
+  if (method === 'GET' && pathname === '/v1/vault/health') {
+    return { operation: 'health', requiredScopes: ['vault:health'] }
+  }
+  if (pathname.startsWith('/v1/vault/refs/')) {
+    let refName: string | undefined
+    try {
+      refName = decodeURIComponent(pathname.slice('/v1/vault/refs/'.length))
+    } catch {
+      refName = undefined
+    }
+    if (method === 'POST') {
+      return {
+        operation: 'cas-ref',
+        requiredScopes: refName ? ['vault:cas-ref', `vault:ref:${refName}`] : ['vault:cas-ref'],
+        ...(refName ? { refName } : {}),
+      }
+    }
+    return {
+      operation: 'read',
+      requiredScopes: ['vault:read'],
+      ...(refName ? { refName } : {}),
+    }
+  }
+  if (
+    (method === 'PUT' && pathname.startsWith('/v1/vault/objects/')) ||
+    (method === 'POST' && pathname === '/v1/vault/commits')
+  ) {
+    return { operation: 'write', requiredScopes: ['vault:write'] }
+  }
+  return { operation: 'read', requiredScopes: ['vault:read'] }
 }
 
 /**
@@ -568,25 +637,70 @@ export function createSpecVaultHttpHandler(
   store: SpecVaultStore,
   options?: SpecVaultHttpHandlerOptions,
 ): (request: Request) => Promise<Response> {
-  const hasAuthOption = options !== undefined && options.authToken !== undefined
+  const hasStaticAuthOption = options !== undefined && options.authToken !== undefined
   const expectedToken = options?.authToken ?? ''
+  const authEngine = options?.auth
 
   return async (request: Request): Promise<Response> => {
-    if (hasAuthOption) {
-      if (!expectedToken.trim()) {
-        return jsonResponse({ error: 'UNAUTHORIZED' }, 401)
-      }
-      const auth = request.headers.get('authorization') ?? ''
-      if (!constantTimeEquals(auth, `Bearer ${expectedToken}`)) {
-        return jsonResponse({ error: 'UNAUTHORIZED' }, 401)
-      }
-    }
-
     let pathname: string
     try {
       pathname = new URL(request.url).pathname
     } catch {
       return jsonResponse({ error: 'INVALID_URL' }, 400)
+    }
+
+    if (authEngine) {
+      const credential = extractCredentialFromHeaders(request.headers, {
+        apiKeyHeader: options?.apiKeyHeader,
+      })
+      const routeAuth = classifyVaultRouteAuth(request.method, pathname)
+      const vaultKey =
+        options?.vaultKey?.trim() ||
+        request.headers.get('x-vault-key')?.trim() ||
+        undefined
+      // For cas-ref, require vault:cas-ref (or vault:write) and allow optional vault:ref:<name> restriction via vault.allowRefs/denyRefs
+      const requiredAnyScopes =
+        routeAuth.operation === 'cas-ref'
+          ? ['vault:cas-ref', 'vault:write']
+          : routeAuth.operation === 'health'
+            ? ['vault:health', 'vault:read']
+            : routeAuth.requiredScopes
+      const decision = await authEngine.authenticateAndAuthorize(credential, {
+        surface: 'vault',
+        action: `${request.method} ${pathname}`,
+        requiredAnyScopes,
+        ...(vaultKey ? { tenant: vaultKey } : {}),
+        resource: routeAuth.refName ? `vault:ref:${routeAuth.refName}` : pathname,
+        vault: {
+          operation: routeAuth.operation,
+          ...(vaultKey ? { vaultKey } : {}),
+          ...(routeAuth.refName ? { refName: routeAuth.refName } : {}),
+        },
+      })
+      if (!decision.allowed) {
+        const status = decision.httpStatus === 200 ? 403 : decision.httpStatus
+        return jsonResponse(
+          {
+            error: decision.code ?? (status === 401 ? 'UNAUTHORIZED' : 'FORBIDDEN'),
+            ...(decision.reason ? { detail: decision.reason } : {}),
+            surface: 'vault',
+          },
+          status,
+          status === 401 ? { 'www-authenticate': 'Bearer realm="spec-vault"' } : undefined,
+        )
+      }
+    } else if (hasStaticAuthOption) {
+      if (!expectedToken.trim()) {
+        return jsonResponse({ error: 'UNAUTHORIZED' }, 401, {
+          'www-authenticate': 'Bearer realm="spec-vault"',
+        })
+      }
+      const auth = request.headers.get('authorization') ?? ''
+      if (!constantTimeEquals(auth, `Bearer ${expectedToken}`)) {
+        return jsonResponse({ error: 'UNAUTHORIZED' }, 401, {
+          'www-authenticate': 'Bearer realm="spec-vault"',
+        })
+      }
     }
 
     try {

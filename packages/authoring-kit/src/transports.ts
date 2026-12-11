@@ -16,6 +16,16 @@ import { existsSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import { z } from 'zod'
+import {
+  type AuthCredential,
+  type AuthEngine,
+  AuthError,
+  type AuthPrincipal,
+  attachCredentialToEnv,
+  attachCredentialToHeaders,
+  attachCredentialToJsonRpcParams,
+  DEFAULT_AUTH_ENV_VAR,
+} from './auth/core.js'
 
 const JsonPayloadZodSchema = z.unknown()
 const JsonRpcMessageZodSchema = z.record(z.string(), z.unknown())
@@ -302,6 +312,8 @@ export function executeCliJsonTransport<T extends Record<string, unknown> = Reco
   readonly pinnedMode?: boolean
   readonly failOnHeld?: boolean
   readonly timeoutMs?: number
+  readonly authCredential?: AuthCredential | string | undefined
+  readonly authEnvVar?: string | undefined
 }): CliJsonTransportResult<T> {
   const bundlePath = params.bundlePath
     ? resolve(params.bundlePath)
@@ -319,12 +331,19 @@ export function executeCliJsonTransport<T extends Record<string, unknown> = Reco
     }
   }
 
-  const childEnv: Record<string, string | undefined> = {
+  let childEnv: Record<string, string | undefined> = {
     ...process.env,
     ...(existsSync(DEFAULT_MD_META_CORE_ENTRY) && !process.env.MD_META_CORE_ENTRY
       ? { MD_META_CORE_ENTRY: DEFAULT_MD_META_CORE_ENTRY }
       : {}),
     ...(params.envOverrides ?? {}),
+  }
+  if (params.authCredential) {
+    childEnv = attachCredentialToEnv(
+      childEnv,
+      params.authCredential,
+      params.authEnvVar ?? DEFAULT_AUTH_ENV_VAR,
+    )
   }
 
   // Enforce immutable vendor pin when running md-workbench in production/CI mode
@@ -392,10 +411,42 @@ export interface StdioMcpToolCallResult<T = Record<string, unknown>> {
   readonly error?: string
 }
 
+export interface McpTransportAuthOptions {
+  readonly engine?: AuthEngine | undefined
+  readonly credential?: AuthCredential | string | undefined
+  readonly principal?: AuthPrincipal | undefined
+  readonly tenant?: string | undefined
+  readonly envVarName?: string | undefined
+  readonly injectJsonRpcMeta?: boolean | undefined
+  readonly attenuateChildToken?: boolean | undefined
+  readonly childTokenTtlSec?: number | undefined
+}
+
+function normalizeAuthCredentialInput(
+  cred: AuthCredential | string | undefined,
+): AuthCredential | undefined {
+  if (!cred) return undefined
+  if (typeof cred === 'string') {
+    const trimmed = cred.trim()
+    if (!trimmed) return undefined
+    return {
+      scheme: trimmed.startsWith('oa1.') ? 'signed-token' : 'bearer',
+      token: trimmed,
+    }
+  }
+  return cred
+}
+
 /**
  * Spawns ONE isolated STDIO MCP server (`novel-mcp` | `writing-mcp` | `meeting-mcp`),
  * executes `initialize` -> `notifications/initialized` -> `tools/call`, parses the JSON payload,
  * and cleans up the subprocess without allowing cross-server leakage.
+ *
+ * When `params.auth` is provided:
+ *   - If `auth.engine` is set, locally enforces `mcp:tools:call:<toolName>` + `allowServers`/`allowTools`/`denyTools`
+ *     fail-closed BEFORE spawning the subprocess.
+ *   - Forwards `auth.credential` (or a freshly attenuated short-lived child token when `attenuateChildToken: true`)
+ *     via subprocess env (`OA_AUTH_TOKEN` by default) and optionally JSON-RPC `params._meta.authorization`.
  */
 export async function executeStdioMcpTool<
   T extends Record<string, unknown> = Record<string, unknown>,
@@ -408,7 +459,67 @@ export async function executeStdioMcpTool<
   readonly customServers?: Readonly<Record<string, string>>
   readonly bundlePath?: string
   readonly timeoutMs?: number
+  readonly auth?: McpTransportAuthOptions | undefined
 }): Promise<StdioMcpToolCallResult<T>> {
+  let outboundCredential: AuthCredential | string | undefined = params.auth?.credential
+  if (params.auth?.engine) {
+    const authRequest = {
+      surface: 'mcp' as const,
+      action: 'tools/call',
+      requiredScopes: [`mcp:tools:call:${params.toolName}`],
+      ...(params.auth.tenant ? { tenant: params.auth.tenant } : {}),
+      resource: `mcp:tool:${params.toolName}`,
+      mcp: {
+        operation: 'tools-call' as const,
+        serverId: params.server,
+        toolName: params.toolName,
+      },
+    }
+    let principal: AuthPrincipal
+    try {
+      if (params.auth.principal) {
+        const decision = await params.auth.engine.authorizePrincipal(
+          params.auth.principal,
+          authRequest,
+        )
+        if (!decision.allowed || !decision.principal) {
+          throw new AuthError({
+            code: decision.code ?? 'TOOL_DENIED',
+            message: decision.reason ?? `MCP tool '${params.toolName}' denied.`,
+            surface: 'mcp',
+          })
+        }
+        principal = decision.principal
+      } else {
+        principal = await params.auth.engine.assertAuthorized(
+          normalizeAuthCredentialInput(params.auth.credential),
+          authRequest,
+        )
+      }
+      if (params.auth.attenuateChildToken) {
+        outboundCredential = await params.auth.engine.attenuateToken(principal, {
+          surfaces: ['mcp'],
+          scopes: ['mcp:connect', `mcp:tools:call:${params.toolName}`],
+          ...(params.auth.tenant ? { tenants: [params.auth.tenant] } : {}),
+          mcp: {
+            allowServers: [params.server],
+            allowTools: [params.toolName],
+            operations: ['connect', 'tools-call'],
+          },
+          ttlSec: params.auth.childTokenTtlSec ?? 60,
+        })
+      }
+    } catch (err) {
+      return {
+        ok: false,
+        server: params.server,
+        toolName: params.toolName,
+        isError: true,
+        error: err instanceof Error ? err.message : String(err),
+      }
+    }
+  }
+
   const bundlePath = params.bundlePath
     ? resolve(params.bundlePath)
     : resolveMcpServerBundlePath(params.server, params.customServers)
@@ -422,12 +533,19 @@ export async function executeStdioMcpTool<
     }
   }
 
-  const childEnv: Record<string, string | undefined> = {
+  let childEnv: Record<string, string | undefined> = {
     ...process.env,
     ...(existsSync(DEFAULT_MD_META_CORE_ENTRY) && !process.env.MD_META_CORE_ENTRY
       ? { MD_META_CORE_ENTRY: DEFAULT_MD_META_CORE_ENTRY }
       : {}),
     ...(params.envOverrides ?? {}),
+  }
+  if (outboundCredential) {
+    childEnv = attachCredentialToEnv(
+      childEnv,
+      outboundCredential,
+      params.auth?.envVarName ?? DEFAULT_AUTH_ENV_VAR,
+    )
   }
 
   return await new Promise<StdioMcpToolCallResult<T>>((resolvePromise) => {
@@ -550,14 +668,19 @@ export async function executeStdioMcpTool<
           }
           sentCall = true
           sendJsonRpc({ jsonrpc: '2.0', method: 'notifications/initialized' })
+          const baseCallParams: Record<string, unknown> = {
+            name: params.toolName,
+            arguments: params.arguments ?? {},
+          }
+          const callParams =
+            params.auth?.injectJsonRpcMeta && outboundCredential
+              ? attachCredentialToJsonRpcParams(baseCallParams, outboundCredential)
+              : baseCallParams
           sendJsonRpc({
             jsonrpc: '2.0',
             id: 2,
             method: 'tools/call',
-            params: {
-              name: params.toolName,
-              arguments: params.arguments ?? {},
-            },
+            params: callParams,
           })
           continue
         }
@@ -602,17 +725,202 @@ export async function executeStdioMcpTool<
       }
     })
 
+    const baseInitParams: Record<string, unknown> = {
+      protocolVersion: '2024-11-05',
+      capabilities: {},
+      clientInfo: { name: 'oa-sdk-orchestrator', version: '1.0.0' },
+    }
+    const initParams =
+      params.auth?.injectJsonRpcMeta && outboundCredential
+        ? attachCredentialToJsonRpcParams(baseInitParams, outboundCredential)
+        : baseInitParams
     sendJsonRpc({
       jsonrpc: '2.0',
       id: 1,
       method: 'initialize',
-      params: {
-        protocolVersion: '2024-11-05',
-        capabilities: {},
-        clientInfo: { name: 'oa-sdk-orchestrator', version: '1.0.0' },
-      },
+      params: initParams,
     })
   })
+}
+
+export interface StreamableHttpMcpToolCallResult<T = Record<string, unknown>> {
+  readonly ok: boolean
+  readonly endpointUrl: string
+  readonly toolName: string
+  readonly httpStatus?: number | undefined
+  readonly isError: boolean
+  readonly data?: T | undefined
+  readonly rawText?: string | undefined
+  readonly error?: string | undefined
+}
+
+/**
+ * Executes an MCP 2026-07-28 Streamable HTTP `tools/call` request with optional local
+ * `AuthEngine` pre-authorization, capability attenuation, and Bearer / API-Key header injection.
+ */
+export async function executeStreamableHttpMcpTool<
+  T extends Record<string, unknown> = Record<string, unknown>,
+>(params: {
+  readonly endpointUrl: string
+  readonly toolName: string
+  readonly serverId?: string | undefined
+  readonly arguments?: Readonly<Record<string, unknown>> | undefined
+  readonly protocolVersion?: string | undefined
+  readonly timeoutMs?: number | undefined
+  readonly fetchImpl?: typeof fetch | undefined
+  readonly auth?: McpTransportAuthOptions | undefined
+}): Promise<StreamableHttpMcpToolCallResult<T>> {
+  let outboundCredential: AuthCredential | string | undefined = params.auth?.credential
+  if (params.auth?.engine) {
+    const authRequest = {
+      surface: 'mcp' as const,
+      action: 'tools/call',
+      requiredScopes: [`mcp:tools:call:${params.toolName}`],
+      ...(params.auth.tenant ? { tenant: params.auth.tenant } : {}),
+      resource: `mcp:tool:${params.toolName}`,
+      mcp: {
+        operation: 'tools-call' as const,
+        ...(params.serverId ? { serverId: params.serverId } : {}),
+        toolName: params.toolName,
+      },
+    }
+    try {
+      let principal: AuthPrincipal
+      if (params.auth.principal) {
+        const decision = await params.auth.engine.authorizePrincipal(
+          params.auth.principal,
+          authRequest,
+        )
+        if (!decision.allowed || !decision.principal) {
+          throw new AuthError({
+            code: decision.code ?? 'TOOL_DENIED',
+            message: decision.reason ?? `MCP tool '${params.toolName}' denied.`,
+            surface: 'mcp',
+          })
+        }
+        principal = decision.principal
+      } else {
+        principal = await params.auth.engine.assertAuthorized(
+          normalizeAuthCredentialInput(params.auth.credential),
+          authRequest,
+        )
+      }
+      if (params.auth.attenuateChildToken) {
+        outboundCredential = await params.auth.engine.attenuateToken(principal, {
+          surfaces: ['mcp'],
+          scopes: ['mcp:connect', `mcp:tools:call:${params.toolName}`],
+          ...(params.auth.tenant ? { tenants: [params.auth.tenant] } : {}),
+          mcp: {
+            ...(params.serverId ? { allowServers: [params.serverId] } : {}),
+            allowTools: [params.toolName],
+            operations: ['connect', 'tools-call'],
+          },
+          ttlSec: params.auth.childTokenTtlSec ?? 60,
+        })
+      }
+    } catch (err) {
+      return {
+        ok: false,
+        endpointUrl: params.endpointUrl,
+        toolName: params.toolName,
+        httpStatus: err instanceof AuthError ? err.httpStatus : 403,
+        isError: true,
+        error: err instanceof Error ? err.message : String(err),
+      }
+    }
+  }
+
+  const fetchImpl = params.fetchImpl ?? globalThis.fetch
+  const headers = new Headers({
+    'content-type': 'application/json',
+    accept: 'application/json',
+    'mcp-protocol-version': params.protocolVersion ?? '2026-07-28',
+  })
+  attachCredentialToHeaders(headers, outboundCredential)
+
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), params.timeoutMs ?? 20_000)
+  try {
+    const res = await fetchImpl(params.endpointUrl, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: {
+          name: params.toolName,
+          arguments: params.arguments ?? {},
+        },
+      }),
+      signal: controller.signal,
+    })
+    const bodyText = await res.text()
+    if (!res.ok) {
+      return {
+        ok: false,
+        endpointUrl: params.endpointUrl,
+        toolName: params.toolName,
+        httpStatus: res.status,
+        isError: true,
+        rawText: bodyText,
+        error: `Streamable HTTP MCP call failed with HTTP ${res.status}: ${bodyText.slice(0, 400)}`,
+      }
+    }
+    const parsedMsg = JsonRpcMessageZodSchema.parse(JSON.parse(bodyText))
+    if (parsedMsg.error) {
+      return {
+        ok: false,
+        endpointUrl: params.endpointUrl,
+        toolName: params.toolName,
+        httpStatus: res.status,
+        isError: true,
+        rawText: bodyText,
+        error: `MCP tools/call error: ${JSON.stringify(parsedMsg.error)}`,
+      }
+    }
+    const result = (parsedMsg.result ?? {}) as {
+      isError?: boolean
+      structuredContent?: unknown
+      content?: readonly { type?: string; text?: string }[]
+    }
+    const rawText = result.content?.find((c) => typeof c.text === 'string')?.text
+    const parsedData =
+      result.structuredContent !== undefined
+        ? (result.structuredContent as T)
+        : rawText
+          ? tryParseJsonFromStdout<T>(rawText)
+          : undefined
+    const toolReportedFailure =
+      Boolean(result.isError) ||
+      (parsedData !== undefined && (parsedData as { ok?: unknown }).ok === false)
+    const parsedErrorText = extractStringErrorField(parsedData)
+
+    return {
+      ok: !toolReportedFailure,
+      endpointUrl: params.endpointUrl,
+      toolName: params.toolName,
+      httpStatus: res.status,
+      isError: toolReportedFailure,
+      ...(parsedData !== undefined ? { data: parsedData } : {}),
+      ...(rawText !== undefined ? { rawText } : {}),
+      ...(toolReportedFailure && parsedErrorText !== undefined
+        ? { error: parsedErrorText }
+        : toolReportedFailure && rawText
+          ? { error: rawText.slice(0, 400) }
+          : {}),
+    }
+  } catch (err) {
+    return {
+      ok: false,
+      endpointUrl: params.endpointUrl,
+      toolName: params.toolName,
+      isError: true,
+      error: err instanceof Error ? err.message : String(err),
+    }
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 // ============================================================================
@@ -711,6 +1019,7 @@ export async function relayMeetingDashboardSse(params: {
   readonly maxEvents?: number
   readonly timeoutMs?: number
   readonly signal?: AbortSignal
+  readonly authCredential?: AuthCredential | string | undefined
   readonly onEvent: (payload: unknown) => Promise<void> | void
 }): Promise<{ readonly receivedEvents: number }> {
   if (!isLoopbackHttpUrl(params.dashboardBaseUrl)) {
@@ -731,8 +1040,10 @@ export async function relayMeetingDashboardSse(params: {
   let receivedEvents = 0
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
   try {
+    const reqHeaders = new Headers({ Accept: 'text/event-stream' })
+    attachCredentialToHeaders(reqHeaders, params.authCredential)
     const res = await fetch(eventsUrl, {
-      headers: { Accept: 'text/event-stream' },
+      headers: reqHeaders,
       signal: controller.signal,
     })
     if (!res.ok || !res.body) {
@@ -808,6 +1119,8 @@ export interface AgentDelegationRequest {
   readonly input: Record<string, unknown>
   readonly validationGates: readonly string[]
   readonly timeoutMs?: number
+  readonly authCredential?: AuthCredential | string | undefined
+  readonly principalId?: string | undefined
 }
 
 export interface AgentDelegationResult {

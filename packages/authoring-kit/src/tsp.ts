@@ -4,6 +4,7 @@
  */
 
 import { z } from 'zod'
+import { AUTH_POLICY_FORMAT } from './auth/core.js'
 import { AUTHORING_GUIDE_FORMAT } from './guide.js'
 import { PROCEDURE_BLUEPRINT_FORMAT } from './blueprint.js'
 import { PROMPT_PACK_FORMAT } from './prompt-pack.js'
@@ -41,6 +42,12 @@ export const AUTHORING_KIT_TSP_CONTRACTS: readonly AuthoringKitTspContractAsset[
     format: PROCEDURE_BLUEPRINT_FORMAT,
     fileName: 'procedure-blueprint.v1.schema.json',
     schemaId: 'https://oa-sdk.local/schemas/md-meta-procedure-blueprint.v1.schema.json',
+  },
+  {
+    modelName: 'AuthPolicySpec',
+    format: AUTH_POLICY_FORMAT,
+    fileName: 'auth-policy.v1.schema.json',
+    schemaId: 'https://oa-sdk.local/schemas/oa-auth-policy.v1.schema.json',
   },
 ] as const
 

@@ -17,6 +17,7 @@ import {
   SPEC_VAULT_SYNC_PROTOCOL,
   type VaultCasRefResult,
 } from '../../../../packages/authoring-kit/dist/vault/index.js'
+import { issueSignedAuthToken } from '../../../../packages/authoring-kit/dist/auth/index.js'
 
 const WORKER_DIR = resolve(import.meta.dirname, '..')
 
@@ -41,7 +42,10 @@ async function stopProcess(proc: ChildProcess): Promise<void> {
   })
 }
 
-async function startLocalWrangler(authToken: string): Promise<{
+async function startLocalWrangler(
+  authToken: string,
+  signingSecret: string,
+): Promise<{
   readonly url: string
   readonly close: () => Promise<void>
 }> {
@@ -59,6 +63,8 @@ async function startLocalWrangler(authToken: string): Promise<{
       persistDir,
       '--var',
       `VAULT_TOKEN:${authToken}`,
+      '--var',
+      `VAULT_SIGNING_SECRET:${signingSecret}`,
     ],
     {
       cwd: WORKER_DIR,
@@ -116,11 +122,13 @@ async function main(): Promise<void> {
 
   let targetUrl = getFlag(argv, '--url')
   let authToken = process.env[authEnvName]
+  let signingSecret = process.env.VAULT_SIGNING_SECRET
   let cleanupServer: (() => Promise<void>) | undefined
 
   if (localMode) {
     authToken = authToken || `local-edge-secret-${Date.now()}`
-    const local = await startLocalWrangler(authToken)
+    signingSecret = signingSecret || `local-edge-hmac-secret-${Date.now()}`
+    const local = await startLocalWrangler(authToken, signingSecret)
     targetUrl = local.url
     cleanupServer = local.close
   }
@@ -153,6 +161,51 @@ async function main(): Promise<void> {
     const health = (await healthRes.json()) as { ok: boolean; protocol: string; refs: number }
     if (!health.ok || health.protocol !== SPEC_VAULT_SYNC_PROTOCOL) {
       throw new Error(`Unexpected health payload: ${JSON.stringify(health)}`)
+    }
+
+    // 1b. When VAULT_SIGNING_SECRET is active, verify oa1.* HMAC-SHA256 scoped + tenant-bound token on the Edge Worker!
+    if (signingSecret) {
+      const scopedReadToken = await issueSignedAuthToken(
+        {
+          sub: 'edge:tenant-reader',
+          scopes: ['vault:health', 'vault:read'],
+          surfaces: ['vault'],
+          tenants: [vaultKey],
+          vault: { allowVaultKeys: [vaultKey], operations: ['health', 'read'] },
+          kid: 'default',
+          ttlSec: 300,
+        },
+        signingSecret,
+      )
+      const scopedHealth = await fetch(`${targetUrl}/v1/vault/health`, {
+        headers: {
+          'x-vault-key': vaultKey,
+          authorization: `Bearer ${scopedReadToken}`,
+        },
+      })
+      if (scopedHealth.status !== 200) {
+        throw new Error(`Expected 200 for scoped oa1.* token on matching tenant, got ${scopedHealth.status}`)
+      }
+      const wrongTenantRes = await fetch(`${targetUrl}/v1/vault/health`, {
+        headers: {
+          'x-vault-key': `${vaultKey}-other`,
+          authorization: `Bearer ${scopedReadToken}`,
+        },
+      })
+      if (wrongTenantRes.status !== 403) {
+        throw new Error(`Expected 403 for scoped oa1.* token on different tenant, got ${wrongTenantRes.status}`)
+      }
+      const writeDeniedRes = await fetch(`${targetUrl}/v1/vault/objects/b3:${'0'.repeat(64)}`, {
+        method: 'PUT',
+        headers: {
+          'x-vault-key': vaultKey,
+          authorization: `Bearer ${scopedReadToken}`,
+        },
+        body: new Uint8Array([1, 2, 3]),
+      })
+      if (writeDeniedRes.status !== 403) {
+        throw new Error(`Expected 403 for read-only oa1.* token on PUT blob, got ${writeDeniedRes.status}`)
+      }
     }
 
     // 2. Full SpecVault client push -> CAS 409 check -> fresh clone pull -> treeDigest parity

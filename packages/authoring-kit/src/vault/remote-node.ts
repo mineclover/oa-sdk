@@ -1,4 +1,5 @@
 import { createServer, type Server } from 'node:http'
+import type { AuthEngine } from '../auth/core.js'
 import { createSpecVaultHttpHandler } from './remote.js'
 import type { SpecVaultStore } from './types.js'
 
@@ -26,13 +27,19 @@ export async function createSpecVaultNodeServer(
     readonly host?: string | undefined
     readonly port?: number | undefined
     readonly authToken?: string | undefined
+    readonly auth?: AuthEngine | undefined
+    readonly vaultKey?: string | undefined
     readonly maxBodyBytes?: number | undefined
   },
 ): Promise<SpecVaultNodeServerHandle> {
   const host = options?.host ?? '127.0.0.1'
   const port = options?.port ?? 0
   const maxBodyBytes = options?.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES
-  const handler = createSpecVaultHttpHandler(store, { authToken: options?.authToken })
+  const handler = createSpecVaultHttpHandler(store, {
+    ...(options?.auth !== undefined ? { auth: options.auth } : {}),
+    ...(options?.authToken !== undefined ? { authToken: options.authToken } : {}),
+    ...(options?.vaultKey !== undefined ? { vaultKey: options.vaultKey } : {}),
+  })
 
   const server = createServer(async (req, res) => {
     try {

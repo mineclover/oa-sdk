@@ -88,7 +88,9 @@ export {
   executeCliJsonTransport,
   executePmDispatchEvalTransport,
   executeStdioMcpTool,
+  executeStreamableHttpMcpTool,
   isLoopbackHttpUrl,
+  type McpTransportAuthOptions,
   type McpTransportServerId,
   type MeetingLedgerHitlResult,
   type PmDispatchEvalResult,
@@ -99,9 +101,12 @@ export {
   runMeetingLedgerMdHitlSyncAndVerify,
   type StandardReturnEnvelopeSummary,
   type StdioMcpToolCallResult,
+  type StreamableHttpMcpToolCallResult,
   type TailoredWorkPacketSummary,
   type TwoAxisConformanceReport,
 } from './transports.js'
+
+export * from './auth/index.js'
 
 export {
   type AuthoringMessage,
@@ -337,6 +342,7 @@ export {
   computeVaultTreeDigest,
   createCloudflareDurableObjectVault,
   createCloudflareVaultWorker,
+  createEdgeVaultAuthEngineFromEnv,
   createSpecVaultHttpHandler,
   createSpecVaultNodeServer,
   diffAuthoringSpecIr,

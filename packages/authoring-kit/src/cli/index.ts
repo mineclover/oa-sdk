@@ -11,6 +11,7 @@ import { z } from 'zod'
 import { AuthoringSpecIrZodSchema as RawAuthoringSpecIrZodSchema } from '../compiler/ir.js'
 
 const CliUtf8StringZodSchema = z.string()
+const CliJsonValueZodSchema = z.unknown()
 const CliAuthoringSpecIrZodSchema = z.custom<AuthoringSpecIr>(
   (value): value is AuthoringSpecIr => RawAuthoringSpecIrZodSchema.safeParse(value).success,
   { message: 'Invalid authoring-tsp-ir/v1 payload' },
@@ -63,6 +64,19 @@ import {
   VaultRemoteKindZodSchema,
   VaultRemoteSyncModeZodSchema,
 } from '../vault/index.js'
+import {
+  AuthSurfaceKindZodSchema,
+  AuthWorkspacePolicyLevelZodSchema,
+  createAuthenticatedFilesystem,
+  createAuthEngineFromCliFlags,
+  DEFAULT_AUTH_ENV_VAR,
+  extractCredentialFromEnv,
+  inspectSignedAuthToken,
+  issueSignedAuthToken,
+  validateAuthPolicySpec,
+  type AuthSurfaceKind,
+  type AuthWorkspacePolicyLevel,
+} from '../auth/index.js'
 
 function getArgValue(args: readonly string[], flag: string): string | undefined {
   const idx = args.indexOf(flag)
@@ -169,10 +183,14 @@ function printHelp(): void {
       '  oa-authoring blueprint validate (--file <bp.procedure.json> | --dir <workspaceDir>) [--json]',
       '  oa-authoring pins verify [--registry <registry.json>] [--vendor-pin <pin.json>] [--json]',
       '  oa-authoring seal --file <path> [--markdown-sections] [--json]',
-      '  oa-authoring scan [--dir <dir>] [--out <manifest.json>] [--cache <cache.json>] [--no-cache] [--include <a,b>] [--exclude <a,b>] [--json]',
-      '  oa-authoring scan verify --baseline <manifest.json> [--dir <dir>] [--allow-extra] [--include <a,b>] [--exclude <a,b>] [--json]',
+      '  oa-authoring scan [--dir <dir>] [--out <manifest.json>] [--cache <cache.json>] [--no-cache] [--include <a,b>] [--exclude <a,b>] [--auth-policy <file>] [--auth-secret-env <ENV>] [--auth-env <ENV>] [--token-env <ENV>] [--json]',
+      '  oa-authoring scan verify --baseline <manifest.json> [--dir <dir>] [--allow-extra] [--include <a,b>] [--exclude <a,b>] [--auth-policy <file>] [--auth-secret-env <ENV>] [--token-env <ENV>] [--json]',
       '  oa-authoring scan diff --base <a.json> [--target <b.json> | --dir <dir>] [--include <a,b>] [--exclude <a,b>] [--json]',
       '  oa-authoring vault <init|commit|status|log|diff|graph|branch|checkout|tag|promote|restore|remote|push|fetch|pull|sync|verify|gc|serve> [flags] [--json]',
+      '  oa-authoring auth issue --secret-env <ENV> --sub <id> --scopes <a,b> [--surfaces <a,b>] [--tenants <a,b>] [--allow-paths <a,b>] [--deny-paths <a,b>] [--allow-tools <a,b>] [--deny-tools <a,b>] [--allow-binaries <a,b>] [--allow-agents <a,b>] [--allow-vault-keys <a,b>] [--allow-refs <a,b>] [--allow-workspaces <a,b>] [--workspace-policy <level>] [--ttl <sec>] [--kid <id>] [--iss <iss>] [--aud <aud>] [--json]',
+      '  oa-authoring auth verify [--token-env <ENV>] [--secret-env <ENV>] [--auth-env <ENV>] [--policy <policy.json>] [--surface <kind>] [--scope <scope>] [--tenant <id>] [--resource <res>] [--json]',
+      '  oa-authoring auth inspect [--token-env <ENV>] [--json]',
+      '  oa-authoring auth check-policy --policy <policy.json> [--json]',
     ].join('\n'),
   )
 }
@@ -503,32 +521,42 @@ async function main(): Promise<void> {
         throw new Error(`Invalid --port value '${portRaw ?? ''}': expected integer in 0..65535.`)
       }
       const authEnv = getArgValue(args, '--auth-env')
-      let authToken: string | undefined
-      if (authEnv !== undefined) {
-        const val = process.env[authEnv]
-        if (!val || !val.trim()) {
-          throw new Error(
-            `Environment variable '${authEnv}' specified via --auth-env is missing or empty.`,
-          )
-        }
-        authToken = val
-      }
+      const authSecretEnv = getArgValue(args, '--auth-secret-env')
+      const authPolicyPath = getArgValue(args, '--auth-policy')
+      const vaultKey = getArgValue(args, '--vault-key')
+      const authEngine = createAuthEngineFromCliFlags({
+        authEnvVar: authEnv,
+        authSecretEnvVar: authSecretEnv,
+        authPolicyPath,
+        staticTokenSurfaces: ['vault', 'gateway'],
+      })
       const store = new LocalSpecVaultStore(serveVaultDir)
       let handle: Awaited<ReturnType<typeof createSpecVaultNodeServer>>
       try {
         handle = await createSpecVaultNodeServer(store, {
           host,
           port,
-          ...(authToken !== undefined ? { authToken } : {}),
+          ...(authEngine !== undefined ? { auth: authEngine } : {}),
+          ...(vaultKey ? { vaultKey } : {}),
         })
       } catch (err) {
         store.close()
         throw err
       }
       if (jsonMode) {
-        console.log(JSON.stringify({ ok: true, url: handle.url, port: handle.port, vaultDir: serveVaultDir }))
+        console.log(
+          JSON.stringify({
+            ok: true,
+            url: handle.url,
+            port: handle.port,
+            vaultDir: serveVaultDir,
+            authEnabled: Boolean(authEngine),
+          }),
+        )
       } else {
-        console.log(`[VAULT SERVE] listening=${handle.url} vaultDir=${serveVaultDir}`)
+        console.log(
+          `[VAULT SERVE] listening=${handle.url} vaultDir=${serveVaultDir} auth=${Boolean(authEngine)}`,
+        )
       }
       await new Promise<void>((resolveStop) => {
         let stopping = false
@@ -901,10 +929,239 @@ async function main(): Promise<void> {
     }
   }
 
+  if (command === 'auth') {
+    if (subcommand === 'issue') {
+      const secretEnv = getArgValue(args, '--secret-env')
+      if (!secretEnv) {
+        throw new Error('Missing required --secret-env <ENV> for oa-authoring auth issue (never pass raw secrets on argv).')
+      }
+      const signingSecret = process.env[secretEnv]?.trim()
+      if (!signingSecret) {
+        throw new Error(`Environment variable '${secretEnv}' specified via --secret-env is missing or empty.`)
+      }
+      const sub = getArgValue(args, '--sub')
+      if (!sub || !sub.trim()) {
+        throw new Error('Missing required --sub <principalId> for oa-authoring auth issue.')
+      }
+      const scopes = getArgList(args, '--scopes')
+      if (scopes.length === 0) {
+        throw new Error('Missing required --scopes <s1,s2> for oa-authoring auth issue.')
+      }
+      const surfacesRaw = getArgList(args, '--surfaces')
+      const surfaces: AuthSurfaceKind[] = surfacesRaw.map((s) => AuthSurfaceKindZodSchema.parse(s))
+      const tenants = getArgList(args, '--tenants')
+      const roles = getArgList(args, '--roles')
+      const allowPaths = getArgList(args, '--allow-paths')
+      const denyPaths = getArgList(args, '--deny-paths')
+      const allowTools = getArgList(args, '--allow-tools')
+      const denyTools = getArgList(args, '--deny-tools')
+      const allowServers = getArgList(args, '--allow-servers')
+      const allowBinaries = getArgList(args, '--allow-binaries')
+      const allowAgents = getArgList(args, '--allow-agents')
+      const allowVaultKeys = getArgList(args, '--allow-vault-keys')
+      const allowRefs = getArgList(args, '--allow-refs')
+      const allowWorkspaces = getArgList(args, '--allow-workspaces')
+      const wsPolicyRaw = getArgValue(args, '--workspace-policy')
+      const workspacePolicy: AuthWorkspacePolicyLevel | undefined = wsPolicyRaw
+        ? AuthWorkspacePolicyLevelZodSchema.parse(wsPolicyRaw)
+        : undefined
+      const ttlRaw = getArgValue(args, '--ttl')
+      const ttlSec = ttlRaw !== undefined ? Number(ttlRaw) : 3600
+      if (!Number.isInteger(ttlSec) || ttlSec < 1) {
+        throw new Error(`Invalid --ttl '${ttlRaw ?? ''}': expected positive integer seconds.`)
+      }
+      const kid = getArgValue(args, '--kid') ?? 'default'
+      const iss = getArgValue(args, '--iss')
+      const aud = getArgValue(args, '--aud')
+      const name = getArgValue(args, '--name')
+
+      const hasFs = allowPaths.length > 0 || denyPaths.length > 0 || workspacePolicy !== undefined
+      const hasMcp = allowServers.length > 0 || allowTools.length > 0 || denyTools.length > 0
+      const hasCli = allowBinaries.length > 0
+      const hasAcp = allowAgents.length > 0 || workspacePolicy !== undefined
+      const hasVault = allowVaultKeys.length > 0 || allowRefs.length > 0
+      const hasStudio = allowWorkspaces.length > 0
+
+      const token = await issueSignedAuthToken(
+        {
+          sub: sub.trim(),
+          ...(name ? { name } : {}),
+          ...(roles.length > 0 ? { roles } : {}),
+          scopes,
+          ...(surfaces.length > 0 ? { surfaces } : {}),
+          ...(tenants.length > 0 ? { tenants } : {}),
+          ...(hasFs
+            ? {
+                filesystem: {
+                  ...(allowPaths.length > 0 ? { allowPaths } : {}),
+                  ...(denyPaths.length > 0 ? { denyPaths } : {}),
+                  ...(workspacePolicy ? { workspacePolicy } : {}),
+                },
+              }
+            : {}),
+          ...(hasMcp
+            ? {
+                mcp: {
+                  ...(allowServers.length > 0 ? { allowServers } : {}),
+                  ...(allowTools.length > 0 ? { allowTools } : {}),
+                  ...(denyTools.length > 0 ? { denyTools } : {}),
+                },
+              }
+            : {}),
+          ...(hasCli ? { cli: { allowBinaries } } : {}),
+          ...(hasAcp
+            ? {
+                acp: {
+                  ...(allowAgents.length > 0 ? { allowAgents } : {}),
+                  ...(workspacePolicy ? { maxWorkspacePolicy: workspacePolicy } : {}),
+                },
+              }
+            : {}),
+          ...(hasVault
+            ? {
+                vault: {
+                  ...(allowVaultKeys.length > 0 ? { allowVaultKeys } : {}),
+                  ...(allowRefs.length > 0 ? { allowRefs } : {}),
+                },
+              }
+            : {}),
+          ...(hasStudio ? { studio: { allowWorkspaces } } : {}),
+          ttlSec,
+          kid,
+          ...(iss ? { iss } : {}),
+          ...(aud ? { aud } : {}),
+        },
+        signingSecret,
+      )
+      const inspected = inspectSignedAuthToken(token)
+      if (jsonMode) {
+        console.log(
+          JSON.stringify(
+            {
+              ok: true,
+              token,
+              claims: inspected.claims,
+            },
+            null,
+            2,
+          ),
+        )
+      } else {
+        console.log(token)
+      }
+      return
+    }
+
+    if (subcommand === 'verify') {
+      const tokenEnv = getArgValue(args, '--token-env') ?? DEFAULT_AUTH_ENV_VAR
+      const credential = extractCredentialFromEnv(process.env, tokenEnv)
+      const engine = createAuthEngineFromCliFlags({
+        authPolicyPath: getArgValue(args, '--policy'),
+        authEnvVar: getArgValue(args, '--auth-env'),
+        authSecretEnvVar: getArgValue(args, '--secret-env'),
+        signingKeyId: getArgValue(args, '--kid') ?? 'default',
+      })
+      if (!engine) {
+        throw new Error(
+          'oa-authoring auth verify requires at least one of --secret-env <ENV>, --auth-env <ENV>, or --policy <policy.json>.',
+        )
+      }
+      const surfaceRaw = getArgValue(args, '--surface') ?? 'gateway'
+      const surface = AuthSurfaceKindZodSchema.parse(surfaceRaw)
+      const requiredScopes = getArgList(args, '--scope')
+      const tenant = getArgValue(args, '--tenant')
+      const resource = getArgValue(args, '--resource')
+      const decision = await engine.authenticateAndAuthorize(credential, {
+        surface,
+        action: 'cli:auth:verify',
+        ...(requiredScopes.length > 0 ? { requiredScopes } : {}),
+        ...(tenant ? { tenant } : {}),
+        ...(resource ? { resource } : {}),
+      })
+      if (jsonMode) {
+        console.log(JSON.stringify(decision, null, 2))
+      } else {
+        console.log(
+          decision.allowed
+            ? `[AUTH OK] principal=${decision.principal?.id ?? '<unknown>'} scheme=${decision.principal?.scheme ?? '<unknown>'} scopes=[${decision.principal?.scopes.join(',') ?? ''}]`
+            : `[AUTH DENIED] code=${decision.code ?? 'DENIED'} reason=${decision.reason ?? 'Authorization denied'}`,
+        )
+      }
+      if (!decision.allowed) {
+        process.exitCode = 1
+      }
+      return
+    }
+
+    if (subcommand === 'inspect') {
+      const tokenEnv = getArgValue(args, '--token-env') ?? DEFAULT_AUTH_ENV_VAR
+      const rawToken = process.env[tokenEnv]?.trim()
+      if (!rawToken) {
+        throw new Error(`Environment variable '${tokenEnv}' is unset or empty.`)
+      }
+      const inspected = inspectSignedAuthToken(rawToken)
+      if (jsonMode) {
+        console.log(JSON.stringify(inspected, null, 2))
+      } else if (inspected.ok && inspected.claims) {
+        console.log(
+          `[AUTH INSPECT] sub=${inspected.claims.sub} kid=${inspected.claims.kid ?? '<none>'} jti=${inspected.claims.jti} exp=${inspected.claims.exp} scopes=[${inspected.claims.scopes.join(',')}]`,
+        )
+      } else {
+        console.error(`[AUTH INSPECT ERROR] ${inspected.error ?? 'Invalid token'}`)
+      }
+      if (!inspected.ok) {
+        process.exitCode = 1
+      }
+      return
+    }
+
+    if (subcommand === 'check-policy') {
+      const policyPath = getArgValue(args, '--policy')
+      if (!policyPath) {
+        throw new Error('Missing required --policy <policy.json> for oa-authoring auth check-policy.')
+      }
+      const rawText = CliUtf8StringZodSchema.parse(readFileSync(resolve(policyPath), 'utf8'))
+      const result = validateAuthPolicySpec(CliJsonValueZodSchema.parse(JSON.parse(rawText)))
+      if (jsonMode) {
+        console.log(JSON.stringify(result, null, 2))
+      } else {
+        console.log(
+          result.ok
+            ? `[AUTH POLICY OK] id=${result.policy?.id ?? '<unknown>'} principals=${result.policy?.principals?.length ?? 0} routes=${result.policy?.gatewayRoutes?.length ?? 0} warnings=${result.diagnostics.length}`
+            : `[AUTH POLICY INVALID] errors=${result.diagnostics.filter((d) => d.severity === 'error').length}`,
+        )
+        for (const diag of result.diagnostics) {
+          console.log(`  [${diag.severity.toUpperCase()}] ${diag.code}: ${diag.message}`)
+        }
+      }
+      if (!result.ok) {
+        process.exitCode = 1
+      }
+      return
+    }
+
+    throw new Error(
+      `Unknown auth subcommand '${subcommand ?? ''}'. Expected issue|verify|inspect|check-policy.`,
+    )
+  }
+
   if (command === 'scan') {
     const scanDir = resolve(getArgValue(args, '--dir') ?? '.')
     const include = getArgList(args, '--include')
     const exclude = getArgList(args, '--exclude')
+    const scanAuthEngine = createAuthEngineFromCliFlags({
+      authPolicyPath: getArgValue(args, '--auth-policy'),
+      authEnvVar: getArgValue(args, '--auth-env'),
+      authSecretEnvVar: getArgValue(args, '--auth-secret-env'),
+      staticTokenSurfaces: ['filesystem', 'cli'],
+    })
+    const scanTokenEnv = getArgValue(args, '--token-env') ?? DEFAULT_AUTH_ENV_VAR
+    const scanCredential = scanAuthEngine
+      ? extractCredentialFromEnv(process.env, scanTokenEnv)
+      : null
+    const authFs = scanAuthEngine
+      ? createAuthenticatedFilesystem({ rootDir: scanDir, engine: scanAuthEngine })
+      : undefined
 
     if (subcommand === 'verify') {
       const baselinePath = getArgValue(args, '--baseline')
@@ -913,13 +1170,19 @@ async function main(): Promise<void> {
       }
       const baseline = loadScanManifest(baselinePath)
       const allowExtraFiles = hasFlag(args, '--allow-extra')
-      const report = verifyWorkspaceAgainstManifest({
-        workspaceDir: scanDir,
-        baseline,
-        allowExtraFiles,
-        ...(include.length > 0 ? { include } : {}),
-        ...(exclude.length > 0 ? { exclude } : {}),
-      })
+      const report = authFs
+        ? await authFs.verify(baseline, { credential: scanCredential }, {
+            allowExtraFiles,
+            ...(include.length > 0 ? { include } : {}),
+            ...(exclude.length > 0 ? { exclude } : {}),
+          })
+        : verifyWorkspaceAgainstManifest({
+            workspaceDir: scanDir,
+            baseline,
+            allowExtraFiles,
+            ...(include.length > 0 ? { include } : {}),
+            ...(exclude.length > 0 ? { exclude } : {}),
+          })
       if (jsonMode) {
         console.log(JSON.stringify(report, null, 2))
       } else {
@@ -942,13 +1205,22 @@ async function main(): Promise<void> {
       const baseManifest = loadScanManifest(basePath)
       const nextManifest = targetPath
         ? loadScanManifest(targetPath)
-        : scanWorkspace({
-            workspaceDir: scanDir,
-            cachePath: getArgValue(args, '--cache'),
-            noCache: hasFlag(args, '--no-cache'),
-            ...(include.length > 0 ? { include } : {}),
-            ...(exclude.length > 0 ? { exclude } : {}),
-          }).manifest
+        : authFs
+          ? (
+              await authFs.scan({ credential: scanCredential }, {
+                cachePath: getArgValue(args, '--cache'),
+                noCache: hasFlag(args, '--no-cache'),
+                ...(include.length > 0 ? { include } : {}),
+                ...(exclude.length > 0 ? { exclude } : {}),
+              })
+            ).manifest
+          : scanWorkspace({
+              workspaceDir: scanDir,
+              cachePath: getArgValue(args, '--cache'),
+              noCache: hasFlag(args, '--no-cache'),
+              ...(include.length > 0 ? { include } : {}),
+              ...(exclude.length > 0 ? { exclude } : {}),
+            }).manifest
       const diff = diffWorkspaceScans(baseManifest, nextManifest)
       if (jsonMode) {
         console.log(JSON.stringify({ ok: true, diff }, null, 2))
@@ -963,13 +1235,20 @@ async function main(): Promise<void> {
     const outPath = getArgValue(args, '--out')
     const cachePath = getArgValue(args, '--cache')
     const noCache = hasFlag(args, '--no-cache')
-    const res = scanWorkspace({
-      workspaceDir: scanDir,
-      cachePath,
-      noCache,
-      ...(include.length > 0 ? { include } : {}),
-      ...(exclude.length > 0 ? { exclude } : {}),
-    })
+    const res = authFs
+      ? await authFs.scan({ credential: scanCredential }, {
+          cachePath,
+          noCache,
+          ...(include.length > 0 ? { include } : {}),
+          ...(exclude.length > 0 ? { exclude } : {}),
+        })
+      : scanWorkspace({
+          workspaceDir: scanDir,
+          cachePath,
+          noCache,
+          ...(include.length > 0 ? { include } : {}),
+          ...(exclude.length > 0 ? { exclude } : {}),
+        })
     if (outPath) {
       saveScanManifest(outPath, res.manifest)
     }

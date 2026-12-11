@@ -1,4 +1,11 @@
 import { z } from 'zod'
+import {
+  type AuthEngine,
+  AuthPolicySpecZodSchema,
+  buildAuthEngineFromPolicy,
+  createAuthEngine,
+  extractCredentialFromHeaders,
+} from '../auth/core.js'
 import type { AuthoringSpecIr } from '../compiler/ir.js'
 import { assertSafeVaultRelPath } from './canonical.js'
 import { createSpecVaultHttpHandler } from './remote.js'
@@ -439,6 +446,8 @@ export interface CloudflareDurableObjectVaultOptions {
   readonly r2Bucket?: VaultR2BucketLike | undefined
   readonly r2KeyPrefix?: string | undefined
   readonly authToken?: string | undefined
+  readonly auth?: AuthEngine | undefined
+  readonly vaultKey?: string | undefined
 }
 
 export interface CloudflareDurableObjectVault {
@@ -460,7 +469,9 @@ export function createCloudflareDurableObjectVault(
     : new SqliteTableVaultBlobStorage(db)
   const store = new PortableSqliteSpecVaultStore({ db, blobs })
   const handler = createSpecVaultHttpHandler(store, {
-    authToken: options?.authToken,
+    ...(options?.auth !== undefined ? { auth: options.auth } : {}),
+    ...(options?.authToken !== undefined ? { authToken: options.authToken } : {}),
+    ...(options?.vaultKey !== undefined ? { vaultKey: options.vaultKey } : {}),
   })
   return {
     store,
@@ -478,16 +489,77 @@ export interface CloudflareVaultWorkerEnv {
   readonly DEFAULT_VAULT_KEY?: string | undefined
   readonly VAULT_KEY_HEADER?: string | undefined
   readonly VAULT_TOKEN?: string | undefined
+  /** Optional HMAC-SHA256 signing secret enabling `oa1.*` scoped & tenant-bound tokens at the edge. */
+  readonly VAULT_SIGNING_SECRET?: string | undefined
+  /** Optional `oa-auth-policy/v1` JSON string for declarative edge principal/tenant policies. */
+  readonly VAULT_AUTH_POLICY_JSON?: string | undefined
+}
+
+export function createEdgeVaultAuthEngineFromEnv(
+  env: {
+    readonly VAULT_TOKEN?: string | undefined
+    readonly VAULT_SIGNING_SECRET?: string | undefined
+    readonly VAULT_AUTH_POLICY_JSON?: string | undefined
+  },
+): AuthEngine | undefined {
+  const hasToken = env.VAULT_TOKEN !== undefined
+  const hasSecret = Boolean(env.VAULT_SIGNING_SECRET?.trim())
+  const hasPolicy = Boolean(env.VAULT_AUTH_POLICY_JSON?.trim())
+  if (!hasToken && !hasSecret && !hasPolicy) {
+    return undefined
+  }
+
+  if (hasPolicy) {
+    const policy = AuthPolicySpecZodSchema.parse(JSON.parse(env.VAULT_AUTH_POLICY_JSON!))
+    const stringEnv: Record<string, string | undefined> = {}
+    for (const [k, v] of Object.entries(env)) {
+      if (typeof v === 'string') stringEnv[k] = v
+    }
+    return buildAuthEngineFromPolicy({
+      policy,
+      env: stringEnv,
+      failOnMissingSecrets: true,
+    })
+  }
+
+  const staticTokens =
+    env.VAULT_TOKEN && env.VAULT_TOKEN.trim()
+      ? [
+          {
+            token: env.VAULT_TOKEN,
+            scheme: 'bearer' as const,
+            principal: {
+              id: 'edge:vault-token',
+              roles: ['service'],
+              scopes: ['*'],
+              surfaces: ['vault' as const, 'gateway' as const],
+            },
+          },
+        ]
+      : []
+
+  const signingKeys =
+    env.VAULT_SIGNING_SECRET && env.VAULT_SIGNING_SECRET.trim()
+      ? { default: env.VAULT_SIGNING_SECRET.trim() }
+      : undefined
+
+  return createAuthEngine({
+    staticTokens,
+    ...(signingKeys ? { signingKeys, defaultSigningKeyId: 'default' } : {}),
+  })
 }
 
 /**
  * Cloudflare Worker router that maps incoming `spec-vault-sync/v1` HTTP requests to named
  * Durable Object vaults via `X-Vault-Key` (validated against `[A-Za-z0-9._-]{1,128}`, rejecting `.`/`..`).
- * When `env.VAULT_TOKEN` is present, verifies Bearer auth in constant time before instantiating any DO.
+ * Supports static Bearer `VAULT_TOKEN`, HMAC-SHA256 `oa1.*` tokens (`VAULT_SIGNING_SECRET`),
+ * `VAULT_AUTH_POLICY_JSON`, or a custom `options.auth` `AuthEngine` — verifying auth AND tenant
+ * (`allowVaultKeys`) BEFORE instantiating any Durable Object.
  */
 export function createCloudflareVaultWorker(options?: {
   readonly defaultVaultKey?: string | undefined
   readonly vaultKeyHeader?: string | undefined
+  readonly auth?: AuthEngine | undefined
 }): {
   fetch(request: Request, env: CloudflareVaultWorkerEnv): Promise<Response>
 } {
@@ -513,7 +585,54 @@ export function createCloudflareVaultWorker(options?: {
           },
         )
       }
-      if (env.VAULT_TOKEN !== undefined) {
+
+      const engine = options?.auth ?? createEdgeVaultAuthEngineFromEnv(env)
+      if (engine) {
+        const credential = extractCredentialFromHeaders(request.headers)
+        let reqPathname = '/'
+        try {
+          reqPathname = new URL(request.url).pathname
+        } catch {
+          reqPathname = '/'
+        }
+        const edgeVaultOp =
+          request.method === 'GET' && reqPathname === '/v1/vault/health'
+            ? ('health' as const)
+            : request.method === 'POST' && reqPathname === '/v1/vault/objects/missing'
+              ? ('read' as const)
+              : request.method === 'POST' && reqPathname.startsWith('/v1/vault/refs/')
+                ? ('cas-ref' as const)
+                : request.method === 'GET'
+                  ? ('read' as const)
+                  : ('write' as const)
+        const decision = await engine.authenticateAndAuthorize(credential, {
+          surface: 'vault',
+          action: `edge-route ${request.method} ${reqPathname}`,
+          tenant: trimmed,
+          vault: {
+            operation: edgeVaultOp,
+            vaultKey: trimmed,
+          },
+        })
+        if (!decision.allowed) {
+          const status = decision.httpStatus === 200 ? 403 : decision.httpStatus
+          return new Response(
+            JSON.stringify({
+              error: decision.code ?? (status === 401 ? 'UNAUTHORIZED' : 'FORBIDDEN'),
+              ...(decision.reason ? { detail: decision.reason } : {}),
+              surface: 'vault',
+            }),
+            {
+              status,
+              headers: {
+                'content-type': 'application/json; charset=utf-8',
+                'x-spec-vault-protocol': SPEC_VAULT_SYNC_PROTOCOL,
+                ...(status === 401 ? { 'www-authenticate': 'Bearer realm="spec-vault-edge"' } : {}),
+              },
+            },
+          )
+        }
+      } else if (env.VAULT_TOKEN !== undefined) {
         const expected = env.VAULT_TOKEN
         const auth = request.headers.get('authorization') ?? ''
         if (!expected.trim() || !constantTimeEquals(auth, `Bearer ${expected}`)) {

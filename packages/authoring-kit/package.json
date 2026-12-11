@@ -65,15 +65,23 @@
     "./scanner": {
       "import": "./dist/scanner.js",
       "types": "./dist/scanner.d.ts"
+    },
+    "./auth": {
+      "import": "./dist/auth/index.js",
+      "types": "./dist/auth/index.d.ts"
+    },
+    "./auth-edge": {
+      "import": "./dist/auth-edge/edge.js",
+      "types": "./dist/auth-edge/edge.d.ts"
     }
   },
   "scripts": {
-    "build": "rm -rf dist && tsup src/index.ts src/guide.ts src/hash-spec-v1.ts src/pins.ts src/transports.ts src/prompt-pack.ts src/blueprint.ts src/routing.ts src/tsp.ts src/compiler/index.ts src/scanner.ts src/vault/index.ts src/cli/index.ts --format esm --dts && tsup src/vault/edge.ts --format esm --dts --out-dir dist/vault-edge",
+    "build": "rm -rf dist && tsup src/index.ts src/guide.ts src/hash-spec-v1.ts src/pins.ts src/transports.ts src/prompt-pack.ts src/blueprint.ts src/routing.ts src/tsp.ts src/compiler/index.ts src/scanner.ts src/vault/index.ts src/auth/index.ts src/cli/index.ts --format esm --dts && tsup src/vault/edge.ts --format esm --dts --out-dir dist/vault-edge && tsup src/auth/edge.ts --format esm --dts --out-dir dist/auth-edge",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:ci": "vitest run --maxWorkers 1 --no-file-parallelism",
-    "tsp:compile": "node dist/cli/index.js tsp compile --entry tsp/main.tsp --out-dir schemas --models AuthoringGuideSpec,PromptPack,ProcedureBlueprint --file-map AuthoringGuideSpec=authoring-guide.v1.schema.json,PromptPack=prompt-pack.v1.schema.json,ProcedureBlueprint=procedure-blueprint.v1.schema.json --id-map AuthoringGuideSpec=https://oa-sdk.local/schemas/md-meta-authoring-guide.v1.schema.json,PromptPack=https://oa-sdk.local/schemas/md-meta-prompt-pack.v1.schema.json,ProcedureBlueprint=https://oa-sdk.local/schemas/md-meta-procedure-blueprint.v1.schema.json",
-    "tsp:check": "node dist/cli/index.js tsp check --entry tsp/main.tsp --out-dir schemas --models AuthoringGuideSpec,PromptPack,ProcedureBlueprint --file-map AuthoringGuideSpec=authoring-guide.v1.schema.json,PromptPack=prompt-pack.v1.schema.json,ProcedureBlueprint=procedure-blueprint.v1.schema.json --id-map AuthoringGuideSpec=https://oa-sdk.local/schemas/md-meta-authoring-guide.v1.schema.json,PromptPack=https://oa-sdk.local/schemas/md-meta-prompt-pack.v1.schema.json,ProcedureBlueprint=https://oa-sdk.local/schemas/md-meta-procedure-blueprint.v1.schema.json",
+    "tsp:compile": "node dist/cli/index.js tsp compile --entry tsp/main.tsp --out-dir schemas --models AuthoringGuideSpec,PromptPack,ProcedureBlueprint,AuthPolicySpec --file-map AuthoringGuideSpec=authoring-guide.v1.schema.json,PromptPack=prompt-pack.v1.schema.json,ProcedureBlueprint=procedure-blueprint.v1.schema.json,AuthPolicySpec=auth-policy.v1.schema.json --id-map AuthoringGuideSpec=https://oa-sdk.local/schemas/md-meta-authoring-guide.v1.schema.json,PromptPack=https://oa-sdk.local/schemas/md-meta-prompt-pack.v1.schema.json,ProcedureBlueprint=https://oa-sdk.local/schemas/md-meta-procedure-blueprint.v1.schema.json,AuthPolicySpec=https://oa-sdk.local/schemas/oa-auth-policy.v1.schema.json",
+    "tsp:check": "node dist/cli/index.js tsp check --entry tsp/main.tsp --out-dir schemas --models AuthoringGuideSpec,PromptPack,ProcedureBlueprint,AuthPolicySpec --file-map AuthoringGuideSpec=authoring-guide.v1.schema.json,PromptPack=prompt-pack.v1.schema.json,ProcedureBlueprint=procedure-blueprint.v1.schema.json,AuthPolicySpec=auth-policy.v1.schema.json --id-map AuthoringGuideSpec=https://oa-sdk.local/schemas/md-meta-authoring-guide.v1.schema.json,PromptPack=https://oa-sdk.local/schemas/md-meta-prompt-pack.v1.schema.json,ProcedureBlueprint=https://oa-sdk.local/schemas/md-meta-procedure-blueprint.v1.schema.json,AuthPolicySpec=https://oa-sdk.local/schemas/oa-auth-policy.v1.schema.json",
     "clean": "rm -rf dist"
   },
   "dependencies": {

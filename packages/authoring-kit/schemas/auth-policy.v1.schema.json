@@ -1,0 +1,584 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://oa-sdk.local/schemas/oa-auth-policy.v1.schema.json",
+  "title": "AuthPolicySpec",
+  "description": "Canonical multi-surface authentication, capability-token, and gateway authorization policy",
+  "type": "object",
+  "properties": {
+    "audience": {
+      "description": "Expected audience claim (aud) for oa1 signed capability tokens",
+      "type": "string",
+      "minLength": 1
+    },
+    "clockSkewSec": {
+      "description": "Allowed clock skew in seconds for exp/nbf checks (default 30)",
+      "type": "integer",
+      "format": "int32",
+      "minimum": 0,
+      "maximum": 300
+    },
+    "defaultDeny": {
+      "description": "Deny unmatched gateway routes and unspecified surfaces by default (default true)",
+      "type": "boolean"
+    },
+    "format": {
+      "description": "Contract format discriminator ('oa-auth-policy/v1')",
+      "type": "string",
+      "const": "oa-auth-policy/v1"
+    },
+    "gatewayRoutes": {
+      "description": "Gateway route authorization table",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/AuthGatewayRouteSpec"
+      }
+    },
+    "id": {
+      "description": "Unique policy identifier",
+      "type": "string",
+      "minLength": 1
+    },
+    "issuer": {
+      "description": "Expected issuer claim (iss) for oa1 signed capability tokens",
+      "type": "string",
+      "minLength": 1
+    },
+    "metadata": {
+      "description": "Optional arbitrary string metadata tags",
+      "type": "object",
+      "unevaluatedProperties": {
+        "type": "string"
+      }
+    },
+    "mode": {
+      "description": "Enforcement mode: 'enforce' (fail-closed default) or 'audit-only'",
+      "type": "string",
+      "enum": [
+        "enforce",
+        "audit-only"
+      ]
+    },
+    "principals": {
+      "description": "Declarative principals backed by env-sourced Bearer tokens or API keys",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/AuthPrincipalSpec"
+      }
+    },
+    "rateLimit": {
+      "description": "Optional per-principal sliding-window rate limit for gateway requests",
+      "$ref": "#/$defs/AuthRateLimitSpec"
+    },
+    "revokedTokenIds": {
+      "description": "Revoked token IDs (jti) rejected fail-closed even before expiry",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "signingKeys": {
+      "description": "Signing key ring references for verifying and issuing oa1 HMAC-SHA256 capability tokens",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/AuthSigningKeyRef"
+      }
+    },
+    "version": {
+      "description": "Semantic version string",
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "format",
+    "id",
+    "version"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "AuthAcpPolicy": {
+      "description": "ACP v2 session, agent, and workspace ceiling ACL",
+      "type": "object",
+      "properties": {
+        "allowAgents": {
+          "description": "Allowed professional agent IDs (e.g. 'AGENT-ARCHITECTURE-REVIEWER')",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "maxWorkspacePolicy": {
+          "description": "Maximum allowed workspacePolicy ceiling for sessions created by this principal",
+          "type": "string",
+          "enum": [
+            "read-only",
+            "isolated-write",
+            "workspace-write"
+          ]
+        },
+        "operations": {
+          "description": "Allowed ACP v2 lifecycle operations",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "initialize",
+              "session-create",
+              "session-resume",
+              "prompt",
+              "cancel",
+              "close"
+            ]
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "AuthCliPolicy": {
+      "description": "CLI subprocess execution binary, subcommand, cwd, and environment ACL",
+      "type": "object",
+      "properties": {
+        "allowBinaries": {
+          "description": "Allowed CLI binary identifiers (e.g. 'writing-cli', 'oa-authoring')",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "allowCwds": {
+          "description": "Allowed working directory roots (relative or canonical)",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "allowEnvKeys": {
+          "description": "Environment variable names permitted to pass into child CLI processes",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "allowSubcommands": {
+          "description": "Allowed leading subcommand tokens (e.g. 'scan', 'ledger', 'verify')",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "denyArgPatterns": {
+          "description": "Forbidden argument regex or substring patterns blocked fail-closed",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "denyBinaries": {
+          "description": "Explicitly denied CLI binary identifiers (takes precedence)",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "operations": {
+          "description": "Allowed CLI operations",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "exec",
+              "inspect"
+            ]
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "AuthFilesystemPolicy": {
+      "description": "Filesystem path ACL and byte limit policy for a principal",
+      "type": "object",
+      "properties": {
+        "allowPaths": {
+          "description": "Allowed relative glob patterns (e.g. 'docs/**', 'schemas/*.json')",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "denyPaths": {
+          "description": "Explicitly denied relative glob patterns (always takes precedence over allowPaths)",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "maxReadBytes": {
+          "description": "Optional maximum bytes per single file read",
+          "type": "integer",
+          "format": "int64",
+          "minimum": 1
+        },
+        "maxWriteBytes": {
+          "description": "Optional maximum bytes per single file write",
+          "type": "integer",
+          "format": "int64",
+          "minimum": 1
+        },
+        "operations": {
+          "description": "Allowed filesystem operations",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "read",
+              "write",
+              "delete",
+              "list",
+              "scan"
+            ]
+          }
+        },
+        "workspacePolicy": {
+          "description": "Maximum workspace write isolation ceiling",
+          "type": "string",
+          "enum": [
+            "read-only",
+            "isolated-write",
+            "workspace-write"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "AuthGatewayRouteSpec": {
+      "description": "Declarative gateway route authorization and downstream forwarding rule",
+      "type": "object",
+      "properties": {
+        "attenuateDownstream": {
+          "description": "Mint a short-lived attenuated oa1 signed token scoped to this surface when forwarding upstream",
+          "type": "boolean"
+        },
+        "attenuatedTtlSec": {
+          "description": "TTL in seconds for attenuated downstream tokens (default 60)",
+          "type": "integer",
+          "format": "int32",
+          "minimum": 5,
+          "maximum": 3600
+        },
+        "forwardPrincipalHeaders": {
+          "description": "Inject verified x-oa-principal-* headers when forwarding upstream (default true)",
+          "type": "boolean"
+        },
+        "id": {
+          "description": "Unique gateway route identifier",
+          "type": "string",
+          "minLength": 1
+        },
+        "methods": {
+          "description": "Optional allowed HTTP methods (e.g. 'GET', 'POST'); empty means any method",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "pathPrefix": {
+          "description": "HTTP pathname prefix matched by this route (e.g. '/mcp', '/v1/vault', '/api/studio')",
+          "type": "string",
+          "minLength": 1
+        },
+        "public": {
+          "description": "Explicit public opt-in bypassing authentication (default false: fail-closed)",
+          "type": "boolean"
+        },
+        "requiredScopes": {
+          "description": "Required scopes (all listed scopes must be satisfied)",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "stripAuthHeaders": {
+          "description": "Strip inbound raw Authorization/X-API-Key headers before forwarding upstream (default true)",
+          "type": "boolean"
+        },
+        "surface": {
+          "description": "Target surface enforced for requests matching this route",
+          "type": "string",
+          "enum": [
+            "filesystem",
+            "mcp",
+            "cli",
+            "acp",
+            "vault",
+            "studio",
+            "gateway"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "pathPrefix",
+        "surface"
+      ],
+      "additionalProperties": false
+    },
+    "AuthMcpPolicy": {
+      "description": "MCP 2026-07-28 server, tool, and resource ACL for a principal",
+      "type": "object",
+      "properties": {
+        "allowResources": {
+          "description": "Allowed MCP resource URI patterns",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "allowServers": {
+          "description": "Allowed MCP server IDs (e.g. 'novel-mcp', 'agent-catalog')",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "allowTools": {
+          "description": "Allowed MCP tool names or glob patterns",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "denyTools": {
+          "description": "Explicitly denied MCP tool names or glob patterns (takes precedence)",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "operations": {
+          "description": "Allowed MCP operations",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "connect",
+              "tools-list",
+              "tools-call",
+              "resources-list",
+              "resources-read"
+            ]
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "AuthPrincipalSpec": {
+      "description": "Declarative principal definition bound to env-sourced credentials and surface ACLs",
+      "type": "object",
+      "properties": {
+        "acp": {
+          "description": "Optional ACP v2 surface ACL",
+          "$ref": "#/$defs/AuthAcpPolicy"
+        },
+        "apiKeyEnv": {
+          "description": "Environment variable holding an X-API-Key secret bound to this principal",
+          "type": "string",
+          "minLength": 1
+        },
+        "cli": {
+          "description": "Optional CLI surface ACL",
+          "$ref": "#/$defs/AuthCliPolicy"
+        },
+        "filesystem": {
+          "description": "Optional filesystem surface ACL",
+          "$ref": "#/$defs/AuthFilesystemPolicy"
+        },
+        "id": {
+          "description": "Stable principal identifier (e.g. 'svc:studio-ui', 'agent:arch-reviewer')",
+          "type": "string",
+          "minLength": 1
+        },
+        "mcp": {
+          "description": "Optional MCP surface ACL",
+          "$ref": "#/$defs/AuthMcpPolicy"
+        },
+        "name": {
+          "description": "Human-readable principal label",
+          "type": "string"
+        },
+        "roles": {
+          "description": "Optional role labels for auditing and grouping",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "scopes": {
+          "description": "Hierarchical colon-delimited scopes (e.g. 'fs:read', 'mcp:tools:call:*', 'vault:write')",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "studio": {
+          "description": "Optional Studio surface ACL",
+          "$ref": "#/$defs/AuthStudioPolicy"
+        },
+        "surfaces": {
+          "description": "Allowed runtime surfaces (omit to derive from scopes or deny when strict)",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "filesystem",
+              "mcp",
+              "cli",
+              "acp",
+              "vault",
+              "studio",
+              "gateway"
+            ]
+          }
+        },
+        "tenants": {
+          "description": "Allowed tenant identifiers for multi-tenant isolation",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "tokenEnv": {
+          "description": "Environment variable holding a static Bearer token bound to this principal (never commit raw secrets)",
+          "type": "string",
+          "minLength": 1
+        },
+        "vault": {
+          "description": "Optional Spec Vault surface ACL",
+          "$ref": "#/$defs/AuthVaultPolicy"
+        }
+      },
+      "required": [
+        "id",
+        "scopes"
+      ],
+      "additionalProperties": false
+    },
+    "AuthRateLimitSpec": {
+      "description": "Per-principal sliding-window rate limit configuration",
+      "type": "object",
+      "properties": {
+        "maxRequests": {
+          "description": "Maximum requests allowed per principal per window",
+          "type": "integer",
+          "format": "int32",
+          "minimum": 1
+        },
+        "windowMs": {
+          "description": "Sliding window duration in milliseconds",
+          "type": "integer",
+          "format": "int32",
+          "minimum": 100
+        }
+      },
+      "required": [
+        "maxRequests",
+        "windowMs"
+      ],
+      "additionalProperties": false
+    },
+    "AuthSigningKeyRef": {
+      "description": "Named HMAC-SHA256 signing key reference loaded from an environment variable",
+      "type": "object",
+      "properties": {
+        "active": {
+          "description": "Whether this key is active for issuing new tokens (inactive keys still verify during rotation)",
+          "type": "boolean"
+        },
+        "kid": {
+          "description": "Key identifier embedded in oa1 signed token claims (kid)",
+          "type": "string",
+          "minLength": 1
+        },
+        "secretEnv": {
+          "description": "Environment variable holding the signing secret (>= 16 chars recommended)",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "kid",
+        "secretEnv"
+      ],
+      "additionalProperties": false
+    },
+    "AuthStudioPolicy": {
+      "description": "Studio HTTP/SSE workspace and execution ACL",
+      "type": "object",
+      "properties": {
+        "allowWorkspaces": {
+          "description": "Allowed Studio workspace IDs (e.g. 'spec-ops', 'agent-catalog')",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "operations": {
+          "description": "Allowed Studio operations",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "read",
+              "execute",
+              "hitl-resume",
+              "proxy",
+              "admin"
+            ]
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "AuthVaultPolicy": {
+      "description": "Spec Vault tenant, ref, and operation ACL",
+      "type": "object",
+      "properties": {
+        "allowRefs": {
+          "description": "Allowed git-like ref patterns (e.g. 'main', 'draft/*', 'tags/*')",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "allowVaultKeys": {
+          "description": "Allowed multi-tenant vault keys (X-Vault-Key)",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "denyRefs": {
+          "description": "Explicitly denied ref patterns (takes precedence)",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "operations": {
+          "description": "Allowed Spec Vault operations",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "health",
+              "read",
+              "write",
+              "cas-ref",
+              "admin"
+            ]
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

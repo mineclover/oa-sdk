@@ -4,3 +4,4 @@
 import "./prompt-pack.v1.tsp";
 import "./procedure-blueprint.v1.tsp";
 import "./authoring-guide.v1.tsp";
+import "./auth-policy.v1.tsp";
