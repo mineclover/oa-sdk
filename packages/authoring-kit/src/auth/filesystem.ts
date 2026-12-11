@@ -25,6 +25,14 @@ import {
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { z } from 'zod'
 import {
+  AOP_ORDER,
+  type AopAspect,
+  AopRateLimitError,
+  AopTimeoutError,
+  composeAspects,
+  createAspectWeaver,
+} from '../aop/index.js'
+import {
   scanWorkspace,
   verifyWorkspaceAgainstManifest,
   type ScanWorkspaceOptions,
@@ -34,6 +42,7 @@ import {
   type WorkspaceVerifyReport,
 } from '../scanner.js'
 import { assertSafeArtifactIsolationPath } from '../transports.js'
+import { getJoinPointPrincipal, setJoinPointPrincipal } from './aspects.js'
 import {
   type AuthCredential,
   type AuthEngine,
@@ -52,6 +61,17 @@ const FsWriteBodyZodSchema = z.object({
   createParents: z.boolean().optional(),
 })
 
+export interface FilesystemAspectMeta extends Record<string, unknown> {
+  readonly operation: AuthFilesystemOperation
+  readonly relPath: string
+  readonly auth: FsAuthContext
+  readonly bytes?: number | undefined
+  absPath?: string | undefined
+  normalizedRel?: string | undefined
+}
+
+export type FilesystemAspect = AopAspect<unknown, unknown, FilesystemAspectMeta>
+
 export interface AuthenticatedFilesystemOptions {
   readonly rootDir: string
   readonly engine: AuthEngine
@@ -60,6 +80,8 @@ export interface AuthenticatedFilesystemOptions {
   /** When true (default), blocks writes/deletes directly into protected repo roots (`novel-engine-ts`, `google-tools`). */
   readonly enforceZeroRootPollution?: boolean | undefined
   readonly extraProtectedRoots?: readonly string[] | undefined
+  /** Optional AOP Aspects (e.g. telemetry, rate-limiting, audit) woven around every filesystem operation. */
+  readonly aspects?: readonly FilesystemAspect[] | undefined
 }
 
 export interface FsAuthContext {
@@ -269,6 +291,73 @@ export function createAuthenticatedFilesystem(
     return { absPath, relPath: normalizedRel, principal }
   }
 
+  const fsAuthAspect: FilesystemAspect = {
+    id: 'filesystem:auth',
+    description: 'Canonical root confinement, symlink guard, scope/path ACL, and Zero-Root-Pollution enforcement',
+    order: AOP_ORDER.AUTH,
+    failOpen: false,
+    async before(jp) {
+      const resolved = await authorizeOp(
+        jp.meta.relPath,
+        jp.meta.operation,
+        jp.meta.auth,
+        jp.meta.bytes !== undefined ? { bytes: jp.meta.bytes } : undefined,
+      )
+      jp.meta.absPath = resolved.absPath
+      jp.meta.normalizedRel = resolved.relPath
+      setJoinPointPrincipal(jp, resolved.principal)
+    },
+  }
+
+  const weaver = createAspectWeaver<unknown, unknown, FilesystemAspectMeta>(
+    composeAspects(fsAuthAspect, options.aspects),
+  )
+
+  const runFsOp = async <TResult>(
+    relPath: string,
+    operation: AuthFilesystemOperation,
+    auth: FsAuthContext,
+    target: (ctx: {
+      readonly absPath: string
+      readonly relPath: string
+      readonly principal: AuthPrincipal
+    }) => Promise<TResult>,
+    extra?: { readonly bytes?: number | undefined; readonly input?: unknown },
+  ): Promise<TResult> => {
+    const tenant = auth.tenant ?? options.tenant
+    const result = await weaver.invoke(
+      {
+        surface: 'filesystem',
+        operation,
+        resource: relPath,
+        ...(tenant ? { tenant } : {}),
+        input: extra?.input ?? relPath,
+        meta: {
+          operation,
+          relPath,
+          auth,
+          ...(extra?.bytes !== undefined ? { bytes: extra.bytes } : {}),
+        },
+      },
+      async (jp) => {
+        const principal = getJoinPointPrincipal(jp)
+        if (!principal || !jp.meta.absPath || !jp.meta.normalizedRel) {
+          throw new AuthError({
+            code: 'UNAUTHENTICATED',
+            message: `Filesystem '${operation}' missing verified principal context.`,
+            surface: 'filesystem',
+          })
+        }
+        return await target({
+          absPath: jp.meta.absPath,
+          relPath: jp.meta.normalizedRel,
+          principal,
+        })
+      },
+    )
+    return result as TResult
+  }
+
   return {
     rootDir: absRoot,
     canonicalRootDir: canonicalRoot,
@@ -276,12 +365,13 @@ export function createAuthenticatedFilesystem(
     resolveAuthorizedPath: authorizeOp,
 
     async readFile(relPath, auth) {
-      const { absPath } = await authorizeOp(relPath, 'read', auth)
-      const info = await fsStat(absPath)
-      // Re-check byte limit if principal restricts maxReadBytes
-      await authorizeOp(relPath, 'read', auth, { bytes: info.size })
-      const buf = await fsReadFile(absPath)
-      return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength)
+      return runFsOp(relPath, 'read', auth, async ({ absPath }) => {
+        const info = await fsStat(absPath)
+        // Re-check byte limit if principal restricts maxReadBytes
+        await authorizeOp(relPath, 'read', auth, { bytes: info.size })
+        const buf = await fsReadFile(absPath)
+        return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength)
+      })
     },
 
     async readTextFile(relPath, auth) {
@@ -291,14 +381,19 @@ export function createAuthenticatedFilesystem(
 
     async writeFile(relPath, data, auth, writeOpts) {
       const bytes = typeof data === 'string' ? encoder.encode(data) : data
-      const { absPath, relPath: normalizedRel } = await authorizeOp(relPath, 'write', auth, {
-        bytes: bytes.byteLength,
-      })
-      if (writeOpts?.createParents !== false) {
-        await fsMkdir(dirname(absPath), { recursive: true })
-      }
-      await fsWriteFile(absPath, bytes)
-      return { relPath: normalizedRel, bytesWritten: bytes.byteLength }
+      return runFsOp(
+        relPath,
+        'write',
+        auth,
+        async ({ absPath, relPath: normalizedRel }) => {
+          if (writeOpts?.createParents !== false) {
+            await fsMkdir(dirname(absPath), { recursive: true })
+          }
+          await fsWriteFile(absPath, bytes)
+          return { relPath: normalizedRel, bytesWritten: bytes.byteLength }
+        },
+        { bytes: bytes.byteLength },
+      )
     },
 
     async writeTextFile(relPath, text, auth, writeOpts) {
@@ -307,75 +402,88 @@ export function createAuthenticatedFilesystem(
 
     async appendFile(relPath, data, auth) {
       const bytes = typeof data === 'string' ? encoder.encode(data) : data
-      const { absPath } = await authorizeOp(relPath, 'write', auth, { bytes: bytes.byteLength })
-      await fsMkdir(dirname(absPath), { recursive: true })
-      await fsAppendFile(absPath, bytes)
+      await runFsOp(
+        relPath,
+        'write',
+        auth,
+        async ({ absPath }) => {
+          await fsMkdir(dirname(absPath), { recursive: true })
+          await fsAppendFile(absPath, bytes)
+        },
+        { bytes: bytes.byteLength },
+      )
     },
 
     async deleteFile(relPath, auth, delOpts) {
-      const { absPath, relPath: normalizedRel } = await authorizeOp(relPath, 'delete', auth)
-      if (normalizedRel === '.') {
-        throw new AuthError({
-          code: 'PATH_DENIED',
-          message: 'Refusing to delete workspace root directory.',
-          surface: 'filesystem',
-        })
-      }
-      await fsRm(absPath, { recursive: Boolean(delOpts?.recursive), force: false })
+      await runFsOp(relPath, 'delete', auth, async ({ absPath, relPath: normalizedRel }) => {
+        if (normalizedRel === '.') {
+          throw new AuthError({
+            code: 'PATH_DENIED',
+            message: 'Refusing to delete workspace root directory.',
+            surface: 'filesystem',
+          })
+        }
+        await fsRm(absPath, { recursive: Boolean(delOpts?.recursive), force: false })
+      })
     },
 
     async mkdir(relPath, auth) {
-      const { absPath } = await authorizeOp(relPath, 'write', auth)
-      await fsMkdir(absPath, { recursive: true })
+      await runFsOp(relPath, 'write', auth, async ({ absPath }) => {
+        await fsMkdir(absPath, { recursive: true })
+      })
     },
 
     async readdir(relPath, auth) {
-      const { absPath, relPath: baseRel } = await authorizeOp(relPath || '.', 'list', auth)
-      const entries = await fsReaddir(absPath, { withFileTypes: true })
-      return entries
-        .map((e) => ({
-          name: e.name,
-          relPath: baseRel === '.' ? e.name : `${baseRel}/${e.name}`,
-          isFile: e.isFile(),
-          isDirectory: e.isDirectory(),
-        }))
-        .sort((a, b) => a.name.localeCompare(b.name))
+      return runFsOp(relPath || '.', 'list', auth, async ({ absPath, relPath: baseRel }) => {
+        const entries = await fsReaddir(absPath, { withFileTypes: true })
+        return entries
+          .map((e) => ({
+            name: e.name,
+            relPath: baseRel === '.' ? e.name : `${baseRel}/${e.name}`,
+            isFile: e.isFile(),
+            isDirectory: e.isDirectory(),
+          }))
+          .sort((a, b) => a.name.localeCompare(b.name))
+      })
     },
 
     async stat(relPath, auth) {
-      const { absPath, relPath: normalizedRel } = await authorizeOp(relPath, 'read', auth)
-      const info = await fsStat(absPath)
-      return {
-        relPath: normalizedRel,
-        isFile: info.isFile(),
-        isDirectory: info.isDirectory(),
-        size: info.size,
-        mtimeMs: info.mtimeMs,
-      }
+      return runFsOp(relPath, 'read', auth, async ({ absPath, relPath: normalizedRel }) => {
+        const info = await fsStat(absPath)
+        return {
+          relPath: normalizedRel,
+          isFile: info.isFile(),
+          isDirectory: info.isDirectory(),
+          size: info.size,
+          mtimeMs: info.mtimeMs,
+        }
+      })
     },
 
     async scan(auth, scanOpts) {
-      const { principal } = await authorizeOp('.', 'scan', auth)
-      const include = [...(scanOpts?.include ?? []), ...(principal.filesystem?.allowPaths ?? [])]
-      const exclude = [...(scanOpts?.exclude ?? []), ...(principal.filesystem?.denyPaths ?? [])]
-      return scanWorkspace({
-        ...scanOpts,
-        workspaceDir: canonicalRoot,
-        ...(include.length > 0 ? { include } : {}),
-        ...(exclude.length > 0 ? { exclude } : {}),
+      return runFsOp('.', 'scan', auth, async ({ principal }) => {
+        const include = [...(scanOpts?.include ?? []), ...(principal.filesystem?.allowPaths ?? [])]
+        const exclude = [...(scanOpts?.exclude ?? []), ...(principal.filesystem?.denyPaths ?? [])]
+        return scanWorkspace({
+          ...scanOpts,
+          workspaceDir: canonicalRoot,
+          ...(include.length > 0 ? { include } : {}),
+          ...(exclude.length > 0 ? { exclude } : {}),
+        })
       })
     },
 
     async verify(baseline, auth, verifyOpts) {
-      const { principal } = await authorizeOp('.', 'scan', auth)
-      const include = [...(verifyOpts?.include ?? []), ...(principal.filesystem?.allowPaths ?? [])]
-      const exclude = [...(verifyOpts?.exclude ?? []), ...(principal.filesystem?.denyPaths ?? [])]
-      return verifyWorkspaceAgainstManifest({
-        ...verifyOpts,
-        workspaceDir: canonicalRoot,
-        baseline,
-        ...(include.length > 0 ? { include } : {}),
-        ...(exclude.length > 0 ? { exclude } : {}),
+      return runFsOp('.', 'scan', auth, async ({ principal }) => {
+        const include = [...(verifyOpts?.include ?? []), ...(principal.filesystem?.allowPaths ?? [])]
+        const exclude = [...(verifyOpts?.exclude ?? []), ...(principal.filesystem?.denyPaths ?? [])]
+        return verifyWorkspaceAgainstManifest({
+          ...verifyOpts,
+          workspaceDir: canonicalRoot,
+          baseline,
+          ...(include.length > 0 ? { include } : {}),
+          ...(exclude.length > 0 ? { exclude } : {}),
+        })
       })
     },
   }
@@ -461,6 +569,29 @@ export function createAuthenticatedFilesystemHttpHandler(
             surface: 'filesystem',
           },
           err.httpStatus,
+        )
+      }
+      if (err instanceof AopRateLimitError) {
+        return new Response(
+          JSON.stringify({
+            error: err.code,
+            detail: err.message,
+            retryAfterSec: err.retryAfterSec,
+            surface: 'filesystem',
+          }),
+          {
+            status: 429,
+            headers: {
+              'content-type': 'application/json; charset=utf-8',
+              'retry-after': String(err.retryAfterSec),
+            },
+          },
+        )
+      }
+      if (err instanceof AopTimeoutError) {
+        return fsHttpJson(
+          { error: err.code, detail: err.message, surface: 'filesystem' },
+          504,
         )
       }
       if (err instanceof SyntaxError || err instanceof z.ZodError) {

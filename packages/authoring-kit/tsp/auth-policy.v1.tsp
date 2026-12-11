@@ -244,6 +244,62 @@ model AuthRateLimitSpec {
   windowMs: int32;
 }
 
+@doc("Declarative AOP pointcut selector matching runtime join points")
+model AuthPointcutSpec {
+  @doc("Target surfaces matched by this pointcut (empty/omitted matches all surfaces)")
+  surfaces?: AuthSurfaceKind[];
+
+  @doc("Operation names or glob patterns matched (e.g. 'read', 'tools-call', 'GET *')")
+  operations?: string[];
+
+  @doc("Operation names or glob patterns explicitly excluded (takes precedence)")
+  excludeOperations?: string[];
+
+  @doc("Resource or path glob patterns matched (e.g. 'docs/**', '/v1/vault/*')")
+  resources?: string[];
+
+  @doc("Gateway route IDs matched")
+  routeIds?: string[];
+
+  @doc("Tenant identifiers matched")
+  tenants?: string[];
+}
+
+/** Standard cross-cutting aspect category in the AOP pipeline. */
+alias AuthAspectKind =
+  | "security-headers"
+  | "auth"
+  | "rate-limit"
+  | "header-sanitization"
+  | "attenuation"
+  | "audit"
+  | "timeout"
+  | "custom";
+
+@doc("Declarative cross-cutting aspect binding for policy-driven AOP weaving")
+model AuthAspectRuleSpec {
+  @doc("Stable unique aspect identifier (e.g. 'gateway:auth', 'audit:telemetry')")
+  @minLength(1)
+  id: string;
+
+  @doc("Cross-cutting aspect category")
+  kind: AuthAspectKind;
+
+  @doc("Execution priority order (ascending = outermost advice first; default 100)")
+  @minValue(0)
+  @maxValue(10000)
+  order?: int32;
+
+  @doc("Whether this aspect is active (default true)")
+  enabled?: boolean;
+
+  @doc("Whether aspect errors allow proceeding (default false: fail-closed)")
+  failOpen?: boolean;
+
+  @doc("Optional declarative pointcut restricting where this aspect weaves")
+  pointcut?: AuthPointcutSpec;
+}
+
 @doc("Canonical multi-surface authentication, capability-token, and gateway authorization policy")
 model AuthPolicySpec {
   @doc("Contract format discriminator ('oa-auth-policy/v1')")
@@ -290,6 +346,9 @@ model AuthPolicySpec {
 
   @doc("Optional per-principal sliding-window rate limit for gateway requests")
   rateLimit?: AuthRateLimitSpec;
+
+  @doc("Optional declarative AOP cross-cutting aspect rules for policy-driven weaving")
+  aspects?: AuthAspectRuleSpec[];
 
   @doc("Optional arbitrary string metadata tags")
   metadata?: Record<string>;

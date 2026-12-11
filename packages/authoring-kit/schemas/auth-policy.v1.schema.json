@@ -5,6 +5,13 @@
   "description": "Canonical multi-surface authentication, capability-token, and gateway authorization policy",
   "type": "object",
   "properties": {
+    "aspects": {
+      "description": "Optional declarative AOP cross-cutting aspect rules for policy-driven weaving",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/AuthAspectRuleSpec"
+      }
+    },
     "audience": {
       "description": "Expected audience claim (aud) for oa1 signed capability tokens",
       "type": "string",
@@ -132,6 +139,55 @@
           }
         }
       },
+      "additionalProperties": false
+    },
+    "AuthAspectRuleSpec": {
+      "description": "Declarative cross-cutting aspect binding for policy-driven AOP weaving",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "description": "Whether this aspect is active (default true)",
+          "type": "boolean"
+        },
+        "failOpen": {
+          "description": "Whether aspect errors allow proceeding (default false: fail-closed)",
+          "type": "boolean"
+        },
+        "id": {
+          "description": "Stable unique aspect identifier (e.g. 'gateway:auth', 'audit:telemetry')",
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "description": "Cross-cutting aspect category",
+          "type": "string",
+          "enum": [
+            "security-headers",
+            "auth",
+            "rate-limit",
+            "header-sanitization",
+            "attenuation",
+            "audit",
+            "timeout",
+            "custom"
+          ]
+        },
+        "order": {
+          "description": "Execution priority order (ascending = outermost advice first; default 100)",
+          "type": "integer",
+          "format": "int32",
+          "minimum": 0,
+          "maximum": 10000
+        },
+        "pointcut": {
+          "description": "Optional declarative pointcut restricting where this aspect weaves",
+          "$ref": "#/$defs/AuthPointcutSpec"
+        }
+      },
+      "required": [
+        "id",
+        "kind"
+      ],
       "additionalProperties": false
     },
     "AuthCliPolicy": {
@@ -366,6 +422,64 @@
               "resources-list",
               "resources-read"
             ]
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "AuthPointcutSpec": {
+      "description": "Declarative AOP pointcut selector matching runtime join points",
+      "type": "object",
+      "properties": {
+        "excludeOperations": {
+          "description": "Operation names or glob patterns explicitly excluded (takes precedence)",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "operations": {
+          "description": "Operation names or glob patterns matched (e.g. 'read', 'tools-call', 'GET *')",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "resources": {
+          "description": "Resource or path glob patterns matched (e.g. 'docs/**', '/v1/vault/*')",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "routeIds": {
+          "description": "Gateway route IDs matched",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "surfaces": {
+          "description": "Target surfaces matched by this pointcut (empty/omitted matches all surfaces)",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "filesystem",
+              "mcp",
+              "cli",
+              "acp",
+              "vault",
+              "studio",
+              "gateway"
+            ]
+          }
+        },
+        "tenants": {
+          "description": "Tenant identifiers matched",
+          "type": "array",
+          "items": {
+            "type": "string"
           }
         }
       },

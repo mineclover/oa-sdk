@@ -202,6 +202,38 @@ export const AuthRateLimitSpecZodSchema = z.object({
 })
 export type AuthRateLimitSpec = z.infer<typeof AuthRateLimitSpecZodSchema>
 
+export const AuthPointcutSpecZodSchema = z.object({
+  surfaces: z.array(AuthSurfaceKindZodSchema).optional(),
+  operations: z.array(z.string().min(1)).optional(),
+  excludeOperations: z.array(z.string().min(1)).optional(),
+  resources: z.array(z.string().min(1)).optional(),
+  routeIds: z.array(z.string().min(1)).optional(),
+  tenants: z.array(z.string().min(1)).optional(),
+})
+export type AuthPointcutSpec = z.infer<typeof AuthPointcutSpecZodSchema>
+
+export const AuthAspectKindZodSchema = z.enum([
+  'security-headers',
+  'auth',
+  'rate-limit',
+  'header-sanitization',
+  'attenuation',
+  'audit',
+  'timeout',
+  'custom',
+])
+export type AuthAspectKind = z.infer<typeof AuthAspectKindZodSchema>
+
+export const AuthAspectRuleSpecZodSchema = z.object({
+  id: z.string().min(1),
+  kind: AuthAspectKindZodSchema,
+  order: z.number().int().min(0).max(10_000).optional(),
+  enabled: z.boolean().optional(),
+  failOpen: z.boolean().optional(),
+  pointcut: AuthPointcutSpecZodSchema.optional(),
+})
+export type AuthAspectRuleSpec = z.infer<typeof AuthAspectRuleSpecZodSchema>
+
 export const AuthPolicySpecZodSchema = z.object({
   format: z.literal(AUTH_POLICY_FORMAT),
   id: z.string().min(1),
@@ -216,6 +248,7 @@ export const AuthPolicySpecZodSchema = z.object({
   gatewayRoutes: z.array(AuthGatewayRouteSpecZodSchema).optional(),
   revokedTokenIds: z.array(z.string().min(1)).optional(),
   rateLimit: AuthRateLimitSpecZodSchema.optional(),
+  aspects: z.array(AuthAspectRuleSpecZodSchema).optional(),
   metadata: z.record(z.string(), z.string()).optional(),
 })
 export type AuthPolicySpec = z.infer<typeof AuthPolicySpecZodSchema>
@@ -550,6 +583,9 @@ export function decodeBase64Url(encoded: string): Uint8Array | null {
     const c2 = has2 ? BASE64URL_LOOKUP[encoded[i + 2]!] : 0
     const c3 = has3 ? BASE64URL_LOOKUP[encoded[i + 3]!] : 0
     if (c2 === undefined || c3 === undefined) return null
+    // Enforce RFC 4648 §3.5 canonical non-zero trailing bit rejection (prevents signature malleability)
+    if (!has2 && (c1 & 0x0f) !== 0) return null
+    if (has2 && !has3 && (c2 & 0x03) !== 0) return null
     const triple = (c0 << 18) | (c1 << 12) | (c2 << 6) | c3
     out[outIdx++] = (triple >>> 16) & 0xff
     if (has2 && outIdx < outLen) out[outIdx++] = (triple >>> 8) & 0xff

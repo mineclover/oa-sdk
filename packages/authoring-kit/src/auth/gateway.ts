@@ -1,17 +1,44 @@
 /**
- * Pure Web Standard Composable Multi-Surface Auth Gateway (`(Request) => Promise<Response>`).
+ * Pure Web Standard AOP-Woven Composable Multi-Surface Auth Gateway (`(Request) => Promise<Response>`).
  *
  * Mounts heterogeneous backends (Spec Vault, MCP 2026-07-28, Studio, Filesystem, CLI, ACP, or
- * upstream HTTP reverse-proxy targets) behind ONE fail-closed authentication, scope-enforcement,
- * tenant-isolation, rate-limiting, principal-forwarding, and capability-attenuation gateway.
+ * upstream HTTP reverse-proxy targets) behind ONE deterministic AOP Aspect Pipeline:
+ *
+ *   Order 10 (`AOP_ORDER.ENVELOPE`)    : `gateway:security-headers`    (defensive HTTP headers + route id)
+ *   Order 20 (`AOP_ORDER.AUTH`)        : `gateway:auth`                (fail-closed verify + scope/tenant/surface ACL)
+ *   Order 30 (`AOP_ORDER.RATE_LIMIT`)  : `gateway:rate-limit`          (optional sliding-window per-principal 429)
+ *   Order 40 (`AOP_ORDER.SANITIZE`)    : `gateway:header-sanitization` (anti-spoofing strip + verified principal headers)
+ *   Order 50 (`AOP_ORDER.ATTENUATION`) : `gateway:attenuation`         (optional monotonic downstream `oa1.*` token)
+ *   Order *  (user global / per-route) : custom `options.aspects` / `route.aspects` (telemetry, quota, tracing, policy)
  *
  * ZERO `node:*` imports, ZERO `Buffer` — runs identically on Node 24/26, Cloudflare Workers,
  * Hono, Deno, and Bun.
  */
 
 import {
+  AOP_ORDER,
+  type AopAspect,
+  type AopAspectDescriptor,
+  type AopJoinPoint,
+  AopRateLimitError,
+  AopTimeoutError,
+  composeAspects,
+  createAspectWeaver,
+  createSecurityHeadersAspect,
+  createSlidingWindowRateLimitAspect,
+  DEFAULT_SECURITY_RESPONSE_HEADERS,
+  type CreateAspectWeaverOptions,
+} from '../aop/index.js'
+import {
+  createAttenuationAspect,
+  createAuthAspect,
+  getJoinPointAttenuatedToken,
+  getJoinPointPrincipal,
+} from './aspects.js'
+import {
   type AttenuateAuthTokenInput,
   type AuthEngine,
+  AuthError,
   type AuthGatewayRouteSpec,
   type AuthPrincipal,
   type AuthRateLimitSpec,
@@ -20,12 +47,8 @@ import {
   extractCredentialFromHeaders,
 } from './core.js'
 
-export const GATEWAY_SECURITY_HEADERS: Readonly<Record<string, string>> = {
-  'x-content-type-options': 'nosniff',
-  'x-frame-options': 'DENY',
-  'referrer-policy': 'no-referrer',
-  'cache-control': 'no-store',
-}
+export const GATEWAY_SECURITY_HEADERS: Readonly<Record<string, string>> =
+  DEFAULT_SECURITY_RESPONSE_HEADERS
 
 export const PRINCIPAL_ID_HEADER = 'x-oa-principal-id' as const
 export const PRINCIPAL_SCOPES_HEADER = 'x-oa-principal-scopes' as const
@@ -41,12 +64,22 @@ export interface GatewayDispatchContext {
   readonly principal?: AuthPrincipal | undefined
   readonly tenant?: string | undefined
   readonly attenuatedToken?: string | undefined
+  readonly traceId?: string | undefined
 }
 
 export type GatewayRouteHandler = (
   request: Request,
   context: GatewayDispatchContext,
 ) => Promise<Response> | Response
+
+export interface GatewayAspectJoinPointMeta extends Record<string, unknown> {
+  readonly url: URL
+  readonly route: GatewayRouteBinding
+  readonly forwardHeaders: Headers
+  targetUrl: string
+}
+
+export type GatewayAspect = AopAspect<Request, Response, GatewayAspectJoinPointMeta>
 
 export interface GatewayRouteBinding extends AuthGatewayRouteSpec {
   /** Direct Web-Standard Fetch handler mounted at this route. */
@@ -61,6 +94,8 @@ export interface GatewayRouteBinding extends AuthGatewayRouteSpec {
   ) => AttenuateAuthTokenInput) | undefined
   /** Optional path prefix rewrite before passing request to handler. */
   readonly stripPrefix?: boolean | undefined
+  /** Optional route-local AOP Aspects woven alongside global gateway aspects. */
+  readonly aspects?: readonly GatewayAspect[] | undefined
 }
 
 export interface CreateAuthGatewayOptions {
@@ -71,15 +106,20 @@ export interface CreateAuthGatewayOptions {
   readonly apiKeyHeader?: string | undefined
   readonly tenantHeader?: string | undefined
   readonly rateLimit?: AuthRateLimitSpec | undefined
+  /** Optional custom AOP Aspects woven into every matched gateway route (ordered by `aspect.order`). */
+  readonly aspects?: readonly GatewayAspect[] | undefined
   readonly enableDiagnosticsEndpoints?: boolean | undefined
   readonly diagnosticsPrefix?: string | undefined
   readonly now?: (() => number) | undefined
+  readonly weaverOptions?: CreateAspectWeaverOptions | undefined
 }
 
 export interface AuthGatewayInstance {
   readonly gatewayId: string
   readonly engine: AuthEngine
   readonly routes: readonly GatewayRouteBinding[]
+  /** Ordered descriptors of the base AOP Aspect pipeline active on this gateway. */
+  readonly aspects: readonly AopAspectDescriptor[]
   fetch(request: Request): Promise<Response>
 }
 
@@ -95,23 +135,6 @@ function gatewayJsonResponse(
       ...GATEWAY_SECURITY_HEADERS,
       ...(extraHeaders ?? {}),
     },
-  })
-}
-
-function withSecurityHeaders(response: Response, routeId?: string): Response {
-  const headers = new Headers(response.headers)
-  for (const [k, v] of Object.entries(GATEWAY_SECURITY_HEADERS)) {
-    if (!headers.has(k)) {
-      headers.set(k, v)
-    }
-  }
-  if (routeId && !headers.has(GATEWAY_ROUTE_ID_HEADER)) {
-    headers.set(GATEWAY_ROUTE_ID_HEADER, routeId)
-  }
-  return new Response(response.body, {
-    status: response.status,
-    statusText: response.statusText,
-    headers,
   })
 }
 
@@ -155,29 +178,55 @@ function selectRoute(
 }
 
 /**
- * Pure sliding-window per-principal rate limiter (zero external state dependencies).
+ * Reusable Gateway Header Anti-Spoofing & Trusted Principal Forwarding Aspect
+ * (`AOP_ORDER.SANITIZE = 40`).
+ *
+ * Strips any client-supplied `x-oa-principal-*` / `x-oa-gateway-route` headers and (by default)
+ * raw `Authorization` / `X-API-Key` headers before injecting gateway-verified principal headers.
  */
-class SlidingWindowRateLimiter {
-  private readonly timestampsByKey = new Map<string, number[]>()
+export function createGatewayHeaderSanitizationAspect(options?: {
+  readonly id?: string | undefined
+  readonly order?: number | undefined
+  readonly apiKeyHeader?: string | undefined
+}): GatewayAspect {
+  const apiKeyHeader = options?.apiKeyHeader ?? 'x-api-key'
 
-  constructor(
-    private readonly maxRequests: number,
-    private readonly windowMs: number,
-  ) {}
+  return {
+    id: options?.id ?? 'gateway:header-sanitization',
+    description: 'Strips spoofed principal/auth headers and injects verified principal headers',
+    order: options?.order ?? AOP_ORDER.SANITIZE,
+    failOpen: false,
+    before(jp: AopJoinPoint<Request, GatewayAspectJoinPointMeta>) {
+      const { forwardHeaders, route } = jp.meta
+      const principal = getJoinPointPrincipal(jp)
 
-  consume(key: string, nowMs: number): { readonly allowed: boolean; readonly retryAfterSec: number } {
-    const cutoff = nowMs - this.windowMs
-    const existing = this.timestampsByKey.get(key) ?? []
-    const active = existing.filter((ts) => ts > cutoff)
-    if (active.length >= this.maxRequests) {
-      const oldest = active[0] ?? nowMs
-      const retryMs = Math.max(1000, oldest + this.windowMs - nowMs)
-      this.timestampsByKey.set(key, active)
-      return { allowed: false, retryAfterSec: Math.ceil(retryMs / 1000) }
-    }
-    active.push(nowMs)
-    this.timestampsByKey.set(key, active)
-    return { allowed: true, retryAfterSec: 0 }
+      // Always strip spoofable inbound headers first
+      forwardHeaders.delete(PRINCIPAL_ID_HEADER)
+      forwardHeaders.delete(PRINCIPAL_SCOPES_HEADER)
+      forwardHeaders.delete(PRINCIPAL_ROLES_HEADER)
+      forwardHeaders.delete(PRINCIPAL_SCHEME_HEADER)
+      forwardHeaders.delete(PRINCIPAL_TENANT_HEADER)
+      forwardHeaders.delete(GATEWAY_ROUTE_ID_HEADER)
+
+      const shouldStripAuth = route.stripAuthHeaders ?? true
+      if (shouldStripAuth) {
+        forwardHeaders.delete('authorization')
+        forwardHeaders.delete(apiKeyHeader)
+      }
+
+      if (principal && (route.forwardPrincipalHeaders ?? true)) {
+        forwardHeaders.set(PRINCIPAL_ID_HEADER, principal.id)
+        forwardHeaders.set(PRINCIPAL_SCOPES_HEADER, principal.scopes.join(' '))
+        if (principal.roles.length > 0) {
+          forwardHeaders.set(PRINCIPAL_ROLES_HEADER, principal.roles.join(','))
+        }
+        forwardHeaders.set(PRINCIPAL_SCHEME_HEADER, principal.scheme)
+        if (jp.tenant) {
+          forwardHeaders.set(PRINCIPAL_TENANT_HEADER, jp.tenant)
+        }
+      }
+      forwardHeaders.set(GATEWAY_ROUTE_ID_HEADER, route.id)
+    },
   }
 }
 
@@ -188,16 +237,143 @@ export function createAuthGateway(options: CreateAuthGatewayOptions): AuthGatewa
   const diagnosticsEnabled = options.enableDiagnosticsEndpoints ?? true
   const diagnosticsPrefix = normalizePathPrefix(options.diagnosticsPrefix ?? '/_gateway')
   const nowFn = options.now ?? (() => Date.now())
-  const rateLimiter = options.rateLimit
-    ? new SlidingWindowRateLimiter(options.rateLimit.maxRequests, options.rateLimit.windowMs)
-    : undefined
 
   const sortedRoutes = [...options.routes]
+
+  // Build canonical ordered AOP Aspect pipeline for the gateway
+  const builtInAspects: GatewayAspect[] = [
+    // Order 10: Outermost HTTP defensive security headers + route id
+    createSecurityHeadersAspect<Request, GatewayAspectJoinPointMeta>({
+      id: 'gateway:security-headers',
+      order: AOP_ORDER.ENVELOPE,
+      headers: GATEWAY_SECURITY_HEADERS,
+      routeIdHeader: GATEWAY_ROUTE_ID_HEADER,
+    }),
+
+    // Order 20: Fail-closed authentication & scope/tenant/surface authorization
+    createAuthAspect<Request, Response, GatewayAspectJoinPointMeta>({
+      id: 'gateway:auth',
+      order: AOP_ORDER.AUTH,
+      engine: options.engine,
+      skip: (jp) => Boolean(jp.meta.route.public),
+      extractCredential: (jp) =>
+        extractCredentialFromHeaders(jp.input.headers, {
+          apiKeyHeader: options.apiKeyHeader,
+        }),
+      buildAuthzRequest: (jp) => ({
+        surface: jp.meta.route.surface,
+        action: `${jp.input.method.toUpperCase()} ${jp.meta.route.id}`,
+        requiredScopes: jp.meta.route.requiredScopes,
+        ...(jp.tenant ? { tenant: jp.tenant } : {}),
+        resource: jp.meta.url.pathname,
+      }),
+      onDenied: (jp, decision) => {
+        const status = decision.httpStatus === 200 ? 403 : decision.httpStatus
+        const route = jp.meta.route
+        return gatewayJsonResponse(
+          {
+            error: decision.code ?? (status === 401 ? 'UNAUTHENTICATED' : 'FORBIDDEN'),
+            detail: decision.reason ?? 'Request denied by gateway auth policy.',
+            surface: route.surface,
+            routeId: route.id,
+            ...(route.requiredScopes?.length ? { requiredScopes: route.requiredScopes } : {}),
+          },
+          status,
+          status === 401 ? { 'www-authenticate': `Bearer realm="${realm}"` } : undefined,
+        )
+      },
+    }),
+
+    // Order 40: Anti-spoofing header sanitization & verified principal header forwarding
+    createGatewayHeaderSanitizationAspect({
+      id: 'gateway:header-sanitization',
+      order: AOP_ORDER.SANITIZE,
+      apiKeyHeader: options.apiKeyHeader,
+    }),
+
+    // Order 50: Monotonic downstream oa1.* capability token attenuation
+    createAttenuationAspect<Request, Response, GatewayAspectJoinPointMeta>({
+      id: 'gateway:attenuation',
+      order: AOP_ORDER.ATTENUATION,
+      engine: options.engine,
+      shouldAttenuate: (jp) => Boolean(jp.meta.route.attenuateDownstream),
+      buildConstraints: (jp, principal) => {
+        const route = jp.meta.route
+        const customConstraints = route.attenuateConstraints?.(principal, jp.input, jp.meta.url)
+        return (
+          customConstraints ?? {
+            surfaces: [route.surface],
+            ...(route.requiredScopes && route.requiredScopes.length > 0
+              ? { scopes: route.requiredScopes }
+              : {}),
+            ...(jp.tenant ? { tenants: [jp.tenant] } : {}),
+            ttlSec: route.attenuatedTtlSec ?? 60,
+          }
+        )
+      },
+      applyToken: (jp, token) => {
+        attachCredentialToHeaders(jp.meta.forwardHeaders, token)
+      },
+      onError: (_jp, err) =>
+        gatewayJsonResponse(
+          {
+            error: 'ATTENUATION_FAILED',
+            detail: err instanceof Error ? err.message : String(err),
+          },
+          403,
+        ),
+    }),
+  ]
+
+  // Order 30: Optional per-principal sliding-window rate limiting
+  if (options.rateLimit) {
+    builtInAspects.push(
+      createSlidingWindowRateLimitAspect<Request, Response, GatewayAspectJoinPointMeta>({
+        id: 'gateway:rate-limit',
+        order: AOP_ORDER.RATE_LIMIT,
+        maxRequests: options.rateLimit.maxRequests,
+        windowMs: options.rateLimit.windowMs,
+        now: nowFn,
+        keyExtractor: (jp) => (jp.meta.route.public ? undefined : jp.principalId),
+        onLimitExceeded: (_jp, info) =>
+          gatewayJsonResponse(
+            {
+              error: 'RATE_LIMITED',
+              detail: `Principal '${info.key}' exceeded gateway rate limit.`,
+              retryAfterSec: info.retryAfterSec,
+            },
+            429,
+            { 'retry-after': String(info.retryAfterSec) },
+          ),
+      }),
+    )
+  }
+
+  const baseAspects = composeAspects(builtInAspects, options.aspects)
+  const weaverOptions: CreateAspectWeaverOptions = {
+    now: nowFn,
+    ...options.weaverOptions,
+  }
+  const baseWeaver = createAspectWeaver(baseAspects, weaverOptions)
+
+  // Pre-build per-route weavers for routes declaring route-local aspects
+  const routeWeavers = new Map<string, ReturnType<typeof createAspectWeaver<Request, Response, GatewayAspectJoinPointMeta>>>()
+  for (const route of sortedRoutes) {
+    if (route.aspects && route.aspects.length > 0) {
+      routeWeavers.set(
+        route.id,
+        createAspectWeaver(composeAspects(baseAspects, route.aspects), weaverOptions),
+      )
+    }
+  }
+
+  const aspectDescriptors = baseWeaver.listAspects()
 
   return {
     gatewayId,
     engine: options.engine,
     routes: sortedRoutes,
+    aspects: aspectDescriptors,
 
     async fetch(request: Request): Promise<Response> {
       let url: URL
@@ -217,6 +393,7 @@ export function createAuthGateway(options: CreateAuthGatewayOptions): AuthGatewa
             ok: true,
             gatewayId,
             mode: options.engine.mode,
+            aspects: aspectDescriptors.map((a) => ({ id: a.id, order: a.order })),
             routes: sortedRoutes.map((r) => ({
               id: r.id,
               pathPrefix: r.pathPrefix,
@@ -296,134 +473,99 @@ export function createAuthGateway(options: CreateAuthGatewayOptions): AuthGatewa
         request.headers.get('x-vault-key')?.trim() ??
         undefined
 
-      let principal: AuthPrincipal | undefined
-      let attenuatedToken: string | undefined
-
-      if (!route.public) {
-        const credential = extractCredentialFromHeaders(request.headers, {
-          apiKeyHeader: options.apiKeyHeader,
-        })
-        const decision = await options.engine.authenticateAndAuthorize(credential, {
-          surface: route.surface,
-          action: `${request.method.toUpperCase()} ${route.id}`,
-          requiredScopes: route.requiredScopes,
-          ...(tenant ? { tenant } : {}),
-          resource: url.pathname,
-        })
-
-        if (!decision.allowed) {
-          const status = decision.httpStatus === 200 ? 403 : decision.httpStatus
-          return gatewayJsonResponse(
-            {
-              error: decision.code ?? (status === 401 ? 'UNAUTHENTICATED' : 'FORBIDDEN'),
-              detail: decision.reason ?? 'Request denied by gateway auth policy.',
-              surface: route.surface,
-              routeId: route.id,
-              ...(route.requiredScopes?.length ? { requiredScopes: route.requiredScopes } : {}),
-            },
-            status,
-            status === 401 ? { 'www-authenticate': `Bearer realm="${realm}"` } : undefined,
-          )
-        }
-        principal = decision.principal
-
-        if (rateLimiter && principal) {
-          const limitRes = rateLimiter.consume(principal.id, nowFn())
-          if (!limitRes.allowed) {
-            return gatewayJsonResponse(
-              {
-                error: 'RATE_LIMITED',
-                detail: `Principal '${principal.id}' exceeded gateway rate limit.`,
-                retryAfterSec: limitRes.retryAfterSec,
-              },
-              429,
-              { 'retry-after': String(limitRes.retryAfterSec) },
-            )
-          }
-        }
-      }
-
-      // Build sanitized downstream request (preventing client spoofing of x-oa-principal-* headers!)
+      const weaver = routeWeavers.get(route.id) ?? baseWeaver
       const forwardHeaders = new Headers(request.headers)
-      forwardHeaders.delete(PRINCIPAL_ID_HEADER)
-      forwardHeaders.delete(PRINCIPAL_SCOPES_HEADER)
-      forwardHeaders.delete(PRINCIPAL_ROLES_HEADER)
-      forwardHeaders.delete(PRINCIPAL_SCHEME_HEADER)
-      forwardHeaders.delete(PRINCIPAL_TENANT_HEADER)
-      forwardHeaders.delete(GATEWAY_ROUTE_ID_HEADER)
 
-      const shouldStripAuth = route.stripAuthHeaders ?? true
-      if (shouldStripAuth) {
-        forwardHeaders.delete('authorization')
-        forwardHeaders.delete(options.apiKeyHeader ?? 'x-api-key')
-      }
+      try {
+        return await weaver.invoke(
+          {
+            surface: route.surface,
+            operation: `${request.method.toUpperCase()} ${route.id}`,
+            resource: url.pathname,
+            routeId: route.id,
+            ...(tenant ? { tenant } : {}),
+            input: request,
+            meta: {
+              url,
+              route,
+              forwardHeaders,
+              targetUrl: request.url,
+            },
+          },
+          async (jp) => {
+            let targetUrl = jp.meta.targetUrl
+            if (route.stripPrefix) {
+              const prefix = normalizePathPrefix(route.pathPrefix)
+              const strippedPath =
+                prefix === '/'
+                  ? url.pathname
+                  : url.pathname.slice(prefix.length) || '/'
+              const rewritten = new URL(url.toString())
+              rewritten.pathname = strippedPath.startsWith('/') ? strippedPath : `/${strippedPath}`
+              targetUrl = rewritten.toString()
+              jp.meta.targetUrl = targetUrl
+            }
 
-      if (principal && (route.forwardPrincipalHeaders ?? true)) {
-        forwardHeaders.set(PRINCIPAL_ID_HEADER, principal.id)
-        forwardHeaders.set(PRINCIPAL_SCOPES_HEADER, principal.scopes.join(' '))
-        if (principal.roles.length > 0) {
-          forwardHeaders.set(PRINCIPAL_ROLES_HEADER, principal.roles.join(','))
-        }
-        forwardHeaders.set(PRINCIPAL_SCHEME_HEADER, principal.scheme)
-        if (tenant) {
-          forwardHeaders.set(PRINCIPAL_TENANT_HEADER, tenant)
-        }
-      }
-      forwardHeaders.set(GATEWAY_ROUTE_ID_HEADER, route.id)
+            const bodyNeeded = jp.input.method !== 'GET' && jp.input.method !== 'HEAD'
+            const bodyBuffer = bodyNeeded ? await jp.input.arrayBuffer() : undefined
+            const downstreamReq = new Request(targetUrl, {
+              method: jp.input.method,
+              headers: jp.meta.forwardHeaders,
+              ...(bodyBuffer !== undefined ? { body: bodyBuffer } : {}),
+            })
 
-      if (principal && route.attenuateDownstream) {
-        const customConstraints = route.attenuateConstraints?.(principal, request, url)
-        const baseConstraints: AttenuateAuthTokenInput = customConstraints ?? {
-          surfaces: [route.surface],
-          ...(route.requiredScopes && route.requiredScopes.length > 0
-            ? { scopes: route.requiredScopes }
-            : {}),
-          ...(tenant ? { tenants: [tenant] } : {}),
-          ttlSec: route.attenuatedTtlSec ?? 60,
-        }
-        try {
-          attenuatedToken = await options.engine.attenuateToken(principal, baseConstraints)
-          attachCredentialToHeaders(forwardHeaders, attenuatedToken)
-        } catch (err) {
+            const principal = getJoinPointPrincipal(jp)
+            const attenuatedToken = getJoinPointAttenuatedToken(jp)
+
+            return await route.handler(downstreamReq, {
+              request: downstreamReq,
+              url: new URL(targetUrl),
+              route,
+              principal,
+              tenant: jp.tenant,
+              attenuatedToken,
+              traceId: jp.traceId,
+            })
+          },
+        )
+      } catch (err) {
+        if (err instanceof AuthError) {
           return gatewayJsonResponse(
             {
-              error: 'ATTENUATION_FAILED',
-              detail: err instanceof Error ? err.message : String(err),
+              error: err.code,
+              detail: err.message,
+              surface: err.surface ?? route.surface,
+              routeId: route.id,
             },
-            403,
+            err.httpStatus,
+            err.httpStatus === 401 ? { 'www-authenticate': `Bearer realm="${realm}"` } : undefined,
           )
         }
+        if (err instanceof AopRateLimitError) {
+          return gatewayJsonResponse(
+            {
+              error: err.code,
+              detail: err.message,
+              retryAfterSec: err.retryAfterSec,
+              routeId: route.id,
+            },
+            429,
+            { 'retry-after': String(err.retryAfterSec) },
+          )
+        }
+        if (err instanceof AopTimeoutError) {
+          return gatewayJsonResponse(
+            {
+              error: err.code,
+              detail: err.message,
+              timeoutMs: err.timeoutMs,
+              routeId: route.id,
+            },
+            504,
+          )
+        }
+        throw err
       }
-
-      let targetUrl = request.url
-      if (route.stripPrefix) {
-        const prefix = normalizePathPrefix(route.pathPrefix)
-        const strippedPath =
-          prefix === '/'
-            ? url.pathname
-            : url.pathname.slice(prefix.length) || '/'
-        const rewritten = new URL(url.toString())
-        rewritten.pathname = strippedPath.startsWith('/') ? strippedPath : `/${strippedPath}`
-        targetUrl = rewritten.toString()
-      }
-
-      const bodyNeeded = request.method !== 'GET' && request.method !== 'HEAD'
-      const bodyBuffer = bodyNeeded ? await request.arrayBuffer() : undefined
-      const downstreamReq = new Request(targetUrl, {
-        method: request.method,
-        headers: forwardHeaders,
-        ...(bodyBuffer !== undefined ? { body: bodyBuffer } : {}),
-      })
-
-      const downstreamRes = await route.handler(downstreamReq, {
-        request: downstreamReq,
-        url: new URL(targetUrl),
-        route,
-        principal,
-        tenant,
-        attenuatedToken,
-      })
-      return withSecurityHeaders(downstreamRes, route.id)
     },
   }
 }

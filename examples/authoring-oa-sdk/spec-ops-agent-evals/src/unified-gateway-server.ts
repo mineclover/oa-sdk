@@ -35,11 +35,15 @@ import {
   createAuthEngineFromCliFlags,
   createAuthGateway,
   createAuthGatewayNodeServer,
+  type AopAspectDescriptor,
   type AuthEngine,
   type AuthGatewayInstance,
   type AuthGatewayNodeServerHandle,
   type AuthRateLimitSpec,
   type AuthWorkspacePolicyLevel,
+  type CliAspect,
+  type FilesystemAspect,
+  type GatewayAspect,
   type GatewayRouteBinding,
 } from './auth.js'
 import { loadEvalEnvironment } from './env-loader.js'
@@ -96,6 +100,12 @@ export interface StartUnifiedAuthGatewayOptions {
   readonly cliAttenuateChildToken?: boolean
   /** Optional additional custom routes merged into the gateway route table. */
   readonly extraRoutes?: readonly GatewayRouteBinding[]
+  /** Optional custom AOP Aspects woven across all mounted gateway routes. */
+  readonly aspects?: readonly GatewayAspect[]
+  /** Optional custom AOP Aspects woven specifically onto the authenticated filesystem facade. */
+  readonly fsAspects?: readonly FilesystemAspect[]
+  /** Optional custom AOP Aspects woven specifically onto the authenticated CLI runner. */
+  readonly cliAspects?: readonly CliAspect[]
 }
 
 export interface RunningUnifiedAuthGateway {
@@ -105,6 +115,7 @@ export interface RunningUnifiedAuthGateway {
   readonly gateway: AuthGatewayInstance
   readonly nodeServer: AuthGatewayNodeServerHandle
   readonly mountedSurfaces: readonly string[]
+  readonly activeAspects: readonly AopAspectDescriptor[]
   readonly mcpGateway?: MastraAgentCatalogMcpServer
   readonly vault?: SpecVaultManager
   readonly close: () => Promise<void>
@@ -253,6 +264,7 @@ export async function startUnifiedAuthGatewayServer(
       rootDir: options.fsRootDir,
       engine: options.auth,
       defaultWorkspacePolicy: options.fsDefaultWorkspacePolicy,
+      aspects: options.fsAspects,
     })
     const fsHandler = createAuthenticatedFilesystemHttpHandler(authFs)
     routes.push({
@@ -273,6 +285,7 @@ export async function startUnifiedAuthGatewayServer(
       customBinaries: options.cliCustomBinaries,
       defaultCwd: options.cliDefaultCwd,
       attenuateChildToken: options.cliAttenuateChildToken,
+      aspects: options.cliAspects,
     })
     routes.push({
       id: 'authenticated-cli',
@@ -296,6 +309,7 @@ export async function startUnifiedAuthGatewayServer(
     routes,
     gatewayId: options.gatewayId ?? 'oa-unified-gateway',
     rateLimit: options.rateLimit,
+    aspects: options.aspects,
   })
 
   const nodeServer = await createAuthGatewayNodeServer(gateway, {
@@ -322,6 +336,7 @@ export async function startUnifiedAuthGatewayServer(
     gateway,
     nodeServer,
     mountedSurfaces,
+    activeAspects: gateway.aspects,
     ...(mcpGateway ? { mcpGateway } : {}),
     ...(vault ? { vault } : {}),
     close,

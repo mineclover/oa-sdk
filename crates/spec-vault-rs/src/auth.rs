@@ -189,6 +189,13 @@ pub fn decode_base64url(encoded: &str) -> Option<Vec<u8>> {
         let has3 = i + 3 < bytes.len();
         let c2 = if has2 { b64url_val(bytes[i + 2])? } else { 0 };
         let c3 = if has3 { b64url_val(bytes[i + 3])? } else { 0 };
+        // Enforce RFC 4648 §3.5 canonical non-zero trailing bit rejection (prevents signature malleability)
+        if !has2 && (c1 & 0x0f) != 0 {
+            return None;
+        }
+        if has2 && !has3 && (c2 & 0x03) != 0 {
+            return None;
+        }
         let triple = (c0 << 18) | (c1 << 12) | (c2 << 6) | c3;
         out.push(((triple >> 16) & 0xff) as u8);
         if has2 && out.len() < out_len {

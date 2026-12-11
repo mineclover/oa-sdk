@@ -8,7 +8,11 @@ import { loadAgentCatalog } from '../src/agent-catalog-loader.js'
 import { createAcpV2Adapter } from '../src/acp-v2-adapter/index.js'
 import { parseAcpV2CliArgs } from '../src/acp-v2-adapter/cli.js'
 import { createAcpV2DelegationBridge } from '../src/acp-client-bridge.js'
-import { createAuthEngine } from '../src/auth.js'
+import {
+  createAuthEngine,
+  createTelemetryAuditAspect,
+  type AopTelemetryAuditEvent,
+} from '../src/auth.js'
 import {
   createMockModelForMcpMode,
   parseMastraMcpCliArgs,
@@ -447,6 +451,7 @@ describe('L2 Multi-Surface Authentication & Unified Gateway E2E (MCP, Studio, AC
       signingKeys: { default: 'unified-gw-secret-2026' },
     })
 
+    const aopEvents: AopTelemetryAuditEvent[] = []
     const unified = await startUnifiedAuthGatewayServer({
       auth: engine,
       port: 0,
@@ -457,11 +462,29 @@ describe('L2 Multi-Surface Authentication & Unified Gateway E2E (MCP, Studio, AC
       cliCustomBinaries: { 'tool-cli': cliFixture },
       cliDefaultCwd: workDir,
       rateLimit: { maxRequests: 25, windowMs: 60_000 },
+      aspects: [
+        createTelemetryAuditAspect({
+          id: 'l2:unified-audit',
+          sink: (event) => {
+            aopEvents.push(event)
+          },
+        }),
+      ],
     })
     closeHooks.push(() => unified.close())
 
     expect(unified.mountedSurfaces).toEqual(
       expect.arrayContaining(['gateway', 'vault', 'mcp', 'studio', 'filesystem', 'cli']),
+    )
+    expect(unified.activeAspects.map((a) => a.id)).toEqual(
+      expect.arrayContaining([
+        'gateway:security-headers',
+        'gateway:auth',
+        'gateway:rate-limit',
+        'gateway:header-sanitization',
+        'gateway:attenuation',
+        'l2:unified-audit',
+      ]),
     )
 
     // FS-only token works on /v1/fs/file, blocked with 403 SURFACE_FORBIDDEN on /mcp & /api/studio/workspaces
@@ -549,6 +572,13 @@ describe('L2 Multi-Surface Authentication & Unified Gateway E2E (MCP, Studio, AC
     })
     expect(cliOk.status).toBe(200)
     expect(((await cliOk.json()) as { data: { surface: string } }).data.surface).toBe('cli')
+
+    // Verify custom AOP telemetry aspect observed every mounted surface cleanly
+    const auditedSurfaces = new Set(aopEvents.map((e) => e.surface))
+    expect(auditedSurfaces).toEqual(new Set(['filesystem', 'studio', 'mcp', 'vault', 'cli']))
+    expect(aopEvents.some((e) => e.principalId === 'ops:platform-admin' && e.surface === 'cli')).toBe(
+      true,
+    )
 
     // CLI arg parser sanity
     const gwArgs = parseUnifiedGatewayCliArgs([

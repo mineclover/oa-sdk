@@ -7,10 +7,24 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { z } from 'zod'
 import {
+  AOP_ORDER,
+  type AopAspect,
+  AopRateLimitError,
+  AopTimeoutError,
+  composeAspects,
+  createAspectWeaver,
+} from '../aop/index.js'
+import {
   type CliJsonTransportResult,
   type CliTransportBinaryId,
   executeCliJsonTransport,
 } from '../transports.js'
+import {
+  createAttenuationAspect,
+  getJoinPointAttenuatedToken,
+  getJoinPointPrincipal,
+  setJoinPointPrincipal,
+} from './aspects.js'
 import {
   type AuthAuditSink,
   type AuthCredential,
@@ -249,6 +263,19 @@ export async function authorizeCliInvocation(
   return decision.principal
 }
 
+export interface CliAspectMeta extends Record<string, unknown> {
+  readonly binary: CliTransportBinaryId
+  readonly args: readonly string[]
+  readonly cwd?: string | undefined
+  envOverrides: Record<string, string | undefined>
+}
+
+export type CliAspect = AopAspect<
+  ExecuteAuthenticatedCliJsonTransportParams,
+  CliJsonTransportResult<Record<string, unknown>> & { readonly principalId: string },
+  CliAspectMeta
+>
+
 export interface ExecuteAuthenticatedCliJsonTransportParams {
   readonly engine: AuthEngine
   readonly credential?: AuthCredential | null | undefined
@@ -267,76 +294,145 @@ export interface ExecuteAuthenticatedCliJsonTransportParams {
   readonly attenuateChildToken?: boolean | undefined
   readonly childTokenEnvVar?: string | undefined
   readonly childTokenTtlSec?: number | undefined
+  /** Optional custom AOP Aspects (telemetry, rate-limiting, audit) woven around CLI execution. */
+  readonly aspects?: readonly CliAspect[] | undefined
 }
 
 /**
- * Fail-closed authenticated wrapper around `executeCliJsonTransport`:
- *   1. Authenticates & authorizes caller for `cli:exec:<binary>` + ACL rules.
- *   2. Filters `envOverrides` against `principal.cli.allowEnvKeys` (when configured).
- *   3. Optionally injects an attenuated child capability token into child env (`OA_AUTH_TOKEN`).
+ * Fail-closed AOP-woven wrapper around `executeCliJsonTransport`:
+ *   - Order 20 (`cli:auth`): Authenticates & authorizes caller for `cli:exec:<binary>` + ACL rules.
+ *   - Order 40 (`cli:env-sanitize`): Filters `envOverrides` against `principal.cli.allowEnvKeys`.
+ *   - Order 50 (`cli:attenuation`): Optionally injects a short-lived attenuated child `oa1.*` token.
+ *   - Custom `params.aspects`: User-supplied telemetry, rate-limiting, or policy aspects.
  */
 export async function executeAuthenticatedCliJsonTransport<
   T extends Record<string, unknown> = Record<string, unknown>,
 >(
   params: ExecuteAuthenticatedCliJsonTransportParams,
 ): Promise<CliJsonTransportResult<T> & { readonly principalId: string }> {
-  const principal = await authorizeCliInvocation(params.engine, {
-    binary: params.binary,
-    args: params.args,
-    cwd: params.cwd,
-    tenant: params.tenant,
-    credential: params.credential,
-    principal: params.principal,
-  })
-
-  let filteredEnvOverrides: Record<string, string | undefined> = {
-    ...(params.envOverrides ?? {}),
-  }
-  if (principal.cli?.allowEnvKeys && principal.cli.allowEnvKeys.length > 0) {
-    const allowedKeys = new Set(principal.cli.allowEnvKeys)
-    const clean: Record<string, string | undefined> = {}
-    for (const [k, v] of Object.entries(filteredEnvOverrides)) {
-      if (allowedKeys.has(k)) {
-        clean[k] = v
-      }
-    }
-    filteredEnvOverrides = clean
-  }
-
-  if (params.attenuateChildToken) {
-    const childToken = await params.engine.attenuateToken(principal, {
-      surfaces: ['cli'],
-      scopes: [`cli:exec:${params.binary}`],
-      ...(params.tenant ? { tenants: [params.tenant] } : {}),
-      cli: {
-        allowBinaries: [params.binary],
-        operations: ['exec'],
+  const builtInAspects: CliAspect[] = [
+    {
+      id: 'cli:auth',
+      description: 'Authenticates and enforces binary/subcommand/arg/cwd ACLs',
+      order: AOP_ORDER.AUTH,
+      failOpen: false,
+      async before(jp) {
+        const principal = await authorizeCliInvocation(params.engine, {
+          binary: params.binary,
+          args: params.args,
+          cwd: params.cwd,
+          tenant: params.tenant,
+          credential: params.credential,
+          principal: params.principal,
+        })
+        setJoinPointPrincipal(jp, principal)
       },
-      ttlSec: params.childTokenTtlSec ?? 60,
-    })
-    filteredEnvOverrides = attachCredentialToEnv(
-      filteredEnvOverrides,
-      childToken,
-      params.childTokenEnvVar ?? DEFAULT_AUTH_ENV_VAR,
-    )
-  }
+    },
+    {
+      id: 'cli:env-sanitize',
+      description: 'Filters child process envOverrides against principal.cli.allowEnvKeys',
+      order: AOP_ORDER.SANITIZE,
+      failOpen: false,
+      before(jp) {
+        const principal = getJoinPointPrincipal(jp)
+        if (principal?.cli?.allowEnvKeys && principal.cli.allowEnvKeys.length > 0) {
+          const allowedKeys = new Set(principal.cli.allowEnvKeys)
+          const clean: Record<string, string | undefined> = {}
+          for (const [k, v] of Object.entries(jp.meta.envOverrides)) {
+            if (allowedKeys.has(k)) {
+              clean[k] = v
+            }
+          }
+          jp.meta.envOverrides = clean
+        }
+      },
+    },
+    createAttenuationAspect<
+      ExecuteAuthenticatedCliJsonTransportParams,
+      CliJsonTransportResult<Record<string, unknown>> & { readonly principalId: string },
+      CliAspectMeta
+    >({
+      id: 'cli:attenuation',
+      order: AOP_ORDER.ATTENUATION,
+      engine: params.engine,
+      shouldAttenuate: () => Boolean(params.attenuateChildToken),
+      buildConstraints: () => ({
+        surfaces: ['cli'],
+        scopes: [`cli:exec:${params.binary}`],
+        ...(params.tenant ? { tenants: [params.tenant] } : {}),
+        cli: {
+          allowBinaries: [params.binary],
+          operations: ['exec'],
+        },
+        ttlSec: params.childTokenTtlSec ?? 60,
+      }),
+      applyToken: (jp, childToken) => {
+        jp.meta.envOverrides = attachCredentialToEnv(
+          jp.meta.envOverrides,
+          childToken,
+          params.childTokenEnvVar ?? DEFAULT_AUTH_ENV_VAR,
+        )
+      },
+    }),
+  ]
 
-  const res = executeCliJsonTransport<T>({
-    binary: params.binary,
-    args: params.args,
-    ...(params.cwd ? { cwd: params.cwd } : {}),
-    envOverrides: filteredEnvOverrides,
-    ...(params.customBinaries ? { customBinaries: params.customBinaries } : {}),
-    ...(params.bundlePath ? { bundlePath: params.bundlePath } : {}),
-    ...(params.pinnedMode !== undefined ? { pinnedMode: params.pinnedMode } : {}),
-    ...(params.failOnHeld !== undefined ? { failOnHeld: params.failOnHeld } : {}),
-    ...(params.timeoutMs !== undefined ? { timeoutMs: params.timeoutMs } : {}),
-  })
+  const weaver = createAspectWeaver(composeAspects(builtInAspects, params.aspects))
+  const resource = `${params.binary} ${params.args.slice(0, 2).join(' ')}`.trim()
 
-  return {
-    ...res,
-    principalId: principal.id,
-  }
+  const result = await weaver.invoke(
+    {
+      surface: 'cli',
+      operation: `exec:${params.binary}`,
+      resource,
+      ...(params.tenant ? { tenant: params.tenant } : {}),
+      input: params,
+      meta: {
+        binary: params.binary,
+        args: params.args,
+        ...(params.cwd ? { cwd: params.cwd } : {}),
+        envOverrides: { ...(params.envOverrides ?? {}) },
+      },
+    },
+    (jp) => {
+      const principal = getJoinPointPrincipal(jp)
+      if (!principal) {
+        throw new AuthError({
+          code: 'UNAUTHENTICATED',
+          message: `CLI '${params.binary}' invoked without verified principal.`,
+          surface: 'cli',
+        })
+      }
+      // Ensure attenuated token is surfaced if set by a custom aspect
+      const customAttenuated = getJoinPointAttenuatedToken(jp)
+      const effectiveEnv =
+        customAttenuated && !jp.meta.envOverrides[params.childTokenEnvVar ?? DEFAULT_AUTH_ENV_VAR]
+          ? attachCredentialToEnv(
+              jp.meta.envOverrides,
+              customAttenuated,
+              params.childTokenEnvVar ?? DEFAULT_AUTH_ENV_VAR,
+            )
+          : jp.meta.envOverrides
+
+      const res = executeCliJsonTransport<T>({
+        binary: params.binary,
+        args: params.args,
+        ...(params.cwd ? { cwd: params.cwd } : {}),
+        envOverrides: effectiveEnv,
+        ...(params.customBinaries ? { customBinaries: params.customBinaries } : {}),
+        ...(params.bundlePath ? { bundlePath: params.bundlePath } : {}),
+        ...(params.pinnedMode !== undefined ? { pinnedMode: params.pinnedMode } : {}),
+        ...(params.failOnHeld !== undefined ? { failOnHeld: params.failOnHeld } : {}),
+        ...(params.timeoutMs !== undefined ? { timeoutMs: params.timeoutMs } : {}),
+      })
+
+      return {
+        ...res,
+        principalId: principal.id,
+      }
+    },
+  )
+
+  return result as CliJsonTransportResult<T> & { readonly principalId: string }
 }
 
 function cliHttpJson(payload: unknown, status = 200): Response {
@@ -356,6 +452,7 @@ export function createAuthenticatedCliHttpHandler(options: {
   readonly customBinaries?: Readonly<Record<string, string>> | undefined
   readonly defaultCwd?: string | undefined
   readonly attenuateChildToken?: boolean | undefined
+  readonly aspects?: readonly CliAspect[] | undefined
 }): GatewayRouteHandler {
   return async (request: Request, context?: GatewayDispatchContext): Promise<Response> => {
     const url = context?.url ?? new URL(request.url)
@@ -379,6 +476,7 @@ export function createAuthenticatedCliHttpHandler(options: {
         failOnHeld: parsed.failOnHeld,
         timeoutMs: parsed.timeoutMs,
         attenuateChildToken: options.attenuateChildToken,
+        aspects: options.aspects,
       })
       return cliHttpJson(result, result.ok ? 200 : 422)
     } catch (err) {
@@ -387,6 +485,26 @@ export function createAuthenticatedCliHttpHandler(options: {
           { error: err.code, detail: err.message, surface: 'cli' },
           err.httpStatus,
         )
+      }
+      if (err instanceof AopRateLimitError) {
+        return new Response(
+          JSON.stringify({
+            error: err.code,
+            detail: err.message,
+            retryAfterSec: err.retryAfterSec,
+            surface: 'cli',
+          }),
+          {
+            status: 429,
+            headers: {
+              'content-type': 'application/json; charset=utf-8',
+              'retry-after': String(err.retryAfterSec),
+            },
+          },
+        )
+      }
+      if (err instanceof AopTimeoutError) {
+        return cliHttpJson({ error: err.code, detail: err.message, surface: 'cli' }, 504)
       }
       if (err instanceof SyntaxError || err instanceof z.ZodError) {
         return cliHttpJson({ error: 'BAD_REQUEST', detail: err.message }, 400)
