@@ -482,7 +482,10 @@ export interface IssueVersionedBitmapArgs {
   readonly schemaVersion: string
   readonly mask: Uint8Array
   readonly issuer: string
-  readonly ttlMs: number
+  /** Relative TTL in milliseconds (optional if `expiresAtMs` is specified; clamped to `expiresAtMs` when both are set). */
+  readonly ttlMs?: number | undefined
+  /** Exact wall-clock expiration timestamp in epoch milliseconds (e.g., hard cutoff or `now + 1_000`). */
+  readonly expiresAtMs?: number | undefined
   readonly secret: string | Uint8Array
   readonly now?: number | undefined
   readonly cacheEpoch?: number | undefined
@@ -518,8 +521,27 @@ function buildBitmapSigningInput(args: {
 export async function issueVersionedBitmap(
   args: IssueVersionedBitmapArgs,
 ): Promise<VersionedBitmap> {
-  if (!Number.isFinite(args.ttlMs) || args.ttlMs <= 0) {
-    throw new Error(`VersionedBitmap ttlMs must be positive; got '${args.ttlMs}'.`)
+  const nowMs = args.now ?? Date.now()
+  let resolvedExpiresAtMs: number
+  if (args.expiresAtMs !== undefined) {
+    if (!Number.isFinite(args.expiresAtMs) || args.expiresAtMs <= nowMs) {
+      throw new Error(
+        `VersionedBitmap expiresAtMs (${args.expiresAtMs}) must be strictly in the future (> nowMs ${nowMs}).`,
+      )
+    }
+    if (args.ttlMs !== undefined) {
+      if (!Number.isFinite(args.ttlMs) || args.ttlMs <= 0) {
+        throw new Error(`VersionedBitmap ttlMs must be positive; got '${args.ttlMs}'.`)
+      }
+      resolvedExpiresAtMs = Math.min(nowMs + args.ttlMs, args.expiresAtMs)
+    } else {
+      resolvedExpiresAtMs = args.expiresAtMs
+    }
+  } else {
+    if (args.ttlMs === undefined || !Number.isFinite(args.ttlMs) || args.ttlMs <= 0) {
+      throw new Error(`VersionedBitmap ttlMs must be positive; got '${args.ttlMs}'.`)
+    }
+    resolvedExpiresAtMs = nowMs + args.ttlMs
   }
   const secretLen =
     typeof args.secret === 'string'
@@ -529,9 +551,8 @@ export async function issueVersionedBitmap(
     throw new Error('VersionedBitmap HMAC secret must be at least 16 bytes.')
   }
 
-  const nowMs = args.now ?? Date.now()
   const issuedAt = new Date(nowMs).toISOString()
-  const expiresAt = new Date(nowMs + args.ttlMs).toISOString()
+  const expiresAt = new Date(resolvedExpiresAtMs).toISOString()
   const maskHex = bytesToHex(args.mask)
   const signingInput = buildBitmapSigningInput({
     prefix: args.prefix,
@@ -986,11 +1007,17 @@ export function createCoordBitmapAspect<
 }
 
 // ============================================================================
-// 8. Multi-Tier Layered Bitmap Management (Cold / Warm / Hot Volatility Tiers)
+// 8. Multi-Tier Layered Bitmap Management (Cold / Warm / Hot / Ephemeral Tiers)
 // ============================================================================
 
-/** Update-cadence classification separating stable vs rapidly changing permission bitmaps. */
-export type BitmapVolatility = 'cold' | 'warm' | 'hot'
+/**
+ * Update-cadence classification separating stable vs rapidly changing permission bitmaps:
+ *   - `'cold'`      : hours ~ days (role/org/plan baseline)
+ *   - `'warm'`      : minutes (temporary project overlay, session ceiling)
+ *   - `'hot'`       : tens of seconds (kill-switch / revocation deny feed)
+ *   - `'ephemeral'` : sub-second ~ seconds (e.g. 1s heartbeat lease or exact wall-clock deadline)
+ */
+export type BitmapVolatility = 'cold' | 'warm' | 'hot' | 'ephemeral'
 
 /**
  * Boolean composition semantics for a bitmap tier:
@@ -1006,14 +1033,19 @@ export type BitmapLayerEffect = 'allow' | 'ceiling' | 'deny'
 export interface BitmapTierSpec {
   /** Unique tier identifier embedded in the signed prefix (`#tier=<id>`). */
   readonly id: string
-  /** Expected update frequency (`cold` hours-days, `warm` minutes, `hot` seconds). */
+  /** Expected update frequency (`cold` hours-days, `warm` minutes, `hot` seconds, `ephemeral` <= few seconds). */
   readonly volatility: BitmapVolatility
   /** Bitwise algebra role (`allow` | `ceiling` | `deny`). */
   readonly effect: BitmapLayerEffect
-  /** Default issuance TTL in milliseconds for this tier. */
+  /** Default issuance TTL in milliseconds for this tier (supports ultra-short leases such as `1_000`). */
   readonly ttlMs: number
   /** Proactive refresh lead window before expiry (default: `min(ttlMs * 0.2, 60_000)`). */
   readonly refreshAheadMs?: number | undefined
+  /**
+   * Optional bounded stale-while-revalidate grace window in ms when a refresh source temporarily fails
+   * (default `0` = strict Fail-Closed; NEVER applies to `stale_epoch`, `invalid`, or `missing`).
+   */
+  readonly graceWindowMs?: number | undefined
   /** If `true`, missing or expired bitmap for this tier fails closed. */
   readonly required?: boolean | undefined
   /** HTTP status emitted when a `required` tier is missing (`401` for allow/ceiling, `503` for hot deny). */
@@ -1032,6 +1064,12 @@ export interface CreateStandardBitmapTiersOptions {
   readonly revocationTtlMs?: number | undefined
   /** When `true`, requests fail closed (`503`) if the hot `revocation` bitmap is missing or expired. */
   readonly revocationRequired?: boolean | undefined
+  /** When `true` (or when `ephemeralTtlMs` is provided), appends an ultra-short `lease` tier (default `1_000`ms). */
+  readonly ephemeralLease?: boolean | undefined
+  readonly ephemeralTtlMs?: number | undefined
+  readonly ephemeralEffect?: BitmapLayerEffect | undefined
+  readonly ephemeralRequired?: boolean | undefined
+  readonly ephemeralSecret?: string | Uint8Array | undefined
   readonly baselineSecret?: string | Uint8Array | undefined
   readonly overlaySecret?: string | Uint8Array | undefined
   readonly ceilingSecret?: string | Uint8Array | undefined
@@ -1039,17 +1077,18 @@ export interface CreateStandardBitmapTiersOptions {
 }
 
 /**
- * Standard 4-tier volatility blueprint separating rarely updated baseline grants from
- * frequently updated overlays, session ceilings, and hot kill-switch revocations:
- *   - `baseline`   (cold, 6h TTL, allow, required)   — org/plan/role structural grants
- *   - `overlay`    (warm, 5m TTL, allow, optional)   — temporary project/JIT grants
- *   - `ceiling`    (warm, 5m TTL, ceiling, optional) — session/agent monotonic narrowing cap
- *   - `revocation` (hot,  30s TTL, deny, opt/req)    — instant per-subject kill-switch / deny mask
+ * Standard multi-tier volatility blueprint separating rarely updated baseline grants from
+ * frequently updated overlays, session ceilings, hot revocations, and optional 1-second ephemeral leases:
+ *   - `baseline`   (cold,      6h TTL,  allow,   required)   — org/plan/role structural grants
+ *   - `overlay`    (warm,      5m TTL,  allow,   optional)   — temporary project/JIT grants
+ *   - `ceiling`    (warm,      5m TTL,  ceiling, optional)   — session/agent monotonic narrowing cap
+ *   - `revocation` (hot,       30s TTL, deny,    opt/req)    — instant per-subject kill-switch / deny mask
+ *   - `lease`      (ephemeral, 1s TTL,  ceiling, opt/req)    — optional real-time 1s / deadline capability lease
  */
 export function createStandardBitmapTiers(
   options?: CreateStandardBitmapTiersOptions,
 ): readonly BitmapTierSpec[] {
-  return [
+  const tiers: BitmapTierSpec[] = [
     {
       id: 'baseline',
       volatility: 'cold',
@@ -1089,6 +1128,24 @@ export function createStandardBitmapTiers(
       description: 'Hot subtractive deny/kill-switch bitmap (short TTL, instant epoch bump)',
     },
   ]
+
+  if (options?.ephemeralLease || options?.ephemeralTtlMs !== undefined) {
+    const ephTtl = options.ephemeralTtlMs ?? 1_000
+    tiers.push({
+      id: 'lease',
+      volatility: 'ephemeral',
+      effect: options.ephemeralEffect ?? 'ceiling',
+      ttlMs: ephTtl,
+      refreshAheadMs: Math.min(Math.max(50, Math.floor(ephTtl * 0.25)), Math.floor(ephTtl * 0.5)),
+      graceWindowMs: 0,
+      required: options.ephemeralRequired ?? true,
+      missingHttpStatus: 401,
+      ...(options.ephemeralSecret !== undefined ? { secret: options.ephemeralSecret } : {}),
+      description: 'Ephemeral ultra-short lease / exact-deadline bitmap (e.g. 1s TTL, strict fail-closed)',
+    })
+  }
+
+  return tiers
 }
 
 /**
@@ -1186,6 +1243,48 @@ export interface LayeredBitmapManagerOptions {
   readonly now?: (() => number) | undefined
 }
 
+export interface BitmapTierFetchContext {
+  readonly tierId: string
+  readonly tier: BitmapTierSpec
+  readonly reason: BitmapTierRefreshState
+  readonly bundle: LayeredBitmapBundle
+  readonly org?: string | undefined
+  readonly minCacheEpoch: number
+  readonly nowMs: number
+}
+
+export type BitmapTierFetcher = (
+  ctx: BitmapTierFetchContext,
+) => Promise<VersionedBitmap | undefined> | VersionedBitmap | undefined
+
+export interface ResolveBundleWithRefreshOptions {
+  readonly org?: string | undefined
+  readonly now?: number | undefined
+  /**
+   * When `true`, also awaits proactive refreshes for `'expiring_soon'` tiers instead of
+   * dispatching them non-blocking in the background (useful in worker prefetch loops).
+   */
+  readonly awaitProactiveRefresh?: boolean | undefined
+  /** Invoked whenever one or more tiers are refreshed (both blocking and proactive background). */
+  readonly onBundleUpdated?: ((
+    nextBundle: LayeredBitmapBundle,
+    refreshedTiers: readonly string[],
+  ) => void | Promise<void>) | undefined
+  /** Optional sink for non-blocking background proactive refresh failures. */
+  readonly onBackgroundRefreshError?: ((tierId: string, error: unknown) => void) | undefined
+}
+
+export interface ResolveBundleWithRefreshResult {
+  readonly bundle: LayeredBitmapBundle
+  /** Tier IDs synchronously refreshed before returning (never includes fresh Cold tiers). */
+  readonly refreshedTiers: readonly string[]
+  /** Tier IDs whose proactive background refresh was started or coalesced (`expiring_soon`). */
+  readonly backgroundRefreshesStarted: readonly string[]
+  /** Tier IDs that failed refresh and fell back to an explicitly configured `graceWindowMs`. */
+  readonly graceFallbackTiers: readonly string[]
+  readonly planBefore: LayeredBitmapRefreshPlan
+}
+
 interface CachedLayeredComposition {
   readonly effectiveMask: Uint8Array
   readonly allowMask: Uint8Array
@@ -1198,10 +1297,12 @@ interface CachedLayeredComposition {
 /**
  * Pure Web-Standard Multi-Tier Layered Bitmap Manager.
  *
- * Separates Cold (rarely updated), Warm (periodic), and Hot (frequently updated) permission
+ * Separates Cold (hours-days), Warm (minutes), Hot (tens of seconds), and Ephemeral
+ * (sub-second ~ seconds, e.g. 1s TTL or exact wall-clock `expiresAtMs` deadline) permission
  * bitmaps with independent TTLs, independent `cacheEpoch` counters, independent signing key
- * rotation, cross-tier substitution protection (`#tier=<id>`), selective refresh planning,
- * bounded O(1) verified-composition memoization, and bitwise effective mask resolution:
+ * rotation, cross-tier substitution protection (`#tier=<id>`), single-flight selective
+ * auto-refresh (`resolveBundleWithRefresh`), bounded O(1) verified-composition memoization,
+ * and bitwise effective mask resolution:
  *
  *   `effective = ((OR allow) & (AND ceiling)) & ~(OR deny)`
  */
@@ -1216,6 +1317,7 @@ export class LayeredBitmapManager {
   private readonly maxCacheEntries: number
   private readonly nowFn: () => number
   private readonly cache = new Map<string, CachedLayeredComposition>()
+  private readonly inFlightRefreshes = new Map<string, Promise<VersionedBitmap | undefined>>()
 
   constructor(options: LayeredBitmapManagerOptions) {
     if (options.tiers.length === 0) {
@@ -1299,7 +1401,8 @@ export class LayeredBitmapManager {
 
   /**
    * Issues and signs ONLY a single tier's `VersionedBitmap` using that tier's independent
-   * TTL, `cacheEpoch`, signing secret, and domain-separated prefix (`#tier=<id>`).
+   * TTL (or exact wall-clock `expiresAtMs` deadline), `cacheEpoch`, signing secret, and
+   * domain-separated prefix (`#tier=<id>`).
    */
   async issueTierBitmap(args: {
     readonly tierId: string
@@ -1308,6 +1411,8 @@ export class LayeredBitmapManager {
     readonly mask?: Uint8Array | undefined
     readonly issuer?: string | undefined
     readonly ttlMs?: number | undefined
+    /** Exact wall-clock expiration timestamp in ms (e.g. hard cutoff or `now + 1_000`). */
+    readonly expiresAtMs?: number | undefined
     readonly cacheEpoch?: number | undefined
     readonly now?: number | undefined
   }): Promise<VersionedBitmap> {
@@ -1338,7 +1443,12 @@ export class LayeredBitmapManager {
       schemaVersion: this.index.schemaVersion,
       mask,
       issuer: args.issuer ?? `${this.issuer}:${tier.id}`,
-      ttlMs: args.ttlMs ?? tier.ttlMs,
+      ...(args.expiresAtMs !== undefined
+        ? {
+            expiresAtMs: args.expiresAtMs,
+            ...(args.ttlMs !== undefined ? { ttlMs: args.ttlMs } : {}),
+          }
+        : { ttlMs: args.ttlMs ?? tier.ttlMs }),
       secret,
       now: args.now ?? this.nowFn(),
       cacheEpoch: epoch,
@@ -1513,6 +1623,145 @@ export class LayeredBitmapManager {
   }
 
   /**
+   * Single-flight selective auto-refresh for short-TTL (`ephemeral` 1s / `hot` 30s) or
+   * epoch-drifted tiers without touching fresh Cold tiers:
+   *   1. Coalesces concurrent requests for the same `(org, subjectId, tierId, minCacheEpoch)`
+   *      into ONE `fetchTier` call (eliminates thundering herds on 1-second leases).
+   *   2. Blocking refresh for `'expired' | 'stale_epoch' | 'missing' (required) | 'invalid'`.
+   *   3. Non-blocking proactive background refresh for `'expiring_soon'` (`refreshAheadMs`)
+   *      unless `awaitProactiveRefresh: true` is specified.
+   *   4. Fail-closed on upstream refresh failure unless the tier explicitly opts into a
+   *      bounded `graceWindowMs` (only for `'expired'`, NEVER for `'stale_epoch'`).
+   */
+  async resolveBundleWithRefresh(
+    bundle: LayeredBitmapBundle,
+    fetchTier: BitmapTierFetcher,
+    options?: ResolveBundleWithRefreshOptions,
+  ): Promise<ResolveBundleWithRefreshResult> {
+    const now = options?.now ?? this.nowFn()
+    const effectiveOrg = options?.org ?? bundle.org
+    const planBefore = this.planRefresh(bundle, now)
+
+    if (!planBefore.needsRefresh) {
+      return {
+        bundle,
+        refreshedTiers: [],
+        backgroundRefreshesStarted: [],
+        graceFallbackTiers: [],
+        planBefore,
+      }
+    }
+
+    const blockingStatuses: BitmapTierStatus[] = []
+    const proactiveStatuses: BitmapTierStatus[] = []
+
+    for (const status of planBefore.statuses) {
+      if (!planBefore.tiersToRefresh.includes(status.tierId)) continue
+      if (status.state === 'expiring_soon' && !options?.awaitProactiveRefresh) {
+        proactiveStatuses.push(status)
+      } else {
+        blockingStatuses.push(status)
+      }
+    }
+
+    const runSingleFlightFetch = (
+      status: BitmapTierStatus,
+      currentBundle: LayeredBitmapBundle,
+    ): Promise<VersionedBitmap | undefined> => {
+      const tier = this.getTier(status.tierId)
+      const flightKey = `${effectiveOrg ?? ''}::${currentBundle.subjectId ?? ''}::${tier.id}::e=${status.minCacheEpoch}`
+      const existing = this.inFlightRefreshes.get(flightKey)
+      if (existing) {
+        return existing
+      }
+      const promise = Promise.resolve()
+        .then(() =>
+          fetchTier({
+            tierId: tier.id,
+            tier,
+            reason: status.state,
+            bundle: currentBundle,
+            org: effectiveOrg,
+            minCacheEpoch: status.minCacheEpoch,
+            nowMs: now,
+          }),
+        )
+        .finally(() => {
+          this.inFlightRefreshes.delete(flightKey)
+        })
+      this.inFlightRefreshes.set(flightKey, promise)
+      return promise
+    }
+
+    let nextBundle = bundle
+    const refreshedTiers: string[] = []
+    const graceFallbackTiers: string[] = []
+
+    if (blockingStatuses.length > 0) {
+      const settled = await Promise.all(
+        blockingStatuses.map(async (status) => {
+          try {
+            const bm = await runSingleFlightFetch(status, bundle)
+            return { status, bm, failed: false }
+          } catch {
+            return { status, bm: undefined, failed: true }
+          }
+        }),
+      )
+
+      for (const item of settled) {
+        if (item.bm !== undefined) {
+          nextBundle = this.patchBundleLayer(nextBundle, item.status.tierId, item.bm)
+          refreshedTiers.push(item.status.tierId)
+        } else {
+          const tier = this.getTier(item.status.tierId)
+          const prevBm = bundle.layers[item.status.tierId]
+          const graceMs = tier.graceWindowMs ?? 0
+          if (
+            item.status.state === 'expired' &&
+            graceMs > 0 &&
+            prevBm !== undefined &&
+            Number.isFinite(Date.parse(prevBm.expiresAt)) &&
+            now - Date.parse(prevBm.expiresAt) <= graceMs
+          ) {
+            graceFallbackTiers.push(item.status.tierId)
+          }
+        }
+      }
+
+      if (refreshedTiers.length > 0 && options?.onBundleUpdated) {
+        await options.onBundleUpdated(nextBundle, refreshedTiers)
+      }
+    }
+
+    const backgroundRefreshesStarted: string[] = []
+    if (proactiveStatuses.length > 0) {
+      const snapshotBundle = nextBundle
+      for (const status of proactiveStatuses) {
+        backgroundRefreshesStarted.push(status.tierId)
+        void runSingleFlightFetch(status, snapshotBundle)
+          .then(async (bm) => {
+            if (bm !== undefined && options?.onBundleUpdated) {
+              const patched = this.patchBundleLayer(snapshotBundle, status.tierId, bm)
+              await options.onBundleUpdated(patched, [status.tierId])
+            }
+          })
+          .catch((err) => {
+            options?.onBackgroundRefreshError?.(status.tierId, err)
+          })
+      }
+    }
+
+    return {
+      bundle: nextBundle,
+      refreshedTiers,
+      backgroundRefreshesStarted,
+      graceFallbackTiers,
+      planBefore,
+    }
+  }
+
+  /**
    * Verifies every present tier bitmap (with per-tier secret, key rotation, `#tier=<id>`
    * prefix binding, `schemaVersion`, `minCacheEpoch`, TTL, and exact bit-width) and resolves:
    *   `effective = ((OR allow) & (AND ceiling)) & ~(OR deny)`
@@ -1525,13 +1774,22 @@ export class LayeredBitmapManager {
       readonly org?: string | undefined
       readonly now?: number | undefined
       readonly skipCache?: boolean | undefined
+      /**
+       * Optional set of tier IDs explicitly permitted to honor their bounded `graceWindowMs`
+       * during a failed refresh (never bypasses signature, prefix, schemaVersion, or cacheEpoch).
+       */
+      readonly graceFallbackTiers?: readonly string[] | undefined
     },
   ): Promise<LayeredBitmapComposeResult> {
     const now = options?.now ?? this.nowFn()
     const effectiveOrg = options?.org ?? bundle.org
+    const graceSet =
+      options?.graceFallbackTiers && options.graceFallbackTiers.length > 0
+        ? new Set(options.graceFallbackTiers)
+        : undefined
     const fingerprint = this.computeBundleFingerprint(bundle, effectiveOrg)
 
-    if (!options?.skipCache && this.maxCacheEntries > 0) {
+    if (!options?.skipCache && !graceSet && this.maxCacheEntries > 0) {
       const cached = this.cache.get(fingerprint)
       if (cached && now < cached.minExpiresAtMs) {
         return {
@@ -1588,6 +1846,15 @@ export class LayeredBitmapManager {
       }
 
       const expectedPrefix = tieredShardPrefix(basePrefix, tier.id)
+      const graceMs = graceSet?.has(tier.id) ? (tier.graceWindowMs ?? 0) : 0
+      const verifyNow =
+        graceMs > 0 &&
+        Number.isFinite(Date.parse(bitmap.expiresAt)) &&
+        now >= Date.parse(bitmap.expiresAt) &&
+        now - Date.parse(bitmap.expiresAt) <= graceMs
+          ? Date.parse(bitmap.expiresAt) - 1
+          : now
+
       const verified = await verifyVersionedBitmap({
         bitmap,
         secret: tier.secret ?? this.defaultSecret,
@@ -1595,7 +1862,7 @@ export class LayeredBitmapManager {
         expectedPrefix,
         expectedSchemaVersion: this.index.schemaVersion,
         minCacheEpoch,
-        now,
+        now: verifyNow,
       })
 
       if (!verified.ok) {
@@ -1681,6 +1948,7 @@ export class LayeredBitmapManager {
     readonly query: ScopedDisjointGrant
     readonly org?: string | undefined
     readonly now?: number | undefined
+    readonly graceFallbackTiers?: readonly string[] | undefined
   }): Promise<LayeredPermissionCheckResult> {
     if (!this.index.hasOperation(args.query.surface, args.query.resourceType, args.query.action)) {
       return {
@@ -1694,6 +1962,7 @@ export class LayeredBitmapManager {
     const composed = await this.composeEffectiveMask(args.bundle, {
       org: args.org,
       now: args.now,
+      graceFallbackTiers: args.graceFallbackTiers,
     })
     if (!composed.ok) {
       return {
@@ -1760,10 +2029,22 @@ export interface CreateLayeredCoordBitmapAspectOptions<
   readonly manager: LayeredBitmapManager
   readonly pointcut?: AopPointcut<TInput, TMeta> | undefined
   readonly skip?: ((jp: AopJoinPoint<TInput, TMeta>) => boolean) | undefined
-  /** Resolves the caller's multi-tier `LayeredBitmapBundle` (Cold baseline + Warm overlay/ceiling + Hot revocation). */
+  /** Resolves the caller's multi-tier `LayeredBitmapBundle` (Cold baseline + Warm overlay/ceiling + Hot revocation + Ephemeral lease). */
   readonly resolveBundle: (
     jp: AopJoinPoint<TInput, TMeta>,
   ) => Promise<LayeredBitmapBundle | null | undefined> | LayeredBitmapBundle | null | undefined
+  /**
+   * Optional selective tier fetcher enabling single-flight auto-refresh for ultra-short
+   * (`ephemeral` 1s / `hot` 30s) or epoch-drifted tiers without re-fetching Cold baselines.
+   */
+  readonly fetchTier?: BitmapTierFetcher | undefined
+  /** Invoked whenever `fetchTier` refreshes one or more tiers (persist updated bundle to cache/session). */
+  readonly onBundleUpdated?: ((
+    jp: AopJoinPoint<TInput, TMeta>,
+    nextBundle: LayeredBitmapBundle,
+    refreshedTiers: readonly string[],
+  ) => void | Promise<void>) | undefined
+  readonly onBackgroundRefreshError?: ((tierId: string, error: unknown) => void) | undefined
   /** Extracts the `(surface, resourceType, action, org?)` coordinates for this request. */
   readonly resolveQuery: (
     jp: AopJoinPoint<TInput, TMeta>,
@@ -1777,8 +2058,9 @@ export interface CreateLayeredCoordBitmapAspectOptions<
 
 /**
  * Pass-1 O(1) Multi-Tier Layered Coordinate-Bitmap AOP Aspect (`AOP_ORDER.PASS1_MATRIX = 22`).
- * Evaluates Cold/Warm/Hot separated bitmaps via `((allow_OR & ceiling_AND) & ~deny_OR)` with
- * ZERO external ReBAC RPCs and feeds causal denial reasons into the `#20` Observation Plane.
+ * Evaluates Cold/Warm/Hot/Ephemeral separated bitmaps via `((allow_OR & ceiling_AND) & ~deny_OR)`
+ * with optional single-flight selective auto-refresh, ZERO external ReBAC RPCs, and causal denial
+ * reporting into the `#20` Observation Plane.
  */
 export function createLayeredCoordBitmapAspect<
   TInput = unknown,
@@ -1803,7 +2085,7 @@ export function createLayeredCoordBitmapAspect<
         return proceed()
       }
 
-      const bundle = await options.resolveBundle(jp)
+      let bundle = await options.resolveBundle(jp)
       if (!bundle) {
         jp.attributes[AUTHZ_ATTR_PASS_LAYER] = 'pass1_bitmap'
         jp.attributes[AUTHZ_ATTR_REBAC_CALLED] = false
@@ -1817,11 +2099,31 @@ export function createLayeredCoordBitmapAspect<
         throw err
       }
 
+      let graceFallbackTiers: readonly string[] | undefined
+      if (options.fetchTier) {
+        const refreshed = await options.manager.resolveBundleWithRefresh(bundle, options.fetchTier, {
+          org: query.org ?? jp.tenant,
+          now: options.now?.(),
+          ...(options.onBundleUpdated
+            ? {
+                onBundleUpdated: (nextBundle, tiers) =>
+                  options.onBundleUpdated!(jp, nextBundle, tiers),
+              }
+            : {}),
+          onBackgroundRefreshError: options.onBackgroundRefreshError,
+        })
+        bundle = refreshed.bundle
+        if (refreshed.graceFallbackTiers.length > 0) {
+          graceFallbackTiers = refreshed.graceFallbackTiers
+        }
+      }
+
       const res = await options.manager.checkLayeredPermission({
         bundle,
         query,
         org: query.org ?? jp.tenant,
         now: options.now?.(),
+        graceFallbackTiers,
       })
 
       jp.attributes[AUTHZ_ATTR_PASS_LAYER] = 'pass1_bitmap'

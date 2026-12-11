@@ -1119,4 +1119,247 @@ describe('@oa-sdk/auth-gateway — Standalone Pure Web-Standard AOP, Coordinate 
     expect(audit.leakCount).toBe(0)
     expect(audit.totalObserved).toBe(4)
   })
+
+  it('8. handles 1-second Ephemeral leases, exact wall-clock expiresAtMs deadlines, proactive refresh, and 50-way single-flight coalescing while keeping Cold baseline untouched', async () => {
+    let fakeNow = Date.parse('2026-12-11T12:00:00.000Z')
+    const index = new ScopedDisjointPermissionIndex({
+      serviceId: 'realtime-svc',
+      schemaVersion: 'rt-v1',
+      surfaces: ['api'],
+      resources: [{ resourceType: 'slot', actions: ['read', 'execute'] }],
+    })
+
+    const tiers = createStandardBitmapTiers({
+      baselineTtlMs: 6 * 60 * 60 * 1000, // Cold 6h
+      ephemeralLease: true,
+      ephemeralTtlMs: 1_000, // Ephemeral 1 second!
+      ephemeralEffect: 'ceiling',
+      ephemeralRequired: true,
+    })
+    expect(tiers.find((t) => t.id === 'lease')?.volatility).toBe('ephemeral')
+
+    const manager = new LayeredBitmapManager({
+      index,
+      tiers,
+      defaultSecret: BITMAP_SECRET_V1,
+      now: () => fakeNow,
+    })
+
+    // 8a. Exact wall-clock deadline (`expiresAtMs`) fails closed if already past, and expires at exact ms
+    await expect(
+      manager.issueTierBitmap({
+        tierId: 'lease',
+        org: 'org-rt',
+        expiresAtMs: fakeNow,
+        grants: [{ surface: 'api', resourceType: 'slot', action: 'execute' }],
+      }),
+    ).rejects.toThrow(/future/)
+
+    const coldBaseline = await manager.issueTierBitmap({
+      tierId: 'baseline',
+      org: 'org-rt',
+      grants: [
+        { surface: 'api', resourceType: 'slot', action: 'read' },
+        { surface: 'api', resourceType: 'slot', action: 'execute' },
+      ],
+    })
+    const exactDeadlineMs = fakeNow + 1_000 // exact 1.000s wall-clock cutoff
+    const initialLease = await manager.issueTierBitmap({
+      tierId: 'lease',
+      org: 'org-rt',
+      expiresAtMs: exactDeadlineMs,
+      grants: [
+        { surface: 'api', resourceType: 'slot', action: 'read' },
+        { surface: 'api', resourceType: 'slot', action: 'execute' },
+      ],
+    })
+    expect(initialLease.expiresAt).toBe(new Date(exactDeadlineMs).toISOString())
+
+    let storedBundle: LayeredBitmapBundle = {
+      subjectId: 'agent:runner-1',
+      org: 'org-rt',
+      layers: {
+        baseline: coldBaseline,
+        lease: initialLease,
+      },
+    }
+
+    // At t = +999ms (1ms before exact cutoff): STILL allowed!
+    fakeNow = exactDeadlineMs - 1
+    const at999 = await manager.checkLayeredPermission({
+      bundle: storedBundle,
+      query: { surface: 'api', resourceType: 'slot', action: 'execute' },
+    })
+    expect(at999.allowed).toBe(true)
+
+    // At t = +1000ms (exact cutoff): IMMEDIATELY expired!
+    fakeNow = exactDeadlineMs
+    const at1000 = await manager.checkLayeredPermission({
+      bundle: storedBundle,
+      query: { surface: 'api', resourceType: 'slot', action: 'execute' },
+    })
+    expect(
+      at1000.allowed === false &&
+        at1000.code === 'BITMAP_EXPIRED' &&
+        at1000.tierId === 'lease' &&
+        at1000.httpStatus === 401,
+    ).toBe(true)
+
+    // 8b. 50-way concurrent Single-Flight Coalescing on expired 1s lease:
+    // ONLY 1 fetch for 'lease', ZERO fetches for Cold 'baseline'!
+    const fetchCounts: Record<string, number> = {}
+    let leaseFetcherShouldFail = false
+
+    const engine = createAuthEngine({
+      signingKeys: { k1: 'ephemeral-gateway-secret-32-bytes-min!' },
+      now: () => fakeNow,
+    })
+    const runnerToken = await engine.issueToken({
+      sub: 'agent:runner-1',
+      scopes: ['studio:execute'],
+      surfaces: ['studio'],
+      ttlSec: 3600,
+    })
+
+    const gw = createAuthGateway({
+      engine,
+      now: () => fakeNow,
+      aspects: [
+        createLayeredCoordBitmapAspect({
+          manager,
+          now: () => fakeNow,
+          resolveBundle: () => storedBundle,
+          fetchTier: async (ctx) => {
+            fetchCounts[ctx.tierId] = (fetchCounts[ctx.tierId] ?? 0) + 1
+            // Simulate async control-plane latency so all 50 requests overlap in-flight
+            await new Promise((r) => setTimeout(r, 15))
+            if (leaseFetcherShouldFail) {
+              throw new Error('control-plane-temporarily-unreachable')
+            }
+            return manager.issueTierBitmap({
+              tierId: ctx.tierId,
+              org: ctx.org,
+              ttlMs: 1_000,
+              now: fakeNow,
+              grants: [
+                { surface: 'api', resourceType: 'slot', action: 'read' },
+                { surface: 'api', resourceType: 'slot', action: 'execute' },
+              ],
+            })
+          },
+          onBundleUpdated: (_jp, nextBundle) => {
+            storedBundle = nextBundle
+          },
+          resolveQuery: () => ({
+            org: 'org-rt',
+            surface: 'api',
+            resourceType: 'slot',
+            action: 'execute',
+          }),
+        }),
+      ],
+      routes: [
+        {
+          id: 'exec-slot',
+          pathPrefix: '/slot',
+          surface: 'studio',
+          handler: () =>
+            new Response(JSON.stringify({ ok: true }), {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            }),
+        },
+      ],
+    })
+
+    // Fire 50 concurrent requests right at expiry (t = 1000ms)
+    const burst = await Promise.all(
+      Array.from({ length: 50 }, () =>
+        gw.fetch(
+          new Request('https://gw.local/slot', {
+            headers: { authorization: `Bearer ${runnerToken}` },
+          }),
+        ),
+      ),
+    )
+    expect(burst.every((r) => r.status === 200)).toBe(true)
+    expect(fetchCounts.lease).toBe(1) // 50 concurrent requests -> EXACTLY 1 single-flight fetch!
+    expect(fetchCounts.baseline).toBeUndefined() // Cold 6h baseline NEVER refetched!
+
+    // 8c. Proactive non-blocking background refresh at t = +800ms (200ms left <= 250ms refreshAheadMs):
+    fakeNow += 800
+    const beforeProactiveExp = storedBundle.layers.lease!.expiresAt
+    const proactiveRes = await gw.fetch(
+      new Request('https://gw.local/slot', {
+        headers: { authorization: `Bearer ${runnerToken}` },
+      }),
+    )
+    expect(proactiveRes.status).toBe(200)
+    // Wait for background proactive refresh to settle
+    await new Promise((r) => setTimeout(r, 40))
+    expect(fetchCounts.lease).toBe(2) // Proactively refreshed in background!
+    expect(fetchCounts.baseline).toBeUndefined()
+    expect(Date.parse(storedBundle.layers.lease!.expiresAt)).toBeGreaterThan(
+      Date.parse(beforeProactiveExp),
+    )
+
+    // 8d. Strict Fail-Closed when 1s ephemeral lease expires AND control plane is unreachable (graceWindowMs = 0)
+    fakeNow += 1_500 // beyond the newly refreshed 1s lease
+    leaseFetcherShouldFail = true
+    const failedRefreshRes = await gw.fetch(
+      new Request('https://gw.local/slot', {
+        headers: { authorization: `Bearer ${runnerToken}` },
+      }),
+    )
+    expect(failedRefreshRes.status).toBe(401)
+    const failBody = (await failedRefreshRes.json()) as { error: string; tierId?: string }
+    expect(failBody.error).toBe('BITMAP_EXPIRED')
+    expect(failBody.tierId).toBe('lease')
+
+    // 8e. Opt-in bounded graceWindowMs works ONLY for tiers explicitly configured with grace > 0
+    const graceManager = new LayeredBitmapManager({
+      index,
+      tiers: [
+        {
+          id: 'baseline',
+          volatility: 'cold',
+          effect: 'allow',
+          ttlMs: 1_000,
+          graceWindowMs: 5_000, // bounded 5s SWR grace during upstream outage
+          required: true,
+        },
+      ],
+      defaultSecret: BITMAP_SECRET_V1,
+      now: () => fakeNow,
+    })
+    const graceBase = await graceManager.issueTierBitmap({
+      tierId: 'baseline',
+      org: 'org-rt',
+      grants: [{ surface: 'api', resourceType: 'slot', action: 'read' }],
+    })
+    const graceBundle: LayeredBitmapBundle = { org: 'org-rt', layers: { baseline: graceBase } }
+    fakeNow += 2_000 // expired by 1s, still within 5s graceWindowMs
+    const resolvedGrace = await graceManager.resolveBundleWithRefresh(graceBundle, async () => {
+      throw new Error('upstream-down')
+    })
+    expect(resolvedGrace.graceFallbackTiers).toEqual(['baseline'])
+    const withinGrace = await graceManager.checkLayeredPermission({
+      bundle: resolvedGrace.bundle,
+      query: { surface: 'api', resourceType: 'slot', action: 'read' },
+      graceFallbackTiers: resolvedGrace.graceFallbackTiers,
+    })
+    expect(withinGrace.allowed).toBe(true)
+
+    // Beyond graceWindowMs (+6s after expiry > 5s grace) -> Fails Closed!
+    fakeNow += 5_000
+    const resolvedPastGrace = await graceManager.resolveBundleWithRefresh(graceBundle, async () => {
+      throw new Error('upstream-down')
+    })
+    expect(resolvedPastGrace.graceFallbackTiers).toEqual([])
+    const pastGrace = await graceManager.checkLayeredPermission({
+      bundle: resolvedPastGrace.bundle,
+      query: { surface: 'api', resourceType: 'slot', action: 'read' },
+    })
+    expect(pastGrace.allowed === false && pastGrace.code === 'BITMAP_EXPIRED').toBe(true)
+  })
 })

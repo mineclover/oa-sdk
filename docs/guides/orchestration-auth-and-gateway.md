@@ -346,9 +346,9 @@ const leakReport = observationPlane.detectStructuralZeroLeaks()
 const driftReport = observationPlane.analyzeOrthogonality({ rowDimension: 'surface' })
 ```
 
-### 3.3 변동성 기반 다계층 비트맵 운영 (`LayeredBitmapManager` — Cold / Warm / Hot 분리 갱신)
+### 3.3 변동성 기반 다계층 비트맵 운영 (`LayeredBitmapManager` — Cold / Warm / Hot / 1초 Ephemeral 자동 갱신)
 
-거의 변하지 않는 기본 권한(`baseline`, Cold 6시간)과 자주 바뀌는 임시 권한(`overlay`, Warm 5분)·세션 상한(`ceiling`, Warm 5분)·긴급 회수(`revocation`, Hot 30초)를 분리하면, **긴급 회수나 임시 권한 변경 시 Cold 비트맵을 전혀 재발급하지 않고** 해당 티어 1개만 패치할 수 있습니다 ([상세 설계 원리](../concepts/auth-gateway-principles.md#35-다계층-비트맵-관리-체계-layeredbitmapmanager--cold--warm--hot-변동성-분리)).
+거의 변하지 않는 기본 권한(`baseline`, Cold 6시간)과 자주 바뀌는 임시 권한(`overlay`, Warm 5분)·세션 상한(`ceiling`, Warm 5분)·긴급 회수(`revocation`, Hot 30초)·**초단기 1초 리스/특정 시각 마감(`lease`, Ephemeral `1_000ms` 또는 `expiresAtMs`)**을 분리하면, 1초마다 만료·갱신이 일어나거나 긴급 회수가 발생해도 **Cold 비트맵을 전혀 재발급하지 않고** 해당 티어 1개만 Single-Flight로 자동 갱신할 수 있습니다 ([상세 설계 원리](../concepts/auth-gateway-principles.md#35-다계층-비트맵-관리-체계-layeredbitmapmanager--cold--warm--hot--ephemeral-변동성-분리)).
 
 ```ts
 import {
@@ -358,7 +358,6 @@ import {
   ScopedDisjointPermissionIndex,
   type LayeredBitmapBundle,
 } from '@oa-sdk/auth-gateway/coord-index'
-import { createAuthGateway } from '@oa-sdk/auth-gateway/gateway'
 
 const index = new ScopedDisjointPermissionIndex({
   serviceId: 'docs-platform',
@@ -377,12 +376,14 @@ const bitmapManager = new LayeredBitmapManager({
     overlayTtlMs: 5 * 60 * 1000,       // Warm 5m
     ceilingTtlMs: 5 * 60 * 1000,       // Warm 5m
     revocationTtlMs: 30_000,           // Hot 30s
+    ephemeralLease: true,              // Ephemeral 1s lease (strict graceWindowMs=0)
+    ephemeralTtlMs: 1_000,
     revocationSecret: process.env.HOT_REVOCATION_SECRET!, // 티어별 독립 서명 키 가능
   }),
   defaultSecret: process.env.BITMAP_SECRET!,
 })
 
-// 1. 최초 발급: Cold baseline은 장기 캐시, Warm/Hot은 독립 수명주기로 분리 발급
+// 1. 최초 발급: Cold baseline은 6시간 캐시, Ephemeral lease는 1초(또는 특정 시각 expiresAtMs)로 분리 발급
 let bundle: LayeredBitmapBundle = {
   subjectId: 'user:alice',
   org: 'org-acme',
@@ -395,39 +396,33 @@ let bundle: LayeredBitmapBundle = {
         { surface: 'api', resourceType: 'document', action: 'write' },
       ],
     }),
-    overlay: await bitmapManager.issueTierBitmap({
-      tierId: 'overlay',
+    lease: await bitmapManager.issueTierBitmap({
+      tierId: 'lease',
       org: 'org-acme',
-      grants: [{ surface: 'api', resourceType: 'document', action: 'delete' }],
-    }),
-    revocation: await bitmapManager.issueTierBitmap({
-      tierId: 'revocation',
-      org: 'org-acme',
-      grants: [],
+      expiresAtMs: Date.now() + 1_000, // 특정 시각(1초 뒤) 정확 만료
+      grants: [
+        { surface: 'api', resourceType: 'document', action: 'read' },
+        { surface: 'api', resourceType: 'document', action: 'write' },
+      ],
     }),
   },
 }
 
-// 2. 긴급 회수 발생: Hot revocation 에포크만 범프하고 해당 티어 1개만 재발급 (Cold baseline 무변경!)
-bitmapManager.bumpTierEpoch('revocation')
-bundle = bitmapManager.patchBundleLayer(
-  bundle,
-  'revocation',
-  await bitmapManager.issueTierBitmap({
-    tierId: 'revocation',
-    org: 'org-acme',
-    grants: [{ surface: 'api', resourceType: 'document', action: 'write' }], // 즉시 write 차단
-  }),
-)
-
-// 3. 사전 갱신 검사: 만료 임박/에포크 변경된 티어만 선택 반환 (Cold는 'fresh' 유지)
-const refreshPlan = bitmapManager.planRefresh(bundle)
-// refreshPlan.tiersToRefresh -> 만료 임박한 'revocation'만 포함
-
-// 4. AOP 게이트웨이에 그대로 위빙 (AOP_ORDER.PASS1_MATRIX = 22)
+// 2. AOP 게이트웨이에 Single-Flight 자동 갱신 연결 (AOP_ORDER.PASS1_MATRIX = 22)
+//    - 1초 만료 시 동시 요청 50건이 몰려도 fetchTier('lease') 1회로 병합 (Cold baseline 호출 0회)
+//    - 만료 250ms 전(expiring_soon)에는 비동기 백그라운드 선제 갱신으로 0ms 블로킹
 const layeredAspect = createLayeredCoordBitmapAspect({
   manager: bitmapManager,
   resolveBundle: () => bundle,
+  fetchTier: async (ctx) =>
+    bitmapManager.issueTierBitmap({
+      tierId: ctx.tierId, // 'lease' 또는 'revocation'만 들어옴 (Cold 'baseline'은 미호출)
+      org: ctx.org,
+      grants: [{ surface: 'api', resourceType: 'document', action: 'read' }],
+    }),
+  onBundleUpdated: (_jp, nextBundle) => {
+    bundle = nextBundle
+  },
   resolveQuery: (jp) => ({
     org: jp.tenant ?? 'org-acme',
     surface: 'api',
