@@ -8149,6 +8149,56 @@
       },
       {
         "filePath": "packages/auth-gateway/src/coord-index.ts",
+        "identity": "packages/auth-gateway/src/coord-index.ts#src/coord-index.ts#neutral#@oa-sdk/auth-gateway:src/coord-index.ts#BitmapLayerEffect#type-alias",
+        "kind": "type-alias",
+        "qualifiedName": "@oa-sdk/auth-gateway:src/coord-index.ts#BitmapLayerEffect",
+        "runtime": "neutral",
+        "semanticHash": "31ce0bda9d63c92598732bad0371ec9ea6f0c7033ecf2a0d1b4ccbe2b25bb2e0",
+        "shapeHash": "f87d4e364a93712581beddb110a90f82dff85267d10f70a4c9bd1b3e24313d0f",
+        "syntaxHash": "561a6fb2ab28e590b3fcdf8a801b3f646c4cdc1c5aa1f70816c39267e02c6b71"
+      },
+      {
+        "filePath": "packages/auth-gateway/src/coord-index.ts",
+        "identity": "packages/auth-gateway/src/coord-index.ts#src/coord-index.ts#neutral#@oa-sdk/auth-gateway:src/coord-index.ts#BitmapTierRefreshState#type-alias",
+        "kind": "type-alias",
+        "qualifiedName": "@oa-sdk/auth-gateway:src/coord-index.ts#BitmapTierRefreshState",
+        "runtime": "neutral",
+        "semanticHash": "f654b47ac48b196c3c2e2b047cbcd781883c5bd67dcbb761f669bdb517551130",
+        "shapeHash": "5c09066158c33a0d5f8221a6b48d316521f2c625c60caa3847c0ffb3f186fa64",
+        "syntaxHash": "db0ea2f0d5246d9717de7d79ec5cd2c7cab347075bc23d14e06a7167d0685d1e"
+      },
+      {
+        "filePath": "packages/auth-gateway/src/coord-index.ts",
+        "identity": "packages/auth-gateway/src/coord-index.ts#src/coord-index.ts#neutral#@oa-sdk/auth-gateway:src/coord-index.ts#BitmapTierSpec#interface",
+        "kind": "interface",
+        "qualifiedName": "@oa-sdk/auth-gateway:src/coord-index.ts#BitmapTierSpec",
+        "runtime": "neutral",
+        "semanticHash": "9f2c802af31c49e490070c4e394564760c838dc0d12eb9bf688a99191779c6e7",
+        "shapeHash": "7cf871f3b58a12aab116f7494b9ea1118747653db09e8f3ce280561f426dc971",
+        "syntaxHash": "4cf17fefc4d3f0b7f48b6bd3f2f1b3730dd61b2b734198544117fd9f4efb874e"
+      },
+      {
+        "filePath": "packages/auth-gateway/src/coord-index.ts",
+        "identity": "packages/auth-gateway/src/coord-index.ts#src/coord-index.ts#neutral#@oa-sdk/auth-gateway:src/coord-index.ts#BitmapTierStatus#interface",
+        "kind": "interface",
+        "qualifiedName": "@oa-sdk/auth-gateway:src/coord-index.ts#BitmapTierStatus",
+        "runtime": "neutral",
+        "semanticHash": "16e2b3a2cecb46fe0c8b738d7972729609c2003a290c0f6129946a7d9776657e",
+        "shapeHash": "5cce8c3f58e1b1e46f8752f63925d38b931fe02bd7e92e613a36650d25db42c2",
+        "syntaxHash": "e42716bc840571379f39f45590ace9a0debbb6c9ef61c87b5f8248645f8cdd16"
+      },
+      {
+        "filePath": "packages/auth-gateway/src/coord-index.ts",
+        "identity": "packages/auth-gateway/src/coord-index.ts#src/coord-index.ts#neutral#@oa-sdk/auth-gateway:src/coord-index.ts#BitmapVolatility#type-alias",
+        "kind": "type-alias",
+        "qualifiedName": "@oa-sdk/auth-gateway:src/coord-index.ts#BitmapVolatility",
+        "runtime": "neutral",
+        "semanticHash": "d2d3f13220db0ef6ee1f56e8329402d0ef40ac56b8d770489c61934e7c07f7cc",
+        "shapeHash": "9e5c98e7284fa9691f3196935eb002d9a72b4ee05f8de24a9b53465ed95ca365",
+        "syntaxHash": "58e58e9710c4722b6c00e0f062525a4f042c8555918196e5f5abde7f41ffc18e"
+      },
+      {
+        "filePath": "packages/auth-gateway/src/coord-index.ts",
         "identity": "packages/auth-gateway/src/coord-index.ts#src/coord-index.ts#neutral#@oa-sdk/auth-gateway:src/coord-index.ts#bitMaskAnd#function",
         "kind": "function",
         "qualifiedName": "@oa-sdk/auth-gateway:src/coord-index.ts#bitMaskAnd",
@@ -8156,6 +8206,26 @@
         "semanticHash": "273d945e78ed066f3d126aada3ce4094dec661317a02cab2563665baddacafdd",
         "shapeHash": "e909f97e8e1daba810f137ea9eb6d880dae8f6ae17a6afe2d13a07003a458e02",
         "syntaxHash": "ed317324a7233d22b96e53a6271bca38a74f34b3dc1b6e5c87efe0a110e689f3"
+      },
+      {
+        "filePath": "packages/auth-gateway/src/coord-index.ts",
+        "identity": "packages/auth-gateway/src/coord-index.ts#src/coord-index.ts#neutral#@oa-sdk/auth-gateway:src/coord-index.ts#bitMaskAndNot#function",
+        "kind": "function",
+        "qualifiedName": "@oa-sdk/auth-gateway:src/coord-index.ts#bitMaskAndNot",
+        "runtime": "neutral",
+        "semanticHash": "5385fd725f61ae7f385c3e1ffab0da0a4be394b8c7fa3bcd7b7b79ee10c4f913",
+        "shapeHash": "e909f97e8e1daba810f137ea9eb6d880dae8f6ae17a6afe2d13a07003a458e02",
+        "syntaxHash": "697faeee4f4f5d317d38542d1ead8a54e5b46cd31c2fa773851f9f8b69e97d5a"
+      },
+      {
+        "filePath": "packages/auth-gateway/src/coord-index.ts",
+        "identity": "packages/auth-gateway/src/coord-index.ts#src/coord-index.ts#neutral#@oa-sdk/auth-gateway:src/coord-index.ts#bitMaskNot#function",
+        "kind": "function",
+        "qualifiedName": "@oa-sdk/auth-gateway:src/coord-index.ts#bitMaskNot",
+        "runtime": "neutral",
+        "semanticHash": "e2b59189e73ce15c19f1d03741dae2254b10b90f9ba77da0612581e89b5565f9",
+        "shapeHash": "87fe63db39cc67860dc612af4f558dc95e5621c85aaab27d0a3b30ea3de34e9d",
+        "syntaxHash": "2feff8be5b9bfa8f5746cae6232a31f2f751e32e3338cd634a3b8b16d2766be6"
       },
       {
         "filePath": "packages/auth-gateway/src/coord-index.ts",
@@ -8189,6 +8259,16 @@
       },
       {
         "filePath": "packages/auth-gateway/src/coord-index.ts",
+        "identity": "packages/auth-gateway/src/coord-index.ts#src/coord-index.ts#neutral#@oa-sdk/auth-gateway:src/coord-index.ts#CachedLayeredComposition#interface",
+        "kind": "interface",
+        "qualifiedName": "@oa-sdk/auth-gateway:src/coord-index.ts#CachedLayeredComposition",
+        "runtime": "neutral",
+        "semanticHash": "68594d478723734b3ceb34d79efc047c0682711f49a477f2b2c24f1d17f9f5b4",
+        "shapeHash": "c37eefd54926d096cab9aa8dbb114d6c85ca56b33422adcdc91d6ff1c7e86921",
+        "syntaxHash": "50d737f8bf1aec8f7446c1d3fa4feb9ecd81f5a17fbad1f43c2452346c97fd96"
+      },
+      {
+        "filePath": "packages/auth-gateway/src/coord-index.ts",
         "identity": "packages/auth-gateway/src/coord-index.ts#src/coord-index.ts#neutral#@oa-sdk/auth-gateway:src/coord-index.ts#clearBit#function",
         "kind": "function",
         "qualifiedName": "@oa-sdk/auth-gateway:src/coord-index.ts#clearBit",
@@ -8213,9 +8293,9 @@
         "kind": "class",
         "qualifiedName": "@oa-sdk/auth-gateway:src/coord-index.ts#CoordPermissionError",
         "runtime": "neutral",
-        "semanticHash": "afd10baf5f212f9edde99dbd0a5933fff9b73ac2db0298b59c977cf765d4f9fb",
-        "shapeHash": "e75e58ce7af96987787093b51bebddedfd81156b2f95fae84813b1d77ce2c81f",
-        "syntaxHash": "2eaccc7eca5e4af55bb5ae30ff0370fed8c84df9bc07d15d8cee9b4d20552f52"
+        "semanticHash": "52b9a36803f3b950c8d275c0f469f2863927b30deab40542bbc0fd5494af2dd8",
+        "shapeHash": "fcd4b4ade4919a056132afbb533ce1d92978a5e8c3186f6dc7d1f7577c671deb",
+        "syntaxHash": "fa4fe60ac8be7ed043db2ebde347674fd9b5813323a84c67046d81f8efbfa77b"
       },
       {
         "filePath": "packages/auth-gateway/src/coord-index.ts",
@@ -8223,9 +8303,9 @@
         "kind": "type-alias",
         "qualifiedName": "@oa-sdk/auth-gateway:src/coord-index.ts#CoordPermissionFailureCode",
         "runtime": "neutral",
-        "semanticHash": "2b18225c6247321ec006d072dc5f22a39245ba1aae6b2b053b1cd52b8518d987",
-        "shapeHash": "208707e562a31e1de961cd321a0bb239431ebe3ef2431b22eda2d934e22e2bab",
-        "syntaxHash": "52bf42dc63a6251944dc9e61e802031bbfa881acccdab7b0a72d7245a1fc5e7d"
+        "semanticHash": "0f04bfbb19c387753ac4f9320238e8047a8578bd7af6e91a19d35b7ca3603031",
+        "shapeHash": "0e6191d0ee5f16ff668dfdf051423087ab64fe4b266872ad75b21c8938fb723f",
+        "syntaxHash": "c6b36cfbd5f835784fff4d8bfb746353a3cd50f8a2d9b2f9e03fdededd4ebe98"
       },
       {
         "filePath": "packages/auth-gateway/src/coord-index.ts",
@@ -8259,6 +8339,26 @@
       },
       {
         "filePath": "packages/auth-gateway/src/coord-index.ts",
+        "identity": "packages/auth-gateway/src/coord-index.ts#src/coord-index.ts#neutral#@oa-sdk/auth-gateway:src/coord-index.ts#createLayeredCoordBitmapAspect#function",
+        "kind": "function",
+        "qualifiedName": "@oa-sdk/auth-gateway:src/coord-index.ts#createLayeredCoordBitmapAspect",
+        "runtime": "neutral",
+        "semanticHash": "07ebacf27d464a22f76e8ade9ae4e0a1ade1fae36073c0edbfd3124c395b2d72",
+        "shapeHash": "f7756ad4bed321781afd7070a4a2887aa2191633cf0f036b8933bf3ea66c997a",
+        "syntaxHash": "194282cf7e2c3b58ab2f000439855edfa3423c9b4fff5d16b1940934a76a176b"
+      },
+      {
+        "filePath": "packages/auth-gateway/src/coord-index.ts",
+        "identity": "packages/auth-gateway/src/coord-index.ts#src/coord-index.ts#neutral#@oa-sdk/auth-gateway:src/coord-index.ts#CreateLayeredCoordBitmapAspectOptions#interface",
+        "kind": "interface",
+        "qualifiedName": "@oa-sdk/auth-gateway:src/coord-index.ts#CreateLayeredCoordBitmapAspectOptions",
+        "runtime": "neutral",
+        "semanticHash": "a465f8f7f68d25ccfa3379e3a02487c084c82c8bcfcc6238f40494eeec0c3625",
+        "shapeHash": "1a981bf8a79b6126b2b36242e5fff8c457445c382b8638849e3c440d600dd99a",
+        "syntaxHash": "6ba5a500ef8de21f76ea388a46b92564485b0e2caee726172034d824fb266e3f"
+      },
+      {
+        "filePath": "packages/auth-gateway/src/coord-index.ts",
         "identity": "packages/auth-gateway/src/coord-index.ts#src/coord-index.ts#neutral#@oa-sdk/auth-gateway:src/coord-index.ts#createPartialBinder#function",
         "kind": "function",
         "qualifiedName": "@oa-sdk/auth-gateway:src/coord-index.ts#createPartialBinder",
@@ -8266,6 +8366,26 @@
         "semanticHash": "da96cb95e6a24472d5348f95c184d1d8e24189590de61951b7c8601a6faa11d5",
         "shapeHash": "1ed16e450d28df26b87830ce884c4e4ba6668c330856223b07091803d32ca07b",
         "syntaxHash": "cb66c9e6e6c542548e9098dceede484e17bc1d46391b1242972613e6791b1f20"
+      },
+      {
+        "filePath": "packages/auth-gateway/src/coord-index.ts",
+        "identity": "packages/auth-gateway/src/coord-index.ts#src/coord-index.ts#neutral#@oa-sdk/auth-gateway:src/coord-index.ts#createStandardBitmapTiers#function",
+        "kind": "function",
+        "qualifiedName": "@oa-sdk/auth-gateway:src/coord-index.ts#createStandardBitmapTiers",
+        "runtime": "neutral",
+        "semanticHash": "e8e8089cc276bd4dbda4366bf2a87a509601172174345bae796236eb4ab90b4f",
+        "shapeHash": "f1bcd3f773dcf8063eed5e5e851a8303d44dafae5d403c0c723f73411afb9283",
+        "syntaxHash": "071706d2d3ab6703bc8ffc240626521637ae29169a503cd9309d9e672b23a8a1"
+      },
+      {
+        "filePath": "packages/auth-gateway/src/coord-index.ts",
+        "identity": "packages/auth-gateway/src/coord-index.ts#src/coord-index.ts#neutral#@oa-sdk/auth-gateway:src/coord-index.ts#CreateStandardBitmapTiersOptions#interface",
+        "kind": "interface",
+        "qualifiedName": "@oa-sdk/auth-gateway:src/coord-index.ts#CreateStandardBitmapTiersOptions",
+        "runtime": "neutral",
+        "semanticHash": "c24c292568db83972bfaac9e518f06153adcf4ac7c6a159d90ad99898ff2aa71",
+        "shapeHash": "50647d672d29d24fe58d54a742fcc6aed3363ab2d9e85b4a5cfb60a5fa48053c",
+        "syntaxHash": "a08ee7ca59996cf89bf19e7d1e31240434b03595111cb46e27f4c511dfc60f0f"
       },
       {
         "filePath": "packages/auth-gateway/src/coord-index.ts",
@@ -8326,6 +8446,66 @@
         "semanticHash": "8131757d918aeb4e32dbdad5de3a66cb3575633468cbe64212281b2dc030151c",
         "shapeHash": "830d115cd014bfcd65d13e0ad43efb8d34aa471a33e9c98a5b3acd072de0e9ad",
         "syntaxHash": "30e31587c2e0f40aaea8c10086d89fb74a19947b6d2b7e9d90cbc4893235b6e0"
+      },
+      {
+        "filePath": "packages/auth-gateway/src/coord-index.ts",
+        "identity": "packages/auth-gateway/src/coord-index.ts#src/coord-index.ts#neutral#@oa-sdk/auth-gateway:src/coord-index.ts#LayeredBitmapBundle#interface",
+        "kind": "interface",
+        "qualifiedName": "@oa-sdk/auth-gateway:src/coord-index.ts#LayeredBitmapBundle",
+        "runtime": "neutral",
+        "semanticHash": "cda153345c7c5ad042d8bd60ceb8f38061e979d46f940086cb17d8f66c79a571",
+        "shapeHash": "306914b5cca0de65a91139d1c3450969efc397794bfe8b5f702ee99a1ea1b6bf",
+        "syntaxHash": "d97c9c81bb81812741fbd6aad88ef72574e0e6cde68ac4aaa9b356268c69e139"
+      },
+      {
+        "filePath": "packages/auth-gateway/src/coord-index.ts",
+        "identity": "packages/auth-gateway/src/coord-index.ts#src/coord-index.ts#neutral#@oa-sdk/auth-gateway:src/coord-index.ts#LayeredBitmapComposeResult#type-alias",
+        "kind": "type-alias",
+        "qualifiedName": "@oa-sdk/auth-gateway:src/coord-index.ts#LayeredBitmapComposeResult",
+        "runtime": "neutral",
+        "semanticHash": "2bccf498a39c1739f8df3dc16909a3884f83d05aa9e338f2ec70d1e28e42f67e",
+        "shapeHash": "f0baf4a3c19d94d291c42a24fa6b94d8c633a3e2e4f73633176c7df2134f044d",
+        "syntaxHash": "f1c7d5090fe39040f805f4040d6ee0642a1fdc9b51b0467577203efb2e2e5744"
+      },
+      {
+        "filePath": "packages/auth-gateway/src/coord-index.ts",
+        "identity": "packages/auth-gateway/src/coord-index.ts#src/coord-index.ts#neutral#@oa-sdk/auth-gateway:src/coord-index.ts#LayeredBitmapManager#class",
+        "kind": "class",
+        "qualifiedName": "@oa-sdk/auth-gateway:src/coord-index.ts#LayeredBitmapManager",
+        "runtime": "neutral",
+        "semanticHash": "8e982f37d71c694bd3d24925d03b15c6149c4eb2bc7f0a04b03478b8a34af298",
+        "shapeHash": "0ed860482199b12420e53251b7cb43aea345016625b27f1dfb27a2e20e4abc02",
+        "syntaxHash": "cdc736b2ea91aea5355cb3373cd7572515fd4dfaaf4e8d40a0ef64ecb0551b71"
+      },
+      {
+        "filePath": "packages/auth-gateway/src/coord-index.ts",
+        "identity": "packages/auth-gateway/src/coord-index.ts#src/coord-index.ts#neutral#@oa-sdk/auth-gateway:src/coord-index.ts#LayeredBitmapManagerOptions#interface",
+        "kind": "interface",
+        "qualifiedName": "@oa-sdk/auth-gateway:src/coord-index.ts#LayeredBitmapManagerOptions",
+        "runtime": "neutral",
+        "semanticHash": "c2f85678313a6d69012c515533117ca4a3608e2d5d00572c312a3f35b37b3b12",
+        "shapeHash": "221fa09f985847c79ee8a01a7683bc1dd622b4c55142f0843dab14236bb99799",
+        "syntaxHash": "49a6bf594c8869bec0779bde4937e9f2b9263d3308407f67ec92062408778469"
+      },
+      {
+        "filePath": "packages/auth-gateway/src/coord-index.ts",
+        "identity": "packages/auth-gateway/src/coord-index.ts#src/coord-index.ts#neutral#@oa-sdk/auth-gateway:src/coord-index.ts#LayeredBitmapRefreshPlan#interface",
+        "kind": "interface",
+        "qualifiedName": "@oa-sdk/auth-gateway:src/coord-index.ts#LayeredBitmapRefreshPlan",
+        "runtime": "neutral",
+        "semanticHash": "dcb06fc344d0f9e012ba53a4915051b36c716d571d1f1e354f3e97818f740522",
+        "shapeHash": "c0852d631a5a104af50eebb2a6a352f775aa55ebcaaf067335ac3b6fd49b87fd",
+        "syntaxHash": "c377e77dd7b9afcd0a122226d077831f5252d98801956f5cd9f2ce2193e9ec8d"
+      },
+      {
+        "filePath": "packages/auth-gateway/src/coord-index.ts",
+        "identity": "packages/auth-gateway/src/coord-index.ts#src/coord-index.ts#neutral#@oa-sdk/auth-gateway:src/coord-index.ts#LayeredPermissionCheckResult#type-alias",
+        "kind": "type-alias",
+        "qualifiedName": "@oa-sdk/auth-gateway:src/coord-index.ts#LayeredPermissionCheckResult",
+        "runtime": "neutral",
+        "semanticHash": "946f271a54645601e0a86b7fc729eabd62e0564b7486faa46bf157ba03249f6b",
+        "shapeHash": "96ae9dc10ab7692a1a401e9b2057f6031d058631333f9e3bacce1c3a402763d8",
+        "syntaxHash": "a1680cbd5cbf18506970f6355fb65c4e31fc50041c9c6f4d79da322ccb5410ae"
       },
       {
         "filePath": "packages/auth-gateway/src/coord-index.ts",
@@ -8396,6 +8576,16 @@
         "semanticHash": "799fb2f6c064469ad7ea3a3f89706f153b65b9100fa364f34d35ccb9e429893e",
         "shapeHash": "1ce9f9458920fc0a790195329631b254f1394b658cf81d13889ee61178c89bc3",
         "syntaxHash": "c4b4090fb76e8aa4e6539c716c937cce1d7082cd21835e61b80226b79811c92f"
+      },
+      {
+        "filePath": "packages/auth-gateway/src/coord-index.ts",
+        "identity": "packages/auth-gateway/src/coord-index.ts#src/coord-index.ts#neutral#@oa-sdk/auth-gateway:src/coord-index.ts#tieredShardPrefix#function",
+        "kind": "function",
+        "qualifiedName": "@oa-sdk/auth-gateway:src/coord-index.ts#tieredShardPrefix",
+        "runtime": "neutral",
+        "semanticHash": "961b3f52a85e693d1d7991089cfbf166b30f2bbc07296ed047a17a064229fe7d",
+        "shapeHash": "c5af65aeef2001b698a700fbe8b065db13a92c9ac03d94e27f7e491b390bb48f",
+        "syntaxHash": "08d85ecdba9fd12f0c7805ebcc75a99e58ca0c21009281718a4fde8bd2f9dd3e"
       },
       {
         "filePath": "packages/auth-gateway/src/coord-index.ts",
@@ -9655,7 +9845,7 @@
         "runtime": "neutral",
         "semanticHash": "0d0ab50abb532600b76f30d1d0e4aaee81fd4fd6061473d6cdfd9643ccf7b947",
         "shapeHash": "9f53781f84c74634a8f1aaa3cc85e613bd12aef75d6f1a9af12ff47ecb62d65e",
-        "syntaxHash": "d1ae58729778fc1a1fa8a05c31d496d011c6453436352deefb0468a2a2f0a7af"
+        "syntaxHash": "1c7c77d882cb12cedb7c048b6a4829762edcc6ae3ad5d97dd01ea2a2ce5d88ce"
       },
       {
         "filePath": "packages/auth-gateway/src/gateway.ts",
@@ -88288,7 +88478,7 @@
         "syntaxHash": "e468fae258fff35898aef05fe6a6da6ccde78e05e58af5c1bba938bd1f37adc3"
       }
     ],
-    "digest": "9f61888752eaa730ec60c4407eec8e92b1f4b9fb4a6fd0220bd719b811ed6376",
+    "digest": "ccb76ffd654c61763e8424b136be34554489197c8b18d3f83032d8c989105cf5",
     "publicSurfaces": [
       {
         "exportKey": "./guards",
@@ -88441,6 +88631,11 @@
           "AuthzObservationRecord:type",
           "AuthzPassLayer:type",
           "AuthzRequest:type",
+          "BitmapLayerEffect:type",
+          "BitmapTierRefreshState:type",
+          "BitmapTierSpec:type",
+          "BitmapTierStatus:type",
+          "BitmapVolatility:type",
           "BuildAuthEngineFromPolicyOptions:type",
           "CoordAxisDefinition:type",
           "CoordPermissionError:mixed",
@@ -88455,11 +88650,13 @@
           "CreateCoordBitmapAspectOptions:type",
           "CreateEdgeGuardAspectOptions:type",
           "CreateHttpProxyHandlerOptions:type",
+          "CreateLayeredCoordBitmapAspectOptions:type",
           "CreateMatrixPermissionAspectOptions:type",
           "CreateMcpAuthAspectOptions:type",
           "CreatePass2LifecycleAspectOptions:type",
           "CreateRateLimitAspectOptions:type",
           "CreateSecurityHeadersAspectOptions:type",
+          "CreateStandardBitmapTiersOptions:type",
           "CreateTelemetryAuditAspectOptions:type",
           "CreateTimeoutAspectOptions:type",
           "DisjointUnionIndex:mixed",
@@ -88486,6 +88683,12 @@
           "IssueSignedAuthTokenInput:type",
           "IssueVersionedBitmapArgs:type",
           "JsonRpcAuthExtraction:type",
+          "LayeredBitmapBundle:type",
+          "LayeredBitmapComposeResult:type",
+          "LayeredBitmapManager:mixed",
+          "LayeredBitmapManagerOptions:type",
+          "LayeredBitmapRefreshPlan:type",
+          "LayeredPermissionCheckResult:type",
           "MatrixDiffChangeEntry:type",
           "MatrixEnforcementPolicy:type",
           "MatrixPermissionError:mixed",
@@ -88531,6 +88734,8 @@
           "authorizeCliInvocation:value",
           "authorizeMcpJsonRpcRequest:value",
           "bitMaskAnd:value",
+          "bitMaskAndNot:value",
+          "bitMaskNot:value",
           "bitMaskOr:value",
           "buildAuthEngineFromPolicy:value",
           "buildBitMask:value",
@@ -88559,12 +88764,14 @@
           "createEdgeGuardAspect:value",
           "createGatewayHeaderSanitizationAspect:value",
           "createGatewayHttpProxyHandler:value",
+          "createLayeredCoordBitmapAspect:value",
           "createMatrixPermissionAspect:value",
           "createMcpAuthAspect:value",
           "createPartialBinder:value",
           "createPass2LifecycleAspect:value",
           "createSecurityHeadersAspect:value",
           "createSlidingWindowRateLimitAspect:value",
+          "createStandardBitmapTiers:value",
           "createStaticBearerAuthEngine:value",
           "createSurfaceRouteBinding:value",
           "createTelemetryAuditAspect:value",
@@ -88604,6 +88811,7 @@
           "setJoinPointAttenuatedToken:value",
           "setJoinPointPrincipal:value",
           "signPermissionMatrix:value",
+          "tieredShardPrefix:value",
           "validateAuthPolicySpec:value",
           "verifyPermissionMatrix:value",
           "verifySignedAuthToken:value",
@@ -88614,7 +88822,7 @@
           "weaveObject:value"
         ],
         "filePath": "packages/auth-gateway/src/index.ts",
-        "hash": "068e8ca7217b356776c8e9377cfa926dd45a019e7974ef3373c9cc43e1ea5cc9",
+        "hash": "41d0bb2a38cbff158168ed648e96fbe874c696b746f91fddac938d4a53653b3d",
         "packageName": "@oa-sdk/auth-gateway",
         "runtime": "neutral"
       },
@@ -95206,7 +95414,7 @@
       "role": "authority"
     },
     {
-      "contentHash": "93f758af904ac235d34a29651582ac59bee4b7c9b06f643cb94a4efbd9840135",
+      "contentHash": "cbbd594f143c66b75151115fdcfb354e7f8b9f565ccfa2abc08236a65f3733d4",
       "filePath": "packages/auth-gateway/src/coord-index.ts",
       "origin": "handwritten",
       "packageName": "@oa-sdk/auth-gateway",
@@ -95255,7 +95463,7 @@
       "role": "authority"
     },
     {
-      "contentHash": "486283dfb51b649e49a1c7a8615acc2d5b0d45561b67b798abdeef46dfaa98ec",
+      "contentHash": "db1aba7065e7ac4c33c2157dbccb41786e1bb79260db93079a0b9a9878a76d70",
       "filePath": "packages/auth-gateway/src/gateway.ts",
       "origin": "handwritten",
       "packageName": "@oa-sdk/auth-gateway",

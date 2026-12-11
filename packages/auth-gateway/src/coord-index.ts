@@ -44,23 +44,32 @@ export type CoordPermissionFailureCode =
   | 'SHARD_SCOPE_MISMATCH'
   | 'SCHEMA_VERSION_MISMATCH'
   | 'BITMAP_PERMISSION_DENIED'
+  | 'BITMAP_TIER_MISSING'
+  | 'BITMAP_TIER_STALE_EPOCH'
+  | 'BITMAP_DENIED_BY_REVOCATION'
+  | 'BITMAP_DENIED_BY_CEILING'
 
 export class CoordPermissionError extends Error {
   readonly code: CoordPermissionFailureCode
   readonly httpStatus: 401 | 403 | 503
   readonly jsonRpcCode: number
+  readonly tierId?: string | undefined
 
   constructor(params: {
     readonly code: CoordPermissionFailureCode
     readonly message: string
     readonly httpStatus?: 401 | 403 | 503 | undefined
+    readonly tierId?: string | undefined
   }) {
     super(params.message)
     this.name = 'CoordPermissionError'
     this.code = params.code
+    this.tierId = params.tierId
     this.httpStatus =
       params.httpStatus ??
-      (params.code === 'BITMAP_EXPIRED' || params.code === 'SCHEMA_VERSION_MISMATCH'
+      (params.code === 'BITMAP_EXPIRED' ||
+      params.code === 'SCHEMA_VERSION_MISMATCH' ||
+      params.code === 'BITMAP_TIER_STALE_EPOCH'
         ? 401
         : params.code === 'BITMAP_SIGNATURE_MISMATCH'
           ? 503
@@ -319,6 +328,29 @@ export function bitMaskOr(a: Uint8Array, b: Uint8Array): Uint8Array {
   const out = new Uint8Array(len)
   for (let i = 0; i < len; i += 1) {
     out[i] = (a[i] ?? 0) | (b[i] ?? 0)
+  }
+  return out
+}
+
+/** Subtracts set bits in `b` from `a`: returns `a & ~b` (used to apply Hot deny/revocation masks). */
+export function bitMaskAndNot(a: Uint8Array, b: Uint8Array): Uint8Array {
+  const out = new Uint8Array(a.length)
+  for (let i = 0; i < a.length; i += 1) {
+    out[i] = a[i]! & ~(b[i] ?? 0)
+  }
+  return out
+}
+
+/** Bitwise complement of `mask` constrained strictly to `totalBits` (unused tail bits stay 0). */
+export function bitMaskNot(mask: Uint8Array, totalBits: number): Uint8Array {
+  const byteLen = Math.ceil(totalBits / 8)
+  const out = new Uint8Array(byteLen)
+  for (let i = 0; i < byteLen; i += 1) {
+    out[i] = ~(mask[i] ?? 0) & 0xff
+  }
+  const remBits = totalBits & 7
+  if (remBits !== 0 && byteLen > 0) {
+    out[byteLen - 1] = out[byteLen - 1]! & ((1 << remBits) - 1)
   }
   return out
 }
@@ -943,6 +975,867 @@ export function createCoordBitmapAspect<
         const err = new CoordPermissionError({
           code,
           message: res.reason ?? 'Denied by Pass-1 coordinate bitmap policy.',
+        })
+        if (options.onDenied) return await options.onDenied(jp, err)
+        throw err
+      }
+
+      return proceed()
+    },
+  }
+}
+
+// ============================================================================
+// 8. Multi-Tier Layered Bitmap Management (Cold / Warm / Hot Volatility Tiers)
+// ============================================================================
+
+/** Update-cadence classification separating stable vs rapidly changing permission bitmaps. */
+export type BitmapVolatility = 'cold' | 'warm' | 'hot'
+
+/**
+ * Boolean composition semantics for a bitmap tier:
+ *   - `'allow'`   : additive grants combined via bitwise OR (`baseline | overlay`)
+ *   - `'ceiling'` : monotonic upper bound combined via bitwise AND (`allow & ceiling`)
+ *   - `'deny'`    : highest-precedence subtractive revocation via bitwise AND-NOT (`& ~deny`)
+ *
+ * Effective mask formula:
+ *   `effective = ((OR allow_tiers) & (AND ceiling_tiers)) & ~(OR deny_tiers)`
+ */
+export type BitmapLayerEffect = 'allow' | 'ceiling' | 'deny'
+
+export interface BitmapTierSpec {
+  /** Unique tier identifier embedded in the signed prefix (`#tier=<id>`). */
+  readonly id: string
+  /** Expected update frequency (`cold` hours-days, `warm` minutes, `hot` seconds). */
+  readonly volatility: BitmapVolatility
+  /** Bitwise algebra role (`allow` | `ceiling` | `deny`). */
+  readonly effect: BitmapLayerEffect
+  /** Default issuance TTL in milliseconds for this tier. */
+  readonly ttlMs: number
+  /** Proactive refresh lead window before expiry (default: `min(ttlMs * 0.2, 60_000)`). */
+  readonly refreshAheadMs?: number | undefined
+  /** If `true`, missing or expired bitmap for this tier fails closed. */
+  readonly required?: boolean | undefined
+  /** HTTP status emitted when a `required` tier is missing (`401` for allow/ceiling, `503` for hot deny). */
+  readonly missingHttpStatus?: 401 | 403 | 503 | undefined
+  /** Optional tier-specific HMAC secret (defaults to manager `defaultSecret`). */
+  readonly secret?: string | Uint8Array | undefined
+  /** Optional previous secrets for zero-downtime per-tier key rotation. */
+  readonly previousSecrets?: readonly (string | Uint8Array)[] | undefined
+  readonly description?: string | undefined
+}
+
+export interface CreateStandardBitmapTiersOptions {
+  readonly baselineTtlMs?: number | undefined
+  readonly overlayTtlMs?: number | undefined
+  readonly ceilingTtlMs?: number | undefined
+  readonly revocationTtlMs?: number | undefined
+  /** When `true`, requests fail closed (`503`) if the hot `revocation` bitmap is missing or expired. */
+  readonly revocationRequired?: boolean | undefined
+  readonly baselineSecret?: string | Uint8Array | undefined
+  readonly overlaySecret?: string | Uint8Array | undefined
+  readonly ceilingSecret?: string | Uint8Array | undefined
+  readonly revocationSecret?: string | Uint8Array | undefined
+}
+
+/**
+ * Standard 4-tier volatility blueprint separating rarely updated baseline grants from
+ * frequently updated overlays, session ceilings, and hot kill-switch revocations:
+ *   - `baseline`   (cold, 6h TTL, allow, required)   — org/plan/role structural grants
+ *   - `overlay`    (warm, 5m TTL, allow, optional)   — temporary project/JIT grants
+ *   - `ceiling`    (warm, 5m TTL, ceiling, optional) — session/agent monotonic narrowing cap
+ *   - `revocation` (hot,  30s TTL, deny, opt/req)    — instant per-subject kill-switch / deny mask
+ */
+export function createStandardBitmapTiers(
+  options?: CreateStandardBitmapTiersOptions,
+): readonly BitmapTierSpec[] {
+  return [
+    {
+      id: 'baseline',
+      volatility: 'cold',
+      effect: 'allow',
+      ttlMs: options?.baselineTtlMs ?? 6 * 60 * 60 * 1000,
+      required: true,
+      missingHttpStatus: 401,
+      ...(options?.baselineSecret !== undefined ? { secret: options.baselineSecret } : {}),
+      description: 'Cold structural role/plan baseline allow bitmap (long TTL, rare updates)',
+    },
+    {
+      id: 'overlay',
+      volatility: 'warm',
+      effect: 'allow',
+      ttlMs: options?.overlayTtlMs ?? 5 * 60 * 1000,
+      required: false,
+      ...(options?.overlaySecret !== undefined ? { secret: options.overlaySecret } : {}),
+      description: 'Warm additive overlay allow bitmap for temporary project/JIT grants',
+    },
+    {
+      id: 'ceiling',
+      volatility: 'warm',
+      effect: 'ceiling',
+      ttlMs: options?.ceilingTtlMs ?? 5 * 60 * 1000,
+      required: false,
+      ...(options?.ceilingSecret !== undefined ? { secret: options.ceilingSecret } : {}),
+      description: 'Warm monotonic upper-bound ceiling bitmap for session/agent attenuation',
+    },
+    {
+      id: 'revocation',
+      volatility: 'hot',
+      effect: 'deny',
+      ttlMs: options?.revocationTtlMs ?? 30 * 1000,
+      required: options?.revocationRequired ?? false,
+      missingHttpStatus: 503,
+      ...(options?.revocationSecret !== undefined ? { secret: options.revocationSecret } : {}),
+      description: 'Hot subtractive deny/kill-switch bitmap (short TTL, instant epoch bump)',
+    },
+  ]
+}
+
+/**
+ * Computes a domain-separated signed shard prefix for a specific bitmap tier:
+ *   `${baseShardPrefix}#tier=${tierId}`
+ * Prevents cross-tier substitution attacks (e.g., replaying an `overlay` bitmap as `baseline`
+ * or `revocation`), even when tiers share a default HMAC secret.
+ */
+export function tieredShardPrefix(baseShardPrefix: string, tierId: string): string {
+  const cleanTier = tierId.trim()
+  if (!cleanTier || cleanTier.includes('|') || cleanTier.includes('#')) {
+    throw new Error(`Invalid bitmap tierId '${tierId}'. Must be non-empty and exclude '|' and '#'.`)
+  }
+  return `${baseShardPrefix}#tier=${cleanTier}`
+}
+
+export interface LayeredBitmapBundle {
+  readonly subjectId?: string | undefined
+  readonly org?: string | undefined
+  readonly layers: Readonly<Record<string, VersionedBitmap | undefined>>
+}
+
+export type BitmapTierRefreshState =
+  | 'fresh'
+  | 'expiring_soon'
+  | 'expired'
+  | 'stale_epoch'
+  | 'missing'
+  | 'invalid'
+
+export interface BitmapTierStatus {
+  readonly tierId: string
+  readonly volatility: BitmapVolatility
+  readonly effect: BitmapLayerEffect
+  readonly state: BitmapTierRefreshState
+  readonly required: boolean
+  readonly cacheEpoch?: number | undefined
+  readonly minCacheEpoch: number
+  readonly expiresAt?: string | undefined
+  readonly remainingMs?: number | undefined
+  readonly reason?: string | undefined
+}
+
+export interface LayeredBitmapRefreshPlan {
+  /** `true` iff no required tier is missing/expired/stale/invalid and no present optional tier is expired/stale/invalid. */
+  readonly healthy: boolean
+  /** `true` iff at least one tier needs immediate or proactive refresh. */
+  readonly needsRefresh: boolean
+  /** Exact subset of tier IDs that should be re-fetched/re-issued (fresh Cold tiers are omitted). */
+  readonly tiersToRefresh: readonly string[]
+  readonly statuses: readonly BitmapTierStatus[]
+}
+
+export type LayeredBitmapComposeResult =
+  | {
+      readonly ok: true
+      readonly effectiveMask: Uint8Array
+      readonly allowMask: Uint8Array
+      readonly ceilingMask?: Uint8Array | undefined
+      readonly denyMask: Uint8Array
+      readonly activeTiers: readonly string[]
+      readonly fingerprint: string
+      readonly fromCache: boolean
+    }
+  | {
+      readonly ok: false
+      readonly code: CoordPermissionFailureCode
+      readonly tierId?: string | undefined
+      readonly httpStatus: 401 | 403 | 503
+      readonly reason: string
+    }
+
+export type LayeredPermissionCheckResult =
+  | {
+      readonly allowed: true
+      readonly activeTiers: readonly string[]
+      readonly fromCache: boolean
+    }
+  | {
+      readonly allowed: false
+      readonly code: CoordPermissionFailureCode
+      readonly tierId?: string | undefined
+      readonly httpStatus: 401 | 403 | 503
+      readonly reason: string
+    }
+
+export interface LayeredBitmapManagerOptions {
+  readonly index: ScopedDisjointPermissionIndex
+  readonly tiers: readonly BitmapTierSpec[]
+  readonly defaultSecret: string | Uint8Array
+  readonly defaultPreviousSecrets?: readonly (string | Uint8Array)[] | undefined
+  readonly issuer?: string | undefined
+  /** Bounded in-memory cache of verified composed masks keyed by tier signatures & epochs (default `512`). */
+  readonly maxCacheEntries?: number | undefined
+  readonly now?: (() => number) | undefined
+}
+
+interface CachedLayeredComposition {
+  readonly effectiveMask: Uint8Array
+  readonly allowMask: Uint8Array
+  readonly ceilingMask?: Uint8Array | undefined
+  readonly denyMask: Uint8Array
+  readonly activeTiers: readonly string[]
+  readonly minExpiresAtMs: number
+}
+
+/**
+ * Pure Web-Standard Multi-Tier Layered Bitmap Manager.
+ *
+ * Separates Cold (rarely updated), Warm (periodic), and Hot (frequently updated) permission
+ * bitmaps with independent TTLs, independent `cacheEpoch` counters, independent signing key
+ * rotation, cross-tier substitution protection (`#tier=<id>`), selective refresh planning,
+ * bounded O(1) verified-composition memoization, and bitwise effective mask resolution:
+ *
+ *   `effective = ((OR allow) & (AND ceiling)) & ~(OR deny)`
+ */
+export class LayeredBitmapManager {
+  readonly index: ScopedDisjointPermissionIndex
+  readonly tiers: readonly BitmapTierSpec[]
+  private readonly tierMap = new Map<string, BitmapTierSpec>()
+  private readonly tierEpochs = new Map<string, number>()
+  private readonly defaultSecret: string | Uint8Array
+  private readonly defaultPreviousSecrets: readonly (string | Uint8Array)[]
+  private readonly issuer: string
+  private readonly maxCacheEntries: number
+  private readonly nowFn: () => number
+  private readonly cache = new Map<string, CachedLayeredComposition>()
+
+  constructor(options: LayeredBitmapManagerOptions) {
+    if (options.tiers.length === 0) {
+      throw new Error('LayeredBitmapManager requires at least one BitmapTierSpec.')
+    }
+    this.index = options.index
+    this.defaultSecret = options.defaultSecret
+    this.defaultPreviousSecrets = options.defaultPreviousSecrets ?? []
+    this.issuer = options.issuer ?? `oa-layered-bitmap:${options.index.serviceId}`
+    this.maxCacheEntries = Math.max(0, Math.floor(options.maxCacheEntries ?? 512))
+    this.nowFn = options.now ?? (() => Date.now())
+
+    const validatedTiers: BitmapTierSpec[] = []
+    for (const tier of options.tiers) {
+      const id = tier.id.trim()
+      if (!id || id.includes('|') || id.includes('#')) {
+        throw new Error(`Invalid tier id '${tier.id}'.`)
+      }
+      if (this.tierMap.has(id)) {
+        throw new Error(`Duplicate bitmap tier id '${id}'.`)
+      }
+      if (!Number.isFinite(tier.ttlMs) || tier.ttlMs <= 0) {
+        throw new Error(`Bitmap tier '${id}' ttlMs must be positive; got '${tier.ttlMs}'.`)
+      }
+      const normalized: BitmapTierSpec = { ...tier, id }
+      this.tierMap.set(id, normalized)
+      this.tierEpochs.set(id, 1)
+      validatedTiers.push(normalized)
+    }
+    this.tiers = validatedTiers
+  }
+
+  getTier(tierId: string): BitmapTierSpec {
+    const tier = this.tierMap.get(tierId)
+    if (!tier) {
+      throw new Error(`Unknown bitmap tier '${tierId}'.`)
+    }
+    return tier
+  }
+
+  getTierEpoch(tierId: string): number {
+    this.getTier(tierId)
+    return this.tierEpochs.get(tierId) ?? 1
+  }
+
+  /**
+   * Increments ONLY the specified tier's minimum `cacheEpoch` so hot/warm updates
+   * never invalidate cold baseline bitmaps.
+   */
+  bumpTierEpoch(tierId: string): number {
+    const next = this.getTierEpoch(tierId) + 1
+    this.tierEpochs.set(tierId, next)
+    this.cache.clear()
+    return next
+  }
+
+  setTierEpoch(tierId: string, epoch: number): void {
+    this.getTier(tierId)
+    if (!Number.isInteger(epoch) || epoch < 1) {
+      throw new Error(`Tier '${tierId}' cacheEpoch must be a positive integer; got '${epoch}'.`)
+    }
+    this.tierEpochs.set(tierId, epoch)
+    this.cache.clear()
+  }
+
+  getAllTierEpochs(): Readonly<Record<string, number>> {
+    const out: Record<string, number> = {}
+    for (const tier of this.tiers) {
+      out[tier.id] = this.tierEpochs.get(tier.id) ?? 1
+    }
+    return out
+  }
+
+  clearCache(): void {
+    this.cache.clear()
+  }
+
+  get cacheSize(): number {
+    return this.cache.size
+  }
+
+  /**
+   * Issues and signs ONLY a single tier's `VersionedBitmap` using that tier's independent
+   * TTL, `cacheEpoch`, signing secret, and domain-separated prefix (`#tier=<id>`).
+   */
+  async issueTierBitmap(args: {
+    readonly tierId: string
+    readonly org?: string | undefined
+    readonly grants?: readonly ScopedDisjointGrant[] | undefined
+    readonly mask?: Uint8Array | undefined
+    readonly issuer?: string | undefined
+    readonly ttlMs?: number | undefined
+    readonly cacheEpoch?: number | undefined
+    readonly now?: number | undefined
+  }): Promise<VersionedBitmap> {
+    const tier = this.getTier(args.tierId)
+    const expectedBytes = Math.ceil(this.index.slotsPerShard / 8)
+    let mask: Uint8Array
+    if (args.mask !== undefined) {
+      if (args.mask.byteLength !== expectedBytes) {
+        throw new Error(
+          `Tier '${tier.id}' mask byte length (${args.mask.byteLength}) must equal ${expectedBytes}.`,
+        )
+      }
+      mask = args.mask
+    } else {
+      const grants = args.grants ?? []
+      const addresses = grants.map((g) =>
+        this.index.resolveAddress(g.surface, g.resourceType, g.action),
+      )
+      mask = buildBitMask(this.index.slotsPerShard, addresses)
+    }
+
+    const prefix = tieredShardPrefix(this.index.shardPrefix(args.org), tier.id)
+    const secret = tier.secret ?? this.defaultSecret
+    const epoch = args.cacheEpoch ?? this.getTierEpoch(tier.id)
+
+    return issueVersionedBitmap({
+      prefix,
+      schemaVersion: this.index.schemaVersion,
+      mask,
+      issuer: args.issuer ?? `${this.issuer}:${tier.id}`,
+      ttlMs: args.ttlMs ?? tier.ttlMs,
+      secret,
+      now: args.now ?? this.nowFn(),
+      cacheEpoch: epoch,
+    })
+  }
+
+  /** Immutably replaces or clears a single tier bitmap inside an existing bundle. */
+  patchBundleLayer(
+    bundle: LayeredBitmapBundle,
+    tierId: string,
+    bitmap: VersionedBitmap | undefined,
+  ): LayeredBitmapBundle {
+    this.getTier(tierId)
+    const nextLayers: Record<string, VersionedBitmap | undefined> = { ...bundle.layers }
+    if (bitmap === undefined) {
+      delete nextLayers[tierId]
+    } else {
+      nextLayers[tierId] = bitmap
+    }
+    return {
+      ...(bundle.subjectId !== undefined ? { subjectId: bundle.subjectId } : {}),
+      ...(bundle.org !== undefined ? { org: bundle.org } : {}),
+      layers: nextLayers,
+    }
+  }
+
+  /**
+   * Synchronously inspects each tier's freshness (0 WebCrypto calls) and returns the exact
+   * subset of tiers needing proactive or immediate refresh while leaving fresh Cold tiers untouched.
+   */
+  planRefresh(bundle: LayeredBitmapBundle, nowMs?: number): LayeredBitmapRefreshPlan {
+    const now = nowMs ?? this.nowFn()
+    const statuses: BitmapTierStatus[] = []
+    const tiersToRefresh: string[] = []
+    let healthy = true
+
+    for (const tier of this.tiers) {
+      const required = tier.required === true
+      const minCacheEpoch = this.getTierEpoch(tier.id)
+      const bitmap = bundle.layers[tier.id]
+      const refreshAheadMs =
+        tier.refreshAheadMs ?? Math.min(Math.floor(tier.ttlMs * 0.2), 60_000)
+
+      if (!bitmap) {
+        if (required) {
+          healthy = false
+          tiersToRefresh.push(tier.id)
+        }
+        statuses.push({
+          tierId: tier.id,
+          volatility: tier.volatility,
+          effect: tier.effect,
+          state: 'missing',
+          required,
+          minCacheEpoch,
+          reason: required ? `Required tier '${tier.id}' is missing.` : 'Optional tier not present.',
+        })
+        continue
+      }
+
+      const expiresAtMs = Date.parse(bitmap.expiresAt)
+      if (!Number.isFinite(expiresAtMs) || bitmap.schemaVersion !== this.index.schemaVersion) {
+        healthy = false
+        tiersToRefresh.push(tier.id)
+        statuses.push({
+          tierId: tier.id,
+          volatility: tier.volatility,
+          effect: tier.effect,
+          state: 'invalid',
+          required,
+          ...(bitmap.cacheEpoch !== undefined ? { cacheEpoch: bitmap.cacheEpoch } : {}),
+          minCacheEpoch,
+          expiresAt: bitmap.expiresAt,
+          reason:
+            bitmap.schemaVersion !== this.index.schemaVersion
+              ? `Schema version '${bitmap.schemaVersion}' != '${this.index.schemaVersion}'.`
+              : `Invalid expiresAt '${bitmap.expiresAt}'.`,
+        })
+        continue
+      }
+
+      if (bitmap.cacheEpoch === undefined || bitmap.cacheEpoch < minCacheEpoch) {
+        healthy = false
+        tiersToRefresh.push(tier.id)
+        statuses.push({
+          tierId: tier.id,
+          volatility: tier.volatility,
+          effect: tier.effect,
+          state: 'stale_epoch',
+          required,
+          ...(bitmap.cacheEpoch !== undefined ? { cacheEpoch: bitmap.cacheEpoch } : {}),
+          minCacheEpoch,
+          expiresAt: bitmap.expiresAt,
+          remainingMs: Math.max(0, expiresAtMs - now),
+          reason: `Tier '${tier.id}' cacheEpoch (${bitmap.cacheEpoch ?? 'none'}) < minCacheEpoch (${minCacheEpoch}).`,
+        })
+        continue
+      }
+
+      const remainingMs = expiresAtMs - now
+      if (remainingMs <= 0) {
+        healthy = false
+        tiersToRefresh.push(tier.id)
+        statuses.push({
+          tierId: tier.id,
+          volatility: tier.volatility,
+          effect: tier.effect,
+          state: 'expired',
+          required,
+          cacheEpoch: bitmap.cacheEpoch,
+          minCacheEpoch,
+          expiresAt: bitmap.expiresAt,
+          remainingMs: 0,
+          reason: `Tier '${tier.id}' expired at ${bitmap.expiresAt}.`,
+        })
+        continue
+      }
+
+      if (remainingMs <= refreshAheadMs) {
+        tiersToRefresh.push(tier.id)
+        statuses.push({
+          tierId: tier.id,
+          volatility: tier.volatility,
+          effect: tier.effect,
+          state: 'expiring_soon',
+          required,
+          cacheEpoch: bitmap.cacheEpoch,
+          minCacheEpoch,
+          expiresAt: bitmap.expiresAt,
+          remainingMs,
+          reason: `Tier '${tier.id}' expires within proactive refresh window (${remainingMs}ms <= ${refreshAheadMs}ms).`,
+        })
+        continue
+      }
+
+      statuses.push({
+        tierId: tier.id,
+        volatility: tier.volatility,
+        effect: tier.effect,
+        state: 'fresh',
+        required,
+        cacheEpoch: bitmap.cacheEpoch,
+        minCacheEpoch,
+        expiresAt: bitmap.expiresAt,
+        remainingMs,
+      })
+    }
+
+    return {
+      healthy,
+      needsRefresh: tiersToRefresh.length > 0,
+      tiersToRefresh,
+      statuses,
+    }
+  }
+
+  computeBundleFingerprint(bundle: LayeredBitmapBundle, orgOverride?: string): string {
+    const basePrefix = this.index.shardPrefix(orgOverride ?? bundle.org)
+    const parts: string[] = [basePrefix, this.index.schemaVersion]
+    for (const tier of this.tiers) {
+      const minEpoch = this.getTierEpoch(tier.id)
+      const bm = bundle.layers[tier.id]
+      if (!bm) {
+        parts.push(`${tier.id}:none:${minEpoch}`)
+      } else {
+        parts.push(
+          `${tier.id}:${bm.signature}:${bm.cacheEpoch ?? 'none'}:${bm.expiresAt}:${minEpoch}`,
+        )
+      }
+    }
+    return parts.join('|')
+  }
+
+  /**
+   * Verifies every present tier bitmap (with per-tier secret, key rotation, `#tier=<id>`
+   * prefix binding, `schemaVersion`, `minCacheEpoch`, TTL, and exact bit-width) and resolves:
+   *   `effective = ((OR allow) & (AND ceiling)) & ~(OR deny)`
+   * Uses bounded fingerprint memoization so repeated O(1) requests skip WebCrypto verification
+   * until a tier's signature, epoch, or expiry changes.
+   */
+  async composeEffectiveMask(
+    bundle: LayeredBitmapBundle,
+    options?: {
+      readonly org?: string | undefined
+      readonly now?: number | undefined
+      readonly skipCache?: boolean | undefined
+    },
+  ): Promise<LayeredBitmapComposeResult> {
+    const now = options?.now ?? this.nowFn()
+    const effectiveOrg = options?.org ?? bundle.org
+    const fingerprint = this.computeBundleFingerprint(bundle, effectiveOrg)
+
+    if (!options?.skipCache && this.maxCacheEntries > 0) {
+      const cached = this.cache.get(fingerprint)
+      if (cached && now < cached.minExpiresAtMs) {
+        return {
+          ok: true,
+          effectiveMask: cached.effectiveMask,
+          allowMask: cached.allowMask,
+          ...(cached.ceilingMask ? { ceilingMask: cached.ceilingMask } : {}),
+          denyMask: cached.denyMask,
+          activeTiers: cached.activeTiers,
+          fingerprint,
+          fromCache: true,
+        }
+      }
+      if (cached) {
+        this.cache.delete(fingerprint)
+      }
+    }
+
+    const basePrefix = this.index.shardPrefix(effectiveOrg)
+    const expectedByteLen = Math.ceil(this.index.slotsPerShard / 8)
+    let allowMask = createBitMask(this.index.slotsPerShard)
+    let ceilingMask: Uint8Array | undefined
+    let denyMask = createBitMask(this.index.slotsPerShard)
+    const activeTiers: string[] = []
+    let minExpiresAtMs = Number.POSITIVE_INFINITY
+
+    for (const tier of this.tiers) {
+      const bitmap = bundle.layers[tier.id]
+      const minCacheEpoch = this.getTierEpoch(tier.id)
+
+      if (!bitmap) {
+        if (tier.required) {
+          const httpStatus: 401 | 403 | 503 =
+            tier.missingHttpStatus ?? (tier.effect === 'deny' ? 503 : 401)
+          return {
+            ok: false,
+            code: 'BITMAP_TIER_MISSING',
+            tierId: tier.id,
+            httpStatus,
+            reason: `Required bitmap tier '${tier.id}' (${tier.volatility}/${tier.effect}) is missing.`,
+          }
+        }
+        continue
+      }
+
+      if (bitmap.cacheEpoch === undefined || bitmap.cacheEpoch < minCacheEpoch) {
+        return {
+          ok: false,
+          code: 'BITMAP_TIER_STALE_EPOCH',
+          tierId: tier.id,
+          httpStatus: 401,
+          reason: `Bitmap tier '${tier.id}' cacheEpoch (${bitmap.cacheEpoch ?? 'none'}) is stale (< ${minCacheEpoch}).`,
+        }
+      }
+
+      const expectedPrefix = tieredShardPrefix(basePrefix, tier.id)
+      const verified = await verifyVersionedBitmap({
+        bitmap,
+        secret: tier.secret ?? this.defaultSecret,
+        previousSecrets: tier.previousSecrets ?? this.defaultPreviousSecrets,
+        expectedPrefix,
+        expectedSchemaVersion: this.index.schemaVersion,
+        minCacheEpoch,
+        now,
+      })
+
+      if (!verified.ok) {
+        const httpStatus: 401 | 403 | 503 =
+          verified.code === 'BITMAP_SIGNATURE_MISMATCH'
+            ? 503
+            : verified.code === 'BITMAP_EXPIRED' || verified.code === 'SCHEMA_VERSION_MISMATCH'
+              ? 401
+              : 403
+        return {
+          ok: false,
+          code: verified.code,
+          tierId: tier.id,
+          httpStatus,
+          reason: `[tier:${tier.id}] ${verified.reason}`,
+        }
+      }
+
+      if (verified.mask.byteLength !== expectedByteLen) {
+        return {
+          ok: false,
+          code: 'BITMAP_INVALID_FORMAT',
+          tierId: tier.id,
+          httpStatus: 403,
+          reason: `[tier:${tier.id}] Expected ${expectedByteLen}-byte mask, got ${verified.mask.byteLength}.`,
+        }
+      }
+
+      const expMs = Date.parse(bitmap.expiresAt)
+      if (expMs < minExpiresAtMs) {
+        minExpiresAtMs = expMs
+      }
+
+      activeTiers.push(tier.id)
+      if (tier.effect === 'allow') {
+        allowMask = bitMaskOr(allowMask, verified.mask)
+      } else if (tier.effect === 'ceiling') {
+        ceilingMask = ceilingMask ? bitMaskAnd(ceilingMask, verified.mask) : verified.mask
+      } else {
+        denyMask = bitMaskOr(denyMask, verified.mask)
+      }
+    }
+
+    const cappedAllow = ceilingMask ? bitMaskAnd(allowMask, ceilingMask) : allowMask
+    const effectiveMask = bitMaskAndNot(cappedAllow, denyMask)
+
+    if (this.maxCacheEntries > 0 && Number.isFinite(minExpiresAtMs)) {
+      if (this.cache.size >= this.maxCacheEntries) {
+        const oldestKey = this.cache.keys().next().value
+        if (oldestKey !== undefined) {
+          this.cache.delete(oldestKey)
+        }
+      }
+      this.cache.set(fingerprint, {
+        effectiveMask,
+        allowMask,
+        ...(ceilingMask ? { ceilingMask } : {}),
+        denyMask,
+        activeTiers,
+        minExpiresAtMs,
+      })
+    }
+
+    return {
+      ok: true,
+      effectiveMask,
+      allowMask,
+      ...(ceilingMask ? { ceilingMask } : {}),
+      denyMask,
+      activeTiers,
+      fingerprint,
+      fromCache: false,
+    }
+  }
+
+  /**
+   * Evaluates a single `(surface, resourceType, action)` coordinate against the multi-tier
+   * bitmap bundle in O(1), enforcing Structural Zero and reporting the exact causal denial
+   * code (`BITMAP_DENIED_BY_REVOCATION` vs `BITMAP_DENIED_BY_CEILING` vs `BITMAP_PERMISSION_DENIED`).
+   */
+  async checkLayeredPermission(args: {
+    readonly bundle: LayeredBitmapBundle
+    readonly query: ScopedDisjointGrant
+    readonly org?: string | undefined
+    readonly now?: number | undefined
+  }): Promise<LayeredPermissionCheckResult> {
+    if (!this.index.hasOperation(args.query.surface, args.query.resourceType, args.query.action)) {
+      return {
+        allowed: false,
+        code: 'STRUCTURAL_ZERO',
+        httpStatus: 403,
+        reason: `Structural-zero operation '${args.query.surface}:${args.query.resourceType}.${args.query.action}' is denied fail-closed.`,
+      }
+    }
+
+    const composed = await this.composeEffectiveMask(args.bundle, {
+      org: args.org,
+      now: args.now,
+    })
+    if (!composed.ok) {
+      return {
+        allowed: false,
+        code: composed.code,
+        ...(composed.tierId ? { tierId: composed.tierId } : {}),
+        httpStatus: composed.httpStatus,
+        reason: composed.reason,
+      }
+    }
+
+    const addr = this.index.resolveAddress(
+      args.query.surface,
+      args.query.resourceType,
+      args.query.action,
+    )
+
+    if (hasBit(composed.effectiveMask, addr)) {
+      return {
+        allowed: true,
+        activeTiers: composed.activeTiers,
+        fromCache: composed.fromCache,
+      }
+    }
+
+    if (hasBit(composed.denyMask, addr)) {
+      return {
+        allowed: false,
+        code: 'BITMAP_DENIED_BY_REVOCATION',
+        httpStatus: 403,
+        reason: `Hot deny/revocation tier explicitly blocked '${args.query.surface}:${args.query.resourceType}.${args.query.action}'.`,
+      }
+    }
+
+    if (
+      hasBit(composed.allowMask, addr) &&
+      composed.ceilingMask !== undefined &&
+      !hasBit(composed.ceilingMask, addr)
+    ) {
+      return {
+        allowed: false,
+        code: 'BITMAP_DENIED_BY_CEILING',
+        httpStatus: 403,
+        reason: `Ceiling tier capped '${args.query.surface}:${args.query.resourceType}.${args.query.action}'.`,
+      }
+    }
+
+    return {
+      allowed: false,
+      code: 'BITMAP_PERMISSION_DENIED',
+      httpStatus: 403,
+      reason: `No allow tier grants '${args.query.surface}:${args.query.resourceType}.${args.query.action}'.`,
+    }
+  }
+}
+
+export interface CreateLayeredCoordBitmapAspectOptions<
+  TInput = unknown,
+  TResult = unknown,
+  TMeta extends Record<string, unknown> = Record<string, unknown>,
+> {
+  readonly id?: string | undefined
+  readonly order?: number | undefined
+  readonly manager: LayeredBitmapManager
+  readonly pointcut?: AopPointcut<TInput, TMeta> | undefined
+  readonly skip?: ((jp: AopJoinPoint<TInput, TMeta>) => boolean) | undefined
+  /** Resolves the caller's multi-tier `LayeredBitmapBundle` (Cold baseline + Warm overlay/ceiling + Hot revocation). */
+  readonly resolveBundle: (
+    jp: AopJoinPoint<TInput, TMeta>,
+  ) => Promise<LayeredBitmapBundle | null | undefined> | LayeredBitmapBundle | null | undefined
+  /** Extracts the `(surface, resourceType, action, org?)` coordinates for this request. */
+  readonly resolveQuery: (
+    jp: AopJoinPoint<TInput, TMeta>,
+  ) => (ScopedDisjointGrant & { readonly org?: string | undefined }) | null | undefined
+  readonly onDenied?: ((
+    jp: AopJoinPoint<TInput, TMeta>,
+    error: CoordPermissionError,
+  ) => Promise<TResult> | TResult) | undefined
+  readonly now?: (() => number) | undefined
+}
+
+/**
+ * Pass-1 O(1) Multi-Tier Layered Coordinate-Bitmap AOP Aspect (`AOP_ORDER.PASS1_MATRIX = 22`).
+ * Evaluates Cold/Warm/Hot separated bitmaps via `((allow_OR & ceiling_AND) & ~deny_OR)` with
+ * ZERO external ReBAC RPCs and feeds causal denial reasons into the `#20` Observation Plane.
+ */
+export function createLayeredCoordBitmapAspect<
+  TInput = unknown,
+  TResult = unknown,
+  TMeta extends Record<string, unknown> = Record<string, unknown>,
+>(
+  options: CreateLayeredCoordBitmapAspectOptions<TInput, TResult, TMeta>,
+): AopAspect<TInput, TResult, TMeta> {
+  return {
+    id: options.id ?? 'pass1:layered-coord-bitmap',
+    description: `Pass 1 O(1) Multi-Tier Layered Bitmap guard (${options.manager.index.serviceId})`,
+    order: options.order ?? AOP_ORDER.PASS1_MATRIX,
+    failOpen: false,
+    ...(options.pointcut ? { pointcut: options.pointcut } : {}),
+    async around(jp, proceed) {
+      if (options.skip?.(jp)) {
+        return proceed()
+      }
+
+      const query = options.resolveQuery(jp)
+      if (!query) {
+        return proceed()
+      }
+
+      const bundle = await options.resolveBundle(jp)
+      if (!bundle) {
+        jp.attributes[AUTHZ_ATTR_PASS_LAYER] = 'pass1_bitmap'
+        jp.attributes[AUTHZ_ATTR_REBAC_CALLED] = false
+        jp.attributes[AUTHZ_ATTR_DENY_REASON] = 'BITMAP_MISSING'
+        const err = new CoordPermissionError({
+          code: 'BITMAP_MISSING',
+          message: `Missing LayeredBitmapBundle for '${query.resourceType}.${query.action}'.`,
+          httpStatus: 403,
+        })
+        if (options.onDenied) return await options.onDenied(jp, err)
+        throw err
+      }
+
+      const res = await options.manager.checkLayeredPermission({
+        bundle,
+        query,
+        org: query.org ?? jp.tenant,
+        now: options.now?.(),
+      })
+
+      jp.attributes[AUTHZ_ATTR_PASS_LAYER] = 'pass1_bitmap'
+      if (jp.attributes[AUTHZ_ATTR_REBAC_CALLED] === undefined) {
+        jp.attributes[AUTHZ_ATTR_REBAC_CALLED] = false
+      }
+
+      if (!res.allowed) {
+        jp.attributes[AUTHZ_ATTR_DENY_REASON] = res.code
+        const err = new CoordPermissionError({
+          code: res.code,
+          message: res.reason,
+          httpStatus: res.httpStatus,
+          ...(res.tierId ? { tierId: res.tierId } : {}),
         })
         if (options.onDenied) return await options.onDenied(jp, err)
         throw err

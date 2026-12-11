@@ -13,7 +13,7 @@
 | :--- | :--- | :--- |
 | `@oa-sdk/auth-gateway` | Node / Full | 전체 공개 배럴 (`./edge` + `./node`) |
 | `@oa-sdk/auth-gateway/aop` | Pure Web Standard (0 `node:*`, 0 `Buffer`) | 도메인 중립 AOP 커널 (`AOP_ORDER`, `matchesPointcut`, `createAspectWeaver`, `weaveFunction`/`Object`/`FetchHandler`, RateLimit·Telemetry·Timeout·SecurityHeaders) |
-| `@oa-sdk/auth-gateway/coord-index` | Pure Web Standard | `qa-sdk` 원리 좌표 압축 (`WeightedIndex`, `DisjointUnionIndex`, `PartialBinder`, `ScopedDisjointPermissionIndex`, WebCrypto `VersionedBitmap`, `createCoordBitmapAspect`) |
+| `@oa-sdk/auth-gateway/coord-index` | Pure Web Standard | `qa-sdk` 원리 좌표 압축 (`WeightedIndex`, `DisjointUnionIndex`, `PartialBinder`, `ScopedDisjointPermissionIndex`, WebCrypto `VersionedBitmap`, `createCoordBitmapAspect`) + Cold/Warm/Hot 다계층 비트맵 관리 (`LayeredBitmapManager`, `createStandardBitmapTiers`, `createLayeredCoordBitmapAspect`) |
 | `@oa-sdk/auth-gateway/matrix` | Pure Web Standard | 서명 Permission Matrix (`signPermissionMatrix`, `verifyPermissionMatrix`, `compileMatrixDenyIndex`, `previewMatrixDiff`, `PermissionMatrixAuthority`, `createMatrixPermissionAspect`) |
 | `@oa-sdk/auth-gateway/fsm` | Pure Web Standard | 2-Pass 단방향 3-State FSM (`UNREGISTERED → REGISTERED → DELEGATED`), 외부 ReBAC/OpenFGA 훅 (`createPass2LifecycleAspect`), `#20` 비순환 관측 평면(`AuthzObservationPlane`, Structural-Zero 누수 탐지, Cramér's V 직교성) |
 | `@oa-sdk/auth-gateway/edge-guard` | Pure Web Standard | Edge 보안 가드 (`createEdgeAuthzGuard`, `createEdgeGuardAspect` — 이중 슬래시 정규화, 스캐너/DCR 차단, MCP Origin DNS-Rebinding 방어, RFC 9728 PRM 직서빙) |

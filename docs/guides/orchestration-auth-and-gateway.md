@@ -346,6 +346,97 @@ const leakReport = observationPlane.detectStructuralZeroLeaks()
 const driftReport = observationPlane.analyzeOrthogonality({ rowDimension: 'surface' })
 ```
 
+### 3.3 변동성 기반 다계층 비트맵 운영 (`LayeredBitmapManager` — Cold / Warm / Hot 분리 갱신)
+
+거의 변하지 않는 기본 권한(`baseline`, Cold 6시간)과 자주 바뀌는 임시 권한(`overlay`, Warm 5분)·세션 상한(`ceiling`, Warm 5분)·긴급 회수(`revocation`, Hot 30초)를 분리하면, **긴급 회수나 임시 권한 변경 시 Cold 비트맵을 전혀 재발급하지 않고** 해당 티어 1개만 패치할 수 있습니다 ([상세 설계 원리](../concepts/auth-gateway-principles.md#35-다계층-비트맵-관리-체계-layeredbitmapmanager--cold--warm--hot-변동성-분리)).
+
+```ts
+import {
+  createLayeredCoordBitmapAspect,
+  createStandardBitmapTiers,
+  LayeredBitmapManager,
+  ScopedDisjointPermissionIndex,
+  type LayeredBitmapBundle,
+} from '@oa-sdk/auth-gateway/coord-index'
+import { createAuthGateway } from '@oa-sdk/auth-gateway/gateway'
+
+const index = new ScopedDisjointPermissionIndex({
+  serviceId: 'docs-platform',
+  schemaVersion: 'docs-v1',
+  surfaces: ['api', 'mcp'],
+  resources: [
+    { resourceType: 'document', actions: ['read', 'write', 'delete', 'export'] },
+    { resourceType: 'tool', actions: ['list', 'call'] },
+  ],
+})
+
+const bitmapManager = new LayeredBitmapManager({
+  index,
+  tiers: createStandardBitmapTiers({
+    baselineTtlMs: 6 * 60 * 60 * 1000, // Cold 6h
+    overlayTtlMs: 5 * 60 * 1000,       // Warm 5m
+    ceilingTtlMs: 5 * 60 * 1000,       // Warm 5m
+    revocationTtlMs: 30_000,           // Hot 30s
+    revocationSecret: process.env.HOT_REVOCATION_SECRET!, // 티어별 독립 서명 키 가능
+  }),
+  defaultSecret: process.env.BITMAP_SECRET!,
+})
+
+// 1. 최초 발급: Cold baseline은 장기 캐시, Warm/Hot은 독립 수명주기로 분리 발급
+let bundle: LayeredBitmapBundle = {
+  subjectId: 'user:alice',
+  org: 'org-acme',
+  layers: {
+    baseline: await bitmapManager.issueTierBitmap({
+      tierId: 'baseline',
+      org: 'org-acme',
+      grants: [
+        { surface: 'api', resourceType: 'document', action: 'read' },
+        { surface: 'api', resourceType: 'document', action: 'write' },
+      ],
+    }),
+    overlay: await bitmapManager.issueTierBitmap({
+      tierId: 'overlay',
+      org: 'org-acme',
+      grants: [{ surface: 'api', resourceType: 'document', action: 'delete' }],
+    }),
+    revocation: await bitmapManager.issueTierBitmap({
+      tierId: 'revocation',
+      org: 'org-acme',
+      grants: [],
+    }),
+  },
+}
+
+// 2. 긴급 회수 발생: Hot revocation 에포크만 범프하고 해당 티어 1개만 재발급 (Cold baseline 무변경!)
+bitmapManager.bumpTierEpoch('revocation')
+bundle = bitmapManager.patchBundleLayer(
+  bundle,
+  'revocation',
+  await bitmapManager.issueTierBitmap({
+    tierId: 'revocation',
+    org: 'org-acme',
+    grants: [{ surface: 'api', resourceType: 'document', action: 'write' }], // 즉시 write 차단
+  }),
+)
+
+// 3. 사전 갱신 검사: 만료 임박/에포크 변경된 티어만 선택 반환 (Cold는 'fresh' 유지)
+const refreshPlan = bitmapManager.planRefresh(bundle)
+// refreshPlan.tiersToRefresh -> 만료 임박한 'revocation'만 포함
+
+// 4. AOP 게이트웨이에 그대로 위빙 (AOP_ORDER.PASS1_MATRIX = 22)
+const layeredAspect = createLayeredCoordBitmapAspect({
+  manager: bitmapManager,
+  resolveBundle: () => bundle,
+  resolveQuery: (jp) => ({
+    org: jp.tenant ?? 'org-acme',
+    surface: 'api',
+    resourceType: 'document',
+    action: jp.input.method === 'POST' ? 'write' : 'read',
+  }),
+})
+```
+
 ---
 
 ## 4. CLI 토큰 발급 · 검증 · 정책 검사 (`oa-authoring auth`)

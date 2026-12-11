@@ -111,6 +111,50 @@ ScopedDisjointPermissionIndex (Scope 샤드 접두사 격리)
 - **이중 키 회전(`previousSecrets`)**: 새 시크릿으로 즉시 발급을 전환하면서 이전 시크릿을 검증 목록에 남겨 무중단 키 회전을 수행합니다.
 - **즉시 무효화(`expectedCacheEpoch`)**: 대규모 정책 변경이나 사고 대응 시 `cacheEpoch`를 1 올리면 기존에 발급된 모든 하위 에포크 비트맵이 TTL 만료 전에도 즉시 거부(`STALE_CACHE_EPOCH`)됩니다.
 
+### 3.5 다계층 비트맵 관리 체계 (`LayeredBitmapManager` — Cold / Warm / Hot 변동성 분리)
+
+단일 비트맵에 "거의 안 바뀌는 기본 역할 권한"과 "초 단위로 바뀌는 긴급 회수·임시 권한"을 함께 구워 넣으면, 1건의 긴급 회수 때마다 전체 사용자의 대용량 비트맵을 재컴파일·재서명·재배포해야 하는 **캐시 무효화 폭풍(Invalidation Storm)**이 발생합니다.
+
+[`LayeredBitmapManager`](../../packages/auth-gateway/src/coord-index.ts)는 비트맵을 **수직 변동성 계층(Cold / Warm / Hot)**과 **수평 도메인 샤드(`serviceId`)**의 2차원 체계로 분리해 업데이트 비용을 최소화합니다.
+
+```mermaid
+flowchart LR
+  subgraph TIERS["독립 수명주기 · 독립 cacheEpoch · 독립 서명 키"]
+    C["Cold: baseline (allow)<br/>TTL 6h · 거의 무변경<br/>org/plan/role 기본 권한"]
+    W1["Warm: overlay (allow)<br/>TTL 5m · 주기 갱신<br/>임시 프로젝트/JIT 위임"]
+    W2["Warm: ceiling (ceiling)<br/>TTL 5m · 상한 제한<br/>세션/에이전트 감쇠 상한"]
+    H["Hot: revocation (deny)<br/>TTL 30s · 즉시 에포크 범프<br/>긴급 회수 · 킬스위치"]
+  end
+
+  C --> OR["Bitwise OR<br/>allowMask"]
+  W1 --> OR
+  OR --> AND["Bitwise AND<br/>cappedAllow"]
+  W2 --> AND
+  AND --> SUB["Bitwise AND-NOT (& ~deny)<br/>effectiveMask (O(1) 캐시)"]
+  H --> SUB
+```
+
+| 표준 티어 (`createStandardBitmapTiers`) | 변동성 | 비트 대수 (`effect`) | 기본 TTL | 필수 여부 | 운영 갱신 방식 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **`baseline`** | **Cold** | `allow` (OR) | 6시간 | 필수 (`401`) | 역할·플랜 변경 시에만 드물게 재발급; 엣지/클라이언트에 장기 캐시 |
+| **`overlay`** | **Warm** | `allow` (OR) | 5분 | 선택 | 임시 프로젝트·JIT 승격 부여 시 `overlay` 1개만 부분 재발급 (`patchBundleLayer`) |
+| **`ceiling`** | **Warm** | `ceiling` (AND) | 5분 | 선택 | 세션·하위 에이전트 상한 축소; `baseline`/`overlay`를 건드리지 않고 비트 AND로 단조 제한 |
+| **`revocation`** | **Hot** | `deny` (AND-NOT) | 30초 | 선택/엄격 시 필수 (`503`) | 사고·즉시 회수 시 `bumpTierEpoch('revocation')`만으로 **Cold 캐시 무효화 없이** 즉시 차단 |
+
+#### 유효 비트마스크 합성 공식
+
+$$
+\text{effective} = \Bigl(\bigl(\bigvee_{t \in \text{allow}} M_t\bigr) \;\land\; \bigl(\bigwedge_{t \in \text{ceiling}} M_t\bigr)\Bigr) \;\land\; \neg\bigl(\bigvee_{t \in \text{deny}} M_t\bigr)
+$$
+
+#### 5대 운영 · 보안 보장
+
+1. **교차 티어 치환 방어 (`#tier=<id>` 도메인 분리)**: 각 티어의 서명 접두사는 `shard:<service>[::<org>]#tier=<tierId>`로 고정되어 HMAC-SHA256에 포함됩니다. 따라서 동일한 시크릿을 쓰더라도 공격자가 유효한 `overlay` 비트맵을 `baseline`이나 `revocation` 슬롯에 끼워 넣는 치환 공격이 `SHARD_SCOPE_MISMATCH`로 즉시 차단됩니다.
+2. **독립 `cacheEpoch` & 독립 키 회전**: `bumpTierEpoch('revocation')`을 호출해도 `baseline`(Cold)과 `overlay`(Warm)의 에포크는 변하지 않으며, 게이트웨이는 `HTTP 401` 응답 본문에 `tierId: "revocation"`을 명시해 클라이언트가 **오직 만료/스테일된 티어 1개만 선택 재발급**하도록 유도합니다.
+3. **사전 선택적 갱신 계획 (`planRefresh`)**: 0-WebCrypto 비용으로 각 티어의 잔여 TTL(`refreshAheadMs`)과 에포크를 동기 검사해 `tiersToRefresh`에 갱신이 필요한 티어 ID만 반환합니다(신선한 Cold `baseline`은 제외).
+4. **유계 O(1) 합성 캐시 (`maxCacheEntries`)**: 검증된 `(서명 + 에포크 + 만료시각)` 지문(Fingerprint)을 키로 합성 결과 `effectiveMask`를 메모이제이션하므로, 티어가 바뀌지 않는 한 반복 요청은 WebCrypto HMAC 호출 0회로 O(1) 판정됩니다.
+5. **원인별 거부 코드 분리 & 엄격 모드 Fail-Closed**: 거부 시 "권한 미부여(`BITMAP_PERMISSION_DENIED`)", "상한 티어 제한(`BITMAP_DENIED_BY_CEILING`)", "Hot 회수 차단(`BITMAP_DENIED_BY_REVOCATION`)", "미선언 좌표(`STRUCTURAL_ZERO`)"를 정확히 구분하며, `revocationRequired: true` 엄격 모드에서 Hot 피드가 누락되면 `HTTP 503 BITMAP_TIER_MISSING`으로 Fail-Closed 차단합니다.
+
 ---
 
 ## 4. 원리 3 — 서명된 Permission Matrix (`./matrix`)

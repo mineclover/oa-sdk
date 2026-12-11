@@ -7,10 +7,13 @@ import {
   DisjointUnionIndex,
   InMemoryResourceLifecycleStore,
   InvalidLifecycleTransitionError,
+  LayeredBitmapManager,
   MatrixPermissionError,
   PermissionMatrixAuthority,
   ScopedDisjointPermissionIndex,
   WeightedIndex,
+  bitMaskAndNot,
+  bitMaskNot,
   buildBitMask,
   canonicalLifecycleResourceKey,
   compileMatrixDenyIndex,
@@ -19,9 +22,11 @@ import {
   createAuthGateway,
   createCoordBitmapAspect,
   createEdgeAuthzGuard,
+  createLayeredCoordBitmapAspect,
   createMatrixPermissionAspect,
   createPartialBinder,
   createPass2LifecycleAspect,
+  createStandardBitmapTiers,
   evaluateLifecyclePass2,
   getJoinPointPrincipal,
   hasBit,
@@ -30,9 +35,11 @@ import {
   popcountBitMask,
   previewMatrixDiff,
   signPermissionMatrix,
+  tieredShardPrefix,
   verifyPermissionMatrix,
   verifyVersionedBitmap,
   type GatewayAspect,
+  type LayeredBitmapBundle,
   type VersionedBitmap,
 } from '../src/index.js'
 
@@ -816,5 +823,300 @@ describe('@oa-sdk/auth-gateway — Standalone Pure Web-Standard AOP, Coordinate 
     expect(AOP_ORDER.EDGE_GUARD).toBe(15)
     expect(AOP_ORDER.PASS1_MATRIX).toBe(22)
     expect(AOP_ORDER.PASS2_INSTANCE).toBe(25)
+  })
+
+  it('7. manages Multi-Tier Layered Bitmaps (Cold baseline + Warm overlay/ceiling + Hot revocation) with independent epochs, partial refresh, substitution defense, and AOP weaving', async () => {
+    // 7a. Bitwise primitives: bitMaskAndNot & bitMaskNot tail masking
+    const a = buildBitMask(10, [0, 2, 5, 9])
+    const b = buildBitMask(10, [2, 9])
+    const diff = bitMaskAndNot(a, b)
+    expect(hasBit(diff, 0)).toBe(true)
+    expect(hasBit(diff, 2)).toBe(false)
+    expect(hasBit(diff, 5)).toBe(true)
+    expect(hasBit(diff, 9)).toBe(false)
+    const inv = bitMaskNot(a, 10)
+    expect(popcountBitMask(inv)).toBe(6) // 10 - 4 = 6, tail bits 10..15 stay 0
+    expect(hasBit(inv, 10)).toBe(false)
+    expect(hasBit(inv, 15)).toBe(false)
+
+    // 7b. 4-tier volatility setup: Cold baseline (6h), Warm overlay (5m), Warm ceiling (5m), Hot revocation (30s)
+    let fakeNow = Date.parse('2026-12-11T00:00:00.000Z')
+    const HOT_SECRET = 'hot-revocation-secret-v1-32-bytes-min!!'
+    const index = new ScopedDisjointPermissionIndex({
+      serviceId: 'layered-svc',
+      schemaVersion: 'layered-v1',
+      surfaces: ['api', 'mcp'],
+      resources: [
+        { resourceType: 'document', actions: ['read', 'write', 'delete', 'export'] },
+        { resourceType: 'tool', actions: ['list', 'call'] },
+      ],
+    })
+
+    const tiers = createStandardBitmapTiers({
+      baselineTtlMs: 6 * 60 * 60 * 1000,
+      overlayTtlMs: 5 * 60 * 1000,
+      ceilingTtlMs: 5 * 60 * 1000,
+      revocationTtlMs: 30_000,
+      revocationSecret: HOT_SECRET,
+    })
+
+    const manager = new LayeredBitmapManager({
+      index,
+      tiers,
+      defaultSecret: BITMAP_SECRET_V1,
+      defaultPreviousSecrets: [BITMAP_SECRET_V2],
+      now: () => fakeNow,
+    })
+
+    // Issue Cold baseline (read + write), Warm overlay (+delete +export), Warm ceiling (read + write + delete — caps export!), Hot revocation (empty initially)
+    const coldBaseline = await manager.issueTierBitmap({
+      tierId: 'baseline',
+      org: 'org-acme',
+      grants: [
+        { surface: 'api', resourceType: 'document', action: 'read' },
+        { surface: 'api', resourceType: 'document', action: 'write' },
+        { surface: 'mcp', resourceType: 'tool', action: 'list' },
+      ],
+    })
+    const warmOverlay = await manager.issueTierBitmap({
+      tierId: 'overlay',
+      org: 'org-acme',
+      grants: [
+        { surface: 'api', resourceType: 'document', action: 'delete' },
+        { surface: 'api', resourceType: 'document', action: 'export' },
+      ],
+    })
+    const warmCeiling = await manager.issueTierBitmap({
+      tierId: 'ceiling',
+      org: 'org-acme',
+      grants: [
+        { surface: 'api', resourceType: 'document', action: 'read' },
+        { surface: 'api', resourceType: 'document', action: 'write' },
+        { surface: 'api', resourceType: 'document', action: 'delete' },
+        { surface: 'mcp', resourceType: 'tool', action: 'list' },
+      ],
+    })
+    const hotRevocationEmpty = await manager.issueTierBitmap({
+      tierId: 'revocation',
+      org: 'org-acme',
+      grants: [],
+    })
+
+    expect(coldBaseline.prefix).toBe(tieredShardPrefix(index.shardPrefix('org-acme'), 'baseline'))
+    expect(hotRevocationEmpty.prefix).toBe(
+      tieredShardPrefix(index.shardPrefix('org-acme'), 'revocation'),
+    )
+
+    let bundle: LayeredBitmapBundle = {
+      subjectId: 'user:alice',
+      org: 'org-acme',
+      layers: {
+        baseline: coldBaseline,
+        overlay: warmOverlay,
+        ceiling: warmCeiling,
+        revocation: hotRevocationEmpty,
+      },
+    }
+
+    // First check misses cache; second check hits bounded O(1) verified-composition cache
+    const read1 = await manager.checkLayeredPermission({
+      bundle,
+      query: { surface: 'api', resourceType: 'document', action: 'read' },
+    })
+    expect(read1.allowed && read1.fromCache === false).toBe(true)
+
+    const del1 = await manager.checkLayeredPermission({
+      bundle,
+      query: { surface: 'api', resourceType: 'document', action: 'delete' },
+    })
+    expect(del1.allowed && del1.fromCache === true).toBe(true)
+
+    // Export was granted by overlay, NOT in ceiling -> exact causal code BITMAP_DENIED_BY_CEILING
+    const exportRes = await manager.checkLayeredPermission({
+      bundle,
+      query: { surface: 'api', resourceType: 'document', action: 'export' },
+    })
+    expect(exportRes.allowed === false && exportRes.code === 'BITMAP_DENIED_BY_CEILING').toBe(true)
+
+    // Tool call not granted by baseline or overlay -> BITMAP_PERMISSION_DENIED
+    const toolCallRes = await manager.checkLayeredPermission({
+      bundle,
+      query: { surface: 'mcp', resourceType: 'tool', action: 'call' },
+    })
+    expect(toolCallRes.allowed === false && toolCallRes.code === 'BITMAP_PERMISSION_DENIED').toBe(
+      true,
+    )
+
+    // Undeclared operation -> STRUCTURAL_ZERO
+    const szRes = await manager.checkLayeredPermission({
+      bundle,
+      query: { surface: 'api', resourceType: 'document', action: 'call' },
+    })
+    expect(szRes.allowed === false && szRes.code === 'STRUCTURAL_ZERO').toBe(true)
+
+    // 7c. Cross-tier substitution attack blocked: replaying valid overlay bitmap in baseline slot
+    const substitutedBundle = manager.patchBundleLayer(bundle, 'baseline', warmOverlay)
+    const subRes = await manager.checkLayeredPermission({
+      bundle: substitutedBundle,
+      query: { surface: 'api', resourceType: 'document', action: 'delete' },
+    })
+    expect(subRes.allowed === false && subRes.code === 'SHARD_SCOPE_MISMATCH').toBe(true)
+
+    // 7d. Proactive selective refresh planning: advance clock 25s (Hot revocation expires in 5s <= 6s lead window; Cold baseline has 5h59m left!)
+    fakeNow += 25_000
+    const planAt25s = manager.planRefresh(bundle)
+    expect(planAt25s.healthy).toBe(true)
+    expect(planAt25s.needsRefresh).toBe(true)
+    expect(planAt25s.tiersToRefresh).toEqual(['revocation']) // ONLY hot revocation needs refresh!
+    expect(planAt25s.statuses.find((s) => s.tierId === 'baseline')?.state).toBe('fresh')
+
+    // 7e. Instant Hot Kill-Switch WITHOUT touching Cold baseline or Warm overlay!
+    const nextHotEpoch = manager.bumpTierEpoch('revocation')
+    expect(nextHotEpoch).toBe(2)
+    expect(manager.getTierEpoch('baseline')).toBe(1) // Cold epoch untouched!
+    expect(manager.getTierEpoch('overlay')).toBe(1)
+
+    // Stale hot revocation rejected with 401 BITMAP_TIER_STALE_EPOCH (tierId = 'revocation')
+    const staleHotRes = await manager.checkLayeredPermission({
+      bundle,
+      query: { surface: 'api', resourceType: 'document', action: 'write' },
+    })
+    expect(
+      staleHotRes.allowed === false &&
+        staleHotRes.code === 'BITMAP_TIER_STALE_EPOCH' &&
+        staleHotRes.tierId === 'revocation' &&
+        staleHotRes.httpStatus === 401,
+    ).toBe(true)
+
+    // Re-issue ONLY hot revocation (denying document.write) & patch bundle — Cold baseline reused as-is!
+    const hotRevokeWrite = await manager.issueTierBitmap({
+      tierId: 'revocation',
+      org: 'org-acme',
+      grants: [{ surface: 'api', resourceType: 'document', action: 'write' }],
+    })
+    bundle = manager.patchBundleLayer(bundle, 'revocation', hotRevokeWrite)
+
+    const writeBlocked = await manager.checkLayeredPermission({
+      bundle,
+      query: { surface: 'api', resourceType: 'document', action: 'write' },
+    })
+    expect(
+      writeBlocked.allowed === false && writeBlocked.code === 'BITMAP_DENIED_BY_REVOCATION',
+    ).toBe(true)
+
+    // Meanwhile document.read from untouched Cold baseline STILL succeeds!
+    const readStillOk = await manager.checkLayeredPermission({
+      bundle,
+      query: { surface: 'api', resourceType: 'document', action: 'read' },
+    })
+    expect(readStillOk.allowed).toBe(true)
+
+    // 7f. Strict mode (revocationRequired: true): missing Hot revocation feed fails closed with HTTP 503
+    const strictManager = new LayeredBitmapManager({
+      index,
+      tiers: createStandardBitmapTiers({ revocationRequired: true }),
+      defaultSecret: BITMAP_SECRET_V1,
+      now: () => fakeNow,
+    })
+    const bundleWithoutHot = strictManager.patchBundleLayer(bundle, 'revocation', undefined)
+    const missingHot = await strictManager.checkLayeredPermission({
+      bundle: bundleWithoutHot,
+      query: { surface: 'api', resourceType: 'document', action: 'read' },
+    })
+    expect(
+      missingHot.allowed === false &&
+        missingHot.code === 'BITMAP_TIER_MISSING' &&
+        missingHot.tierId === 'revocation' &&
+        missingHot.httpStatus === 503,
+    ).toBe(true)
+
+    // 7g. End-to-end createAuthGateway weaving with createLayeredCoordBitmapAspect + #20 Observation Plane
+    const engine = createAuthEngine({
+      signingKeys: { k1: 'layered-gateway-secret-32-bytes-minimum!' },
+      now: () => fakeNow,
+    })
+    const aliceToken = await engine.issueToken({
+      sub: 'user:alice',
+      roles: ['editor'],
+      scopes: ['studio:read', 'studio:execute'],
+      surfaces: ['studio'],
+      ttlSec: 600,
+    })
+    const obsPlane = new AuthzObservationPlane()
+    let activeBundle = bundle
+
+    const gw = createAuthGateway({
+      engine,
+      now: () => fakeNow,
+      observationPlane: obsPlane,
+      aspects: [
+        createLayeredCoordBitmapAspect({
+          manager,
+          now: () => fakeNow,
+          resolveBundle: () => activeBundle,
+          resolveQuery: (jp) => ({
+            org: 'org-acme',
+            surface: 'api',
+            resourceType: 'document',
+            action: jp.input.method === 'POST' ? 'write' : 'read',
+          }),
+        }),
+      ],
+      routes: [
+        {
+          id: 'docs',
+          pathPrefix: '/docs',
+          surface: 'studio',
+          handler: () =>
+            new Response(JSON.stringify({ ok: true }), {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            }),
+        },
+      ],
+    })
+
+    // GET /docs (read) -> 200 OK
+    const rOk = await gw.fetch(
+      new Request('https://gw.local/docs', { headers: { authorization: `Bearer ${aliceToken}` } }),
+    )
+    expect(rOk.status).toBe(200)
+
+    // POST /docs (write revoked by hot tier) -> 403 BITMAP_DENIED_BY_REVOCATION
+    const rRevoked = await gw.fetch(
+      new Request('https://gw.local/docs', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${aliceToken}` },
+      }),
+    )
+    expect(rRevoked.status).toBe(403)
+    expect(((await rRevoked.json()) as { error: string }).error).toBe('BITMAP_DENIED_BY_REVOCATION')
+
+    // Bump hot epoch -> gateway responds 401 with tierId='revocation' so client refreshes ONLY hot tier
+    manager.bumpTierEpoch('revocation')
+    const rStale = await gw.fetch(
+      new Request('https://gw.local/docs', { headers: { authorization: `Bearer ${aliceToken}` } }),
+    )
+    expect(rStale.status).toBe(401)
+    const staleBody = (await rStale.json()) as { error: string; tierId?: string }
+    expect(staleBody.error).toBe('BITMAP_TIER_STALE_EPOCH')
+    expect(staleBody.tierId).toBe('revocation')
+
+    // Refresh ONLY hot revocation -> 200 OK immediately while Cold baseline stayed untouched
+    activeBundle = manager.patchBundleLayer(
+      activeBundle,
+      'revocation',
+      await manager.issueTierBitmap({ tierId: 'revocation', org: 'org-acme', grants: [] }),
+    )
+    const rRecovered = await gw.fetch(
+      new Request('https://gw.local/docs', { headers: { authorization: `Bearer ${aliceToken}` } }),
+    )
+    expect(rRecovered.status).toBe(200)
+
+    // #20 Structural-Zero audit: 0 ReBAC leaks across all 4 gateway requests
+    const audit = obsPlane.detectStructuralZeroLeaks()
+    expect(audit.healthy).toBe(true)
+    expect(audit.leakCount).toBe(0)
+    expect(audit.totalObserved).toBe(4)
   })
 })

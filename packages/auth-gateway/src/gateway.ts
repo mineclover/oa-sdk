@@ -623,6 +623,7 @@ export function createAuthGateway(options: CreateAuthGatewayOptions): AuthGatewa
               error: err.code,
               detail: err.message,
               passLayer: 'pass1_bitmap',
+              ...(err.tierId ? { tierId: err.tierId } : {}),
               routeId: route.id,
             },
             err.httpStatus,
