@@ -20,32 +20,37 @@ import {
   authorizeCliInvocation,
   authorizeMcpJsonRpcRequest,
   buildAuthEngineFromPolicy,
-  createAuthenticatedCliHttpHandler,
-  createAuthenticatedFilesystem,
-  createAuthenticatedFilesystemHttpHandler,
   createAuthEngine,
   createAuthGateway,
   createAuthGatewayNodeServer,
   createGatewayHttpProxyHandler,
-  createSpecVaultHttpHandler,
-  createSpecVaultNodeServer,
-  executeAuthenticatedCliJsonTransport,
-  executeStdioMcpTool,
-  executeStreamableHttpMcpTool,
   extractCredentialFromHeaders,
   filterAuthorizedMcpTools,
-  initSpecVault,
   inspectSignedAuthToken,
   issueSignedAuthToken,
-  LocalSpecVaultStore,
   validateAuthPolicySpec,
   verifySignedAuthToken,
-} from '../src/index.js'
+} from '@oa-sdk/auth-gateway'
+import {
+  createAuthenticatedCliHttpHandler,
+  executeAuthenticatedCliJsonTransport,
+} from '../src/auth/cli.js'
+import {
+  createAuthenticatedFilesystem,
+  createAuthenticatedFilesystemHttpHandler,
+} from '../src/auth/filesystem.js'
+import { executeStdioMcpTool, executeStreamableHttpMcpTool } from '../src/transports.js'
+import {
+  createSpecVaultHttpHandler,
+  createSpecVaultNodeServer,
+  initSpecVault,
+  LocalSpecVaultStore,
+} from '../src/vault/index.js'
 
 const PKG_ROOT = resolve(import.meta.dirname, '..')
 const REPO_ROOT = resolve(PKG_ROOT, '../..')
 const CLI_DIST = join(PKG_ROOT, 'dist/cli/index.js')
-const AUTH_EDGE_JS = join(PKG_ROOT, 'dist/auth-edge/edge.js')
+const AUTH_EDGE_JS = join(REPO_ROOT, 'packages/auth-gateway/dist/edge/index.js')
 const RUST_BIN = join(REPO_ROOT, 'crates/spec-vault-rs/target/debug/spec-vault')
 
 const tempRoots: string[] = []
@@ -93,8 +98,8 @@ afterEach(async () => {
   }
 })
 
-describe('@oa-sdk/authoring-kit/auth — Universal Multi-Surface Auth & Composable Gateway', () => {
-  it('1. guarantees pure Web-Standard dist/auth-edge/edge.js bundle (zero node:*, zero Buffer)', () => {
+describe('Universal Multi-Surface Auth & Authoring-Kit FS/CLI/Vault Integration', () => {
+  it('1. guarantees pure Web-Standard @oa-sdk/auth-gateway/edge bundle (zero node:*, zero Buffer)', () => {
     expect(existsSync(AUTH_EDGE_JS)).toBe(true)
     const bundle = readFileSync(AUTH_EDGE_JS, 'utf8')
     expect(bundle).not.toMatch(/from\s+["']node:/)

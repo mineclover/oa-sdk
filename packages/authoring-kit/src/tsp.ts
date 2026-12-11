@@ -4,7 +4,7 @@
  */
 
 import { z } from 'zod'
-import { AUTH_POLICY_FORMAT } from './auth/core.js'
+import { AUTH_POLICY_FORMAT } from '@oa-sdk/auth-gateway/auth'
 import { AUTHORING_GUIDE_FORMAT } from './guide.js'
 import { PROCEDURE_BLUEPRINT_FORMAT } from './blueprint.js'
 import { PROMPT_PACK_FORMAT } from './prompt-pack.js'

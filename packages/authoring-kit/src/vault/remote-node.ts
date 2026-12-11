@@ -1,5 +1,5 @@
 import { createServer, type Server } from 'node:http'
-import type { AuthEngine } from '../auth/core.js'
+import type { AuthEngine } from '@oa-sdk/auth-gateway/auth'
 import { createSpecVaultHttpHandler } from './remote.js'
 import type { SpecVaultStore } from './types.js'
 

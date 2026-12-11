@@ -5,7 +5,7 @@ import {
   type AuthVaultOperation,
   attachCredentialToHeaders,
   extractCredentialFromHeaders,
-} from '../auth/core.js'
+} from '@oa-sdk/auth-gateway/auth'
 import {
   type Blake3Seal,
   SPEC_VAULT_SYNC_PROTOCOL,

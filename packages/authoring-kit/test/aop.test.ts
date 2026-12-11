@@ -19,7 +19,7 @@ import {
   weaveFetchHandler,
   weaveFunction,
   weaveObject,
-} from '../src/aop/index.js'
+} from '@oa-sdk/auth-gateway/aop'
 import {
   type AuthAopAuditRecord,
   AuthError,
@@ -27,17 +27,17 @@ import {
   createAuthAuditAspect,
   createAuthEngine,
   createAuthGateway,
-  createAuthenticatedFilesystem,
   createMcpAuthAspect,
   decodeBase64Url,
-  executeAuthenticatedCliJsonTransport,
   getJoinPointAttenuatedToken,
   getJoinPointPrincipal,
   issueSignedAuthToken,
   verifySignedAuthToken,
   weaveMcpToolHandler,
   type GatewayAspect,
-} from '../src/auth/index.js'
+} from '@oa-sdk/auth-gateway'
+import { executeAuthenticatedCliJsonTransport } from '../src/auth/cli.js'
+import { createAuthenticatedFilesystem } from '../src/auth/filesystem.js'
 
 const tempDirs: string[] = []
 function makeTempDir(prefix: string): string {
@@ -56,9 +56,9 @@ afterEach(() => {
   }
 })
 
-describe('@oa-sdk/authoring-kit/aop — Pure Web-Standard AOP Kernel & Cross-Cutting Composition', () => {
-  it('1. verifies built dist/aop/index.js is pure Web Standard (zero node:* imports, zero Buffer)', () => {
-    const aopBundlePath = resolve(process.cwd(), 'dist/aop/index.js')
+describe('AOP Kernel & Authoring-Kit FS/CLI Weaving (@oa-sdk/auth-gateway + authoring-kit)', () => {
+  it('1. verifies built @oa-sdk/auth-gateway/aop bundle is pure Web Standard (zero node:* imports, zero Buffer)', () => {
+    const aopBundlePath = resolve(process.cwd(), '../auth-gateway/dist/aop/index.js')
     expect(existsSync(aopBundlePath)).toBe(true)
     const content = readFileSync(aopBundlePath, 'utf8')
     expect(content).not.toMatch(/from\s+["']node:/)

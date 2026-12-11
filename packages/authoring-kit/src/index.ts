@@ -106,7 +106,10 @@ export {
   type TwoAxisConformanceReport,
 } from './transports.js'
 
-export * from './auth/index.js'
+export * from './auth/filesystem.js'
+export * from './auth/cli.js'
+// [COMPAT:AUTH-GATEWAY] Delete this line when dropping legacy `@oa-sdk/auth-gateway` root re-exports
+export * from './compat/auth-gateway/full.js'
 
 export {
   type AuthoringMessage,

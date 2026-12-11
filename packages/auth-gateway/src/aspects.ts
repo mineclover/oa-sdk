@@ -1,5 +1,5 @@
 /**
- * Pure Web-Standard Security & Auth Aspects built on `@oa-sdk/authoring-kit/aop`.
+ * Pure Web-Standard Security & Auth Aspects built on `@oa-sdk/auth-gateway/aop`.
  *
  * Turns authentication, authorization, monotonic capability attenuation, MCP JSON-RPC
  * credential stripping, and redacted BLAKE3 security auditing into first-class, reusable

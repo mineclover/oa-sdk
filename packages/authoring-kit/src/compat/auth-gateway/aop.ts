@@ -1,6 +1,10 @@
 /**
- * Backward-compatible re-export shim from canonical standalone `@oa-sdk/auth-gateway/aop`.
- * Explicit named exports preserve strict API-index surface contracts.
+ * [COMPAT:AUTH-GATEWAY]
+ * @deprecated Import directly from `@oa-sdk/auth-gateway/aop`.
+ *
+ * Quarantined backward-compatibility shim for `@oa-sdk/authoring-kit/aop`.
+ * Explicit named re-exports satisfy `scripts/lib/api-index.ts` (no dependency wildcard exports).
+ * See `src/compat/auth-gateway/README.md` for the 5-step removal checklist.
  */
 export {
   AOP_ORDER,

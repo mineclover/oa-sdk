@@ -67,8 +67,6 @@ import {
 import {
   AuthSurfaceKindZodSchema,
   AuthWorkspacePolicyLevelZodSchema,
-  createAuthenticatedFilesystem,
-  createAuthEngineFromCliFlags,
   DEFAULT_AUTH_ENV_VAR,
   extractCredentialFromEnv,
   inspectSignedAuthToken,
@@ -76,7 +74,9 @@ import {
   validateAuthPolicySpec,
   type AuthSurfaceKind,
   type AuthWorkspacePolicyLevel,
-} from '../auth/index.js'
+} from '@oa-sdk/auth-gateway/auth'
+import { createAuthEngineFromCliFlags } from '@oa-sdk/auth-gateway/node'
+import { createAuthenticatedFilesystem } from '../auth/filesystem.js'
 
 function getArgValue(args: readonly string[], flag: string): string | undefined {
   const idx = args.indexOf(flag)

@@ -25,7 +25,7 @@ import {
   attachCredentialToHeaders,
   attachCredentialToJsonRpcParams,
   DEFAULT_AUTH_ENV_VAR,
-} from './auth/core.js'
+} from '@oa-sdk/auth-gateway/auth'
 
 const JsonPayloadZodSchema = z.unknown()
 const JsonRpcMessageZodSchema = z.record(z.string(), z.unknown())

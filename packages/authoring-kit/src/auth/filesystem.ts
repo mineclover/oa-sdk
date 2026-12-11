@@ -31,7 +31,7 @@ import {
   AopTimeoutError,
   composeAspects,
   createAspectWeaver,
-} from '../aop/index.js'
+} from '@oa-sdk/auth-gateway/aop'
 import {
   scanWorkspace,
   verifyWorkspaceAgainstManifest,
@@ -42,7 +42,6 @@ import {
   type WorkspaceVerifyReport,
 } from '../scanner.js'
 import { assertSafeArtifactIsolationPath } from '../transports.js'
-import { getJoinPointPrincipal, setJoinPointPrincipal } from './aspects.js'
 import {
   type AuthCredential,
   type AuthEngine,
@@ -51,8 +50,10 @@ import {
   type AuthPrincipal,
   type AuthWorkspacePolicyLevel,
   extractCredentialFromHeaders,
-} from './core.js'
-import type { GatewayDispatchContext, GatewayRouteHandler } from './gateway.js'
+  getJoinPointPrincipal,
+  setJoinPointPrincipal,
+} from '@oa-sdk/auth-gateway/auth'
+import type { GatewayDispatchContext, GatewayRouteHandler } from '@oa-sdk/auth-gateway/gateway'
 
 const Utf8TextZodSchema = z.string()
 const FsWriteBodyZodSchema = z.object({

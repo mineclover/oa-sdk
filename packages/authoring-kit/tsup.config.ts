@@ -29,15 +29,17 @@ export default defineConfig([
     outDir: 'dist/vault-edge',
     noExternal: ['@oa-sdk/auth-gateway'],
   },
+  // [COMPAT:AUTH-GATEWAY] Delete this block when dropping `@oa-sdk/authoring-kit/auth-edge`
   {
-    entry: { edge: 'src/auth/edge.ts' },
+    entry: { edge: 'src/compat/auth-gateway/edge.ts' },
     format: ['esm'],
     dts: true,
     outDir: 'dist/auth-edge',
     noExternal: ['@oa-sdk/auth-gateway'],
   },
+  // [COMPAT:AUTH-GATEWAY] Delete this block when dropping `@oa-sdk/authoring-kit/aop`
   {
-    entry: { index: 'src/aop/index.ts' },
+    entry: { index: 'src/compat/auth-gateway/aop.ts' },
     format: ['esm'],
     dts: true,
     outDir: 'dist/aop',

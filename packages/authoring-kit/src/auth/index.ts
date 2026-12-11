@@ -1,11 +1,12 @@
 /**
- * Full `@oa-sdk/authoring-kit/auth` entrypoint:
- *   - Edge-safe Core Engine, Signed Capability Tokens (`oa1.*`), MCP Auth Guard, Composable Gateway
- *   - Node Filesystem ACL Facade + HTTP Handler
- *   - Node CLI Subprocess Auth Guard, Policy File Loader, Env Engine Builder + HTTP Handler
- *   - Node HTTP Server Host for `createAuthGateway`
+ * `@oa-sdk/authoring-kit/auth` entrypoint:
+ *   - Canonical workspace-specific adapters (Authoring-Kit owned):
+ *     - Node Filesystem ACL Facade + HTTP Handler (`./filesystem.js`)
+ *     - Node CLI Transport Auth Guard + HTTP Handler (`./cli.js`)
+ *   - Deprecated backward-compatibility re-export of `@oa-sdk/auth-gateway` (isolated under
+ *     `../compat/auth-gateway/` — see its README.md for 1-step removal).
  */
-export * from './edge.js'
 export * from './filesystem.js'
 export * from './cli.js'
-export * from './gateway-node.js'
+// [COMPAT:AUTH-GATEWAY] Delete this line when dropping legacy `@oa-sdk/authoring-kit/auth` re-exports
+export * from '../compat/auth-gateway/full.js'

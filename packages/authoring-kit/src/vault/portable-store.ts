@@ -5,7 +5,7 @@ import {
   buildAuthEngineFromPolicy,
   createAuthEngine,
   extractCredentialFromHeaders,
-} from '../auth/core.js'
+} from '@oa-sdk/auth-gateway/auth'
 import type { AuthoringSpecIr } from '../compiler/ir.js'
 import { assertSafeVaultRelPath } from './canonical.js'
 import { createSpecVaultHttpHandler } from './remote.js'

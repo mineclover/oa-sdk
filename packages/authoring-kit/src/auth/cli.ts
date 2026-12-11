@@ -1,7 +1,6 @@
 /**
  * Authoring-Kit CLI Transport Auth Guard & Mountable HTTP CLI Handler.
- * Re-exports policy loader, env engine builder, and invocation authorizer from
- * canonical `@oa-sdk/auth-gateway/node`.
+ * Depends directly on canonical `@oa-sdk/auth-gateway/{aop,auth,gateway,node}` (zero compat dependency).
  */
 
 import { z } from 'zod'
@@ -12,43 +11,27 @@ import {
   AopTimeoutError,
   composeAspects,
   createAspectWeaver,
-} from '../aop/index.js'
-import {
-  authorizeCliInvocation,
-  createAuthEngineFromCliFlags,
-  loadAuthPolicyFile,
-  type AuthorizeCliInvocationInput,
-  type CreateAuthEngineFromCliFlagsOptions,
-} from '@oa-sdk/auth-gateway/node'
-import {
-  type CliJsonTransportResult,
-  type CliTransportBinaryId,
-  executeCliJsonTransport,
-} from '../transports.js'
-import {
-  createAttenuationAspect,
-  getJoinPointAttenuatedToken,
-  getJoinPointPrincipal,
-  setJoinPointPrincipal,
-} from './aspects.js'
+} from '@oa-sdk/auth-gateway/aop'
 import {
   type AuthCredential,
   type AuthEngine,
   AuthError,
   type AuthPrincipal,
   attachCredentialToEnv,
+  createAttenuationAspect,
   DEFAULT_AUTH_ENV_VAR,
   extractCredentialFromHeaders,
-} from './core.js'
-import type { GatewayDispatchContext, GatewayRouteHandler } from './gateway.js'
-
-export {
-  authorizeCliInvocation,
-  createAuthEngineFromCliFlags,
-  loadAuthPolicyFile,
-  type AuthorizeCliInvocationInput,
-  type CreateAuthEngineFromCliFlagsOptions,
-}
+  getJoinPointAttenuatedToken,
+  getJoinPointPrincipal,
+  setJoinPointPrincipal,
+} from '@oa-sdk/auth-gateway/auth'
+import type { GatewayDispatchContext, GatewayRouteHandler } from '@oa-sdk/auth-gateway/gateway'
+import { authorizeCliInvocation } from '@oa-sdk/auth-gateway/node'
+import {
+  type CliJsonTransportResult,
+  type CliTransportBinaryId,
+  executeCliJsonTransport,
+} from '../transports.js'
 
 const CliHttpExecBodyZodSchema = z.object({
   binary: z.string().min(1),
