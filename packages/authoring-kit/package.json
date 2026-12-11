@@ -80,7 +80,7 @@
     }
   },
   "scripts": {
-    "build": "rm -rf dist && tsup src/index.ts src/guide.ts src/hash-spec-v1.ts src/pins.ts src/transports.ts src/prompt-pack.ts src/blueprint.ts src/routing.ts src/tsp.ts src/compiler/index.ts src/scanner.ts src/vault/index.ts src/auth/index.ts src/cli/index.ts --format esm --dts && tsup src/vault/edge.ts --format esm --dts --out-dir dist/vault-edge && tsup src/auth/edge.ts --format esm --dts --out-dir dist/auth-edge && tsup src/aop/index.ts --format esm --dts --out-dir dist/aop",
+    "build": "rm -rf dist && tsup --config tsup.config.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:ci": "vitest run --maxWorkers 1 --no-file-parallelism",
@@ -89,6 +89,7 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
+    "@oa-sdk/auth-gateway": "workspace:*",
     "@oa-sdk/codegen": "workspace:*",
     "zod": "^4.6.7"
   },

@@ -4,6 +4,7 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - 'packages/auth-gateway/**'
       - 'packages/authoring-kit/**'
       - 'crates/spec-vault-rs/**'
       - 'examples/authoring-oa-sdk/**'

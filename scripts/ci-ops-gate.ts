@@ -4,7 +4,7 @@
  *
  * Runs all operational verification layers sequentially, prints a tabular summary,
  * and fails closed (immediate non-zero exit) on the first failed gate:
- *   A. L1 TS (`@oa-sdk/authoring-kit`): build + tsp:check + typecheck + test
+ *   A. L1 TS (`@oa-sdk/auth-gateway` + `@oa-sdk/authoring-kit`): build + tsp:check + typecheck + test
  *   B. L1 Rust (`crates/spec-vault-rs`): cargo test
  *   C. 4 Domain Workspaces (`spec-ops`, `evidence-flow-graph`, `character-bible`, `agent-catalog`):
  *      tsp inspect/check (for .tsp domains), guide check, blueprint validate (for blueprint domains),
@@ -769,9 +769,39 @@ async function main(): Promise<void> {
   const platformCliPath = resolveSpecPlatformCliPath()
   const allGates: GateDefinition[] = []
 
-  // Phase A: L1 TS (`@oa-sdk/authoring-kit`)
+  // Phase A: L1 TS (`@oa-sdk/auth-gateway` + `@oa-sdk/authoring-kit`)
   if (allowedPhases.has('l1-ts')) {
     allGates.push(
+      {
+        id: 'A0.build',
+        phase: 'l1-ts',
+        label: '@oa-sdk/auth-gateway build',
+        run: async () => {
+          const res = await execCommand('pnpm', ['--filter', '@oa-sdk/auth-gateway', 'build'])
+          assertZeroExit(res, '@oa-sdk/auth-gateway build')
+          return '10 entrypoints (8 pure edge + root + node) built'
+        },
+      },
+      {
+        id: 'A0.typecheck',
+        phase: 'l1-ts',
+        label: '@oa-sdk/auth-gateway typecheck',
+        run: async () => {
+          const res = await execCommand('pnpm', ['--filter', '@oa-sdk/auth-gateway', 'typecheck'])
+          assertZeroExit(res, '@oa-sdk/auth-gateway typecheck')
+          return 'tsc --noEmit OK'
+        },
+      },
+      {
+        id: 'A0.test',
+        phase: 'l1-ts',
+        label: '@oa-sdk/auth-gateway test',
+        run: async () => {
+          const res = await execCommand('pnpm', ['--filter', '@oa-sdk/auth-gateway', 'test'])
+          assertZeroExit(res, '@oa-sdk/auth-gateway test')
+          return summarizeVitestOutput(res.stdout)
+        },
+      },
       {
         id: 'A1',
         phase: 'l1-ts',
