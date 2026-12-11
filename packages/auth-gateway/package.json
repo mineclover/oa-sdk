@@ -1,0 +1,69 @@
+{
+  "name": "@oa-sdk/auth-gateway",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Standalone Pure Web-Standard AOP Composition Kernel, Multi-Surface Auth Engine, qa-sdk Coordinate/Bitmap & Signed Matrix Permission Aspects, 2-Pass Lifecycle FSM, Edge Guard, and Composable Gateway",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    },
+    "./aop": {
+      "import": "./dist/aop/index.js",
+      "types": "./dist/aop/index.d.ts"
+    },
+    "./coord-index": {
+      "import": "./dist/coord-index/index.js",
+      "types": "./dist/coord-index/index.d.ts"
+    },
+    "./matrix": {
+      "import": "./dist/matrix/index.js",
+      "types": "./dist/matrix/index.d.ts"
+    },
+    "./fsm": {
+      "import": "./dist/fsm/index.js",
+      "types": "./dist/fsm/index.d.ts"
+    },
+    "./edge-guard": {
+      "import": "./dist/edge-guard/index.js",
+      "types": "./dist/edge-guard/index.d.ts"
+    },
+    "./auth": {
+      "import": "./dist/auth/index.js",
+      "types": "./dist/auth/index.d.ts"
+    },
+    "./gateway": {
+      "import": "./dist/gateway/index.js",
+      "types": "./dist/gateway/index.d.ts"
+    },
+    "./edge": {
+      "import": "./dist/edge/index.js",
+      "types": "./dist/edge/index.d.ts"
+    },
+    "./node": {
+      "import": "./dist/node/index.js",
+      "types": "./dist/node/index.d.ts"
+    }
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsup src/index.ts --format esm --dts && tsup src/node.ts --format esm --dts --out-dir dist/node && mv dist/node/node.js dist/node/index.js && mv dist/node/node.d.ts dist/node/index.d.ts && tsup src/aop.ts --format esm --dts --out-dir dist/aop && mv dist/aop/aop.js dist/aop/index.js && mv dist/aop/aop.d.ts dist/aop/index.d.ts && tsup src/coord-index.ts --format esm --dts --out-dir dist/coord-index && mv dist/coord-index/coord-index.js dist/coord-index/index.js && mv dist/coord-index/coord-index.d.ts dist/coord-index/index.d.ts && tsup src/matrix.ts --format esm --dts --out-dir dist/matrix && mv dist/matrix/matrix.js dist/matrix/index.js && mv dist/matrix/matrix.d.ts dist/matrix/index.d.ts && tsup src/fsm.ts --format esm --dts --out-dir dist/fsm && mv dist/fsm/fsm.js dist/fsm/index.js && mv dist/fsm/fsm.d.ts dist/fsm/index.d.ts && tsup src/edge-guard.ts --format esm --dts --out-dir dist/edge-guard && mv dist/edge-guard/edge-guard.js dist/edge-guard/index.js && mv dist/edge-guard/edge-guard.d.ts dist/edge-guard/index.d.ts && tsup src/auth-entry.ts --format esm --dts --out-dir dist/auth && mv dist/auth/auth-entry.js dist/auth/index.js && mv dist/auth/auth-entry.d.ts dist/auth/index.d.ts && tsup src/gateway-entry.ts --format esm --dts --out-dir dist/gateway && mv dist/gateway/gateway-entry.js dist/gateway/index.js && mv dist/gateway/gateway-entry.d.ts dist/gateway/index.d.ts && tsup src/edge.ts --format esm --dts --out-dir dist/edge && mv dist/edge/edge.js dist/edge/index.js && mv dist/edge/edge.d.ts dist/edge/index.d.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:ci": "vitest run --maxWorkers 1 --no-file-parallelism",
+    "clean": "rm -rf dist"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "tsup": "^9.0.0",
+    "typescript": "6.0.3",
+    "vitest": "^5.1.1"
+  }
+}
