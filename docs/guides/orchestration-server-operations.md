@@ -5,6 +5,7 @@ Studio 오케스트레이션 서버, Spec Vault 원격 동기화 서버(TypeScri
 - 시스템 구조 · 의존성 경계: [오케스트레이션 시스템 아키텍처](./orchestration-architecture.md)
 - 에이전트 실행 · HITL · DAG 운영: [오케스트레이션 에이전트 운영 가이드](./orchestration-agent-operations.md)
 - Mastra + ACP v2 + MCP + `md-meta` 개념 정본: [Mastra + ACP v2 + MCP + `md-meta` 개념 정본](./orchestration-mastra-acp-md-meta.md)
+- 범용 멀티서피스 인증 & 조합형 게이트웨이: [범용 멀티서피스 인증 & 조합형 게이트웨이 가이드](./orchestration-auth-and-gateway.md)
 - Spec Vault 프로토콜 상세: [Spec Vault & Workspace Scanner](./spec-vault-vcs.md) · [Rust Data-Plane (`spec-vault-rs`)](../../crates/spec-vault-rs/README.md)
 
 ---
@@ -53,7 +54,8 @@ cargo build --manifest-path ../../../crates/spec-vault-rs/Cargo.toml
 | **Studio 오케스트레이션 서버** | Mastra 워크플로·DAG 실행, AI SDK v7 `UIMessageStream` SSE, HITL 승인 UI/API, 핀 검증, Meeting SSE 프록시, 영속 SQLite 재기동 복구 | `127.0.0.1:8788` (`--host`, `--port`, `--storage-path`, `--vault-dir`) | **`8788`** | `cd examples/authoring-oa-sdk/spec-ops-agent-evals && pnpm run studio:serve -- --port 8788 --storage-path .studio/studio.db --vault-dir ../agent-catalog` |
 | **Spec Vault HTTP 서버 (TS)** | `.spec-vault` 원격 동기화 서버(`spec-vault-sync/v1`, CAS Ref + BLAKE3 블롭) | `127.0.0.1:8788` (`--host`, `--port`, `--auth-env`) | **`8789`** | `node packages/authoring-kit/dist/cli/index.js vault serve --vault-dir <dir>/.spec-vault --host 127.0.0.1 --port 8789 --auth-env VAULT_TOKEN` |
 | **Spec Vault HTTP 서버 (Rust 대안)** | 고동시성 `axum` 무잠금 블롭 서버 (TS와 100% 프로토콜 호환) | `127.0.0.1:8788` | **`8789`** (TS 대체) | `crates/spec-vault-rs/target/debug/spec-vault serve --vault-dir <dir>/.spec-vault --host 127.0.0.1 --port 8789 --json` |
-| **Mastra MCP 2026-07-28 서버** | `MastraAgentCatalogMcpServer` (`mcpVersion: 2`, `list_agents` · `get_agent` · `call_agent` · 추천 워크플로) | STDIO 또는 Streamable HTTP `127.0.0.1:<port>/mcp` | **`8790`** (HTTP) / STDIO | `cd examples/authoring-oa-sdk/spec-ops-agent-evals && pnpm run mcp:serve` (또는 `pnpm run mcp:serve:http`) |
+| **통합 인증 게이트웨이** | `createAuthGateway` 기반 단일 진입점(`/_gateway/whoami`, `/api/studio/*`, `/mcp`, `/v1/vault/*`, `/v1/fs/*`, `/v1/cli/*`, 429 레이트 리미트, fail-closed 필수 인증) | `127.0.0.1:8795` (`--auth-env`, `--auth-secret-env`, `--auth-policy`) | **`8795`** | `cd examples/authoring-oa-sdk/spec-ops-agent-evals && pnpm run gateway:serve -- --port 8795 --auth-secret-env OA_AUTH_SECRET --fs-root ../agent-catalog --vault-dir ../agent-catalog` |
+| **Mastra MCP 2026-07-28 서버** | `MastraAgentCatalogMcpServer` (`mcpVersion: 2`, `list_agents` · `get_agent` · `call_agent` · 추천 워크플로, 선택 인증/도구 필터링) | STDIO 또는 Streamable HTTP `127.0.0.1:<port>/mcp` | **`8790`** (HTTP) / STDIO | `cd examples/authoring-oa-sdk/spec-ops-agent-evals && pnpm run mcp:serve` (또는 `pnpm run mcp:serve:http -- --auth-secret-env OA_AUTH_SECRET`) |
 | **ACP v2 Adapter STDIO 서버** | JSON-RPC 2.0 STDIO 서버 (`src/acp-v2-adapter/cli.ts`: `initialize` · `session/new` · `session/resume` · `session/prompt` · `session/cancel` · `session/close`) | 없음 (STDIO NDJSON, 로그는 `stderr`) | — | `cd examples/authoring-oa-sdk/spec-ops-agent-evals && pnpm run acp:serve -- --agent-id AGENT-ARCHITECTURE-REVIEWER` |
 | **Cloudflare Edge Vault Worker** | `@oa-sdk/authoring-kit/vault-edge` (SQLite Durable Object + R2, 제로 `nodejs_compat`) | 로컬 `workerd` (`port: 0`) / 프로덕션 단일 배포(스테이징 미운영; 가성비 우선 시 Rust 자가호스팅 권장) | — | `cd examples/authoring-oa-sdk/vault-edge-worker && pnpm run verify:local` ([README](../../examples/authoring-oa-sdk/vault-edge-worker/README.md)) |
 | **Meeting Dashboard SSE 업스트림** | Studio `/api/studio/meeting-events/proxy`가 릴레이하는 루프백 SSE 원본 | `http://127.0.0.1:4173` | **`4173`** | 외부 `meeting-cli dashboard` 실행 (비루프백 URL은 HTTP `400` 차단) |
@@ -90,7 +92,7 @@ curl -s http://127.0.0.1:8788/api/studio/pins
 curl -s http://127.0.0.1:8788/api/studio/runs
 ```
 
-- CLI 플래그는 `--flag value`, `--flag=value`, `pnpm --` 패스스루, `-h`/`--help`를 모두 지원하며(`--port`, `--host`, `--storage-path`, `--vault-dir`), 미지원 플래그 전달 시 fail-closed로 즉시 종료합니다. `SIGINT`/`SIGTERM` 수신 시 활성 실행·SQLite를 안전하게 정리합니다.
+- CLI 플래그는 `--flag value`, `--flag=value`, `pnpm --` 패스스루, `-h`/`--help`를 모두 지원하며(`--port`, `--host`, `--storage-path`, `--vault-dir`, `--auth-env`, `--auth-secret-env`, `--auth-policy`), 미지원 플래그 또는 빈 인증 환경변수 전달 시 fail-closed로 즉시 종료합니다. `SIGINT`/`SIGTERM` 수신 시 활성 실행·SQLite를 안전하게 정리합니다.
 - HTTP 보안·경계 가드: 모든 응답에 `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`를 기본 적용합니다. 요청 본문은 4 MiB 초과 시 `HTTP 413`, 잘못된 JSON·퍼센트 인코딩·쿼리 경로 탈출(`..`)은 `HTTP 400`으로 차단하며, SSE 클라이언트 연결이 끊기면 진행 중인 스트림을 즉시 중단(`AbortSignal`)합니다.
 - `--vault-dir`은 워크스페이스 루트(`<dir>`, 내부 `.spec-vault/` 자동 열기·초기화) 또는 `.spec-vault` 디렉터리 경로(`basename === '.spec-vault'` 자동 감지) 모두 허용하며, 초기화된 `SpecVaultManager`가 `ProcedureDagRuntime`에 자동 연결됩니다.
 - `GET /api/studio/health`는 `status`, `engine`, `defaultQualityMode`, `langfuseEnabled`, `persistentStorage` (`boolean`), `vaultEnabled` (`boolean`), `activeRuns`, `workspaces`를 반환합니다.

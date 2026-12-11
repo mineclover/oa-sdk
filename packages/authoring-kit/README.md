@@ -5,6 +5,7 @@
 - 표준 운영 가이드: [Authoring Kit 표준 가이드](../../docs/guides/authoring-kit-standard.md)
 - 4단계 `.tsp` 컴파일러 가이드: [TypeSpec Authoring Compiler](../../docs/guides/typespec-authoring-compiler.md)
 - Spec Vault 버전 관리 가이드: [Spec Vault & Version Control](../../docs/guides/spec-vault-vcs.md)
+- 범용 멀티서피스 인증 & 게이트웨이 가이드: [범용 멀티서피스 인증 & 조합형 게이트웨이 가이드](../../docs/guides/orchestration-auth-and-gateway.md)
 - Rust 고성능 Data-Plane: [spec-vault-rs README](../../crates/spec-vault-rs/README.md)
 - 통합 절차 규격: [PROCEDURE-BLUEPRINT-SPEC.md](../../examples/authoring-oa-sdk/PROCEDURE-BLUEPRINT-SPEC.md)
 - API 정본 인덱스: [API Index](../../docs/internal/api-index.md)
@@ -25,7 +26,9 @@
 | `@oa-sdk/authoring-kit/compiler` | 4단계 `.tsp` IR · Pragma · 의미 검증 · 플러그형 이미터 엔진 | `inspectAuthoringSpecIr`, `compileAuthoringSpecPipeline`, `validateAuthoringSpecIr`, `TspEmitterRegistry`, `createDefaultTspEmitterRegistry` |
 | `@oa-sdk/authoring-kit/scanner` | 독립 로컬 워크스페이스 스캐너 (`workspace-scan/v1`): `.vaultignore` + 증분 `stat(mtimeMs, size)` 캐시 · 섹션 diff · 매니페스트 무결성 검증 | `scanWorkspace`, `verifyWorkspaceAgainstManifest`, `diffWorkspaceScans`, `parseVaultIgnoreRules`, `sealMarkdownWithSpans`, `saveScanManifest`, `loadScanManifest` |
 | `@oa-sdk/authoring-kit/vault` | Local-First `.spec-vault` CAS · Cloudflare DO/R2 3-런타임 포트 · `.tsp` IR Diff · `bun-graph-db` 시맨틱 그래프 투영 · 동시 HTTP 원격 동기화(`spec-vault-sync/v1`) | `initSpecVault`, `openSpecVault`, `SpecVaultManager`, `PortableSqliteSpecVaultStore`, `createCloudflareDurableObjectVault`, `createCloudflareVaultWorker`, `projectVaultToSemanticGraph`, `analyzeVaultImpact`, `syncVaultProjectionToGraphDb`, `createSpecVaultNodeServer` |
-| `@oa-sdk/authoring-kit/vault-edge` | **제로 `node:*`·제로 `Buffer`** 순수 Web Standard 엣지/브라우저 전용 Vault + 스캐너 코어 서브패스 | `PortableSqliteSpecVaultStore`, `DoVaultSqliteDatabase`, `WebVaultSqliteDatabase`, `R2VaultBlobStorage`, `SqliteTableVaultBlobStorage`, `createSpecVaultHttpHandler`, `createCloudflareDurableObjectVault`, `createCloudflareVaultWorker`, `assertSafeVaultRelPath`, `computeVaultCommitId`, `diffWorkspaceScans`, `sealMarkdownWithSpans` |
+| `@oa-sdk/authoring-kit/vault-edge` | **제로 `node:*`·제로 `Buffer`** 순수 Web Standard 엣지/브라우저 전용 Vault + 스캐너 + Auth/Gateway 코어 서브패스 | `PortableSqliteSpecVaultStore`, `DoVaultSqliteDatabase`, `WebVaultSqliteDatabase`, `R2VaultBlobStorage`, `SqliteTableVaultBlobStorage`, `createSpecVaultHttpHandler`, `createCloudflareDurableObjectVault`, `createCloudflareVaultWorker`, `createEdgeVaultAuthEngineFromEnv`, `createAuthEngine`, `createAuthGateway`, `issueSignedAuthToken`, `verifySignedAuthToken` |
+| `@oa-sdk/authoring-kit/auth` | 범용 멀티서피스 인증·`oa1.*` HMAC-SHA256 능력 토큰·단조 축소 위임(Attenuation)·파일시스템 ACL·MCP/CLI 가드·조합형 게이트웨이 | `createAuthEngine`, `buildAuthEngineFromPolicy`, `issueSignedAuthToken`, `verifySignedAuthToken`, `createAuthenticatedFilesystem`, `createAuthenticatedFilesystemHttpHandler`, `executeAuthenticatedCliJsonTransport`, `authorizeMcpJsonRpcRequest`, `filterAuthorizedMcpTools`, `createAuthGateway`, `createAuthGatewayNodeServer`, `createGatewayHttpProxyHandler` |
+| `@oa-sdk/authoring-kit/auth-edge` | **제로 `node:*`·제로 `Buffer`** 순수 Web Standard 인증 엔진·MCP 가드·조합형 게이트웨이 서브패스 | `createAuthEngine`, `issueSignedAuthToken`, `verifySignedAuthToken`, `attenuatePrincipalToSignedToken`, `authorizeMcpJsonRpcRequest`, `filterAuthorizedMcpTools`, `createAuthGateway`, `createGatewayHttpProxyHandler` |
 
 ## `oa-authoring` CLI
 
@@ -55,4 +58,10 @@ oa-authoring vault commit --workspace . --message "Initial SSOT" --entry tsp/mai
 oa-authoring vault remote add --workspace . --name origin --kind http --endpoint http://127.0.0.1:8788 --sync-mode push-on-commit --json
 oa-authoring vault graph  --workspace . --impact model:CharacterProfile --json
 oa-authoring vault sync   --workspace . --remote origin --json
+
+# 범용 멀티서피스 인증 토큰 발급 · 검증 · 정책 검사 (`oa-auth-policy/v1`)
+oa-authoring auth issue --secret-env OA_AUTH_SECRET --sub agent:reviewer --scopes fs:read,mcp:tools:list --surfaces filesystem,mcp --json
+oa-authoring auth verify --token-env OA_AUTH_TOKEN --secret-env OA_AUTH_SECRET --surface mcp --scope mcp:tools:list --json
+oa-authoring auth inspect --token-env OA_AUTH_TOKEN --json
+oa-authoring auth check-policy --policy auth-policy.json --json
 ```
