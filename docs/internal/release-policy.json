@@ -92,6 +92,7 @@
         "@oa-sdk/rpc",
         "@oa-sdk/popup-bridge",
         "@oa-sdk/ftp-contract",
+        "@oa-sdk/auth-gateway",
         "@oa-sdk/authoring-kit"
       ]
     },
@@ -148,6 +149,7 @@
     "@oa-sdk/rpc",
     "@oa-sdk/popup-bridge",
     "@oa-sdk/ftp-contract",
+    "@oa-sdk/auth-gateway",
     "@oa-sdk/authoring-kit"
   ],
   "ignored": [

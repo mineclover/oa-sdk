@@ -1,13 +1,13 @@
-# AOP 횡단 관심사 · 범용 멀티서피스 인증 & 조합형 게이트웨이 가이드
+# AOP 횡단 관심사 · 매트릭스/좌표 비트맵 권한 & 조합형 게이트웨이 가이드
 
-순수 Web Standard AOP 합성 커널(`@oa-sdk/authoring-kit/aop`)과 범용 인증 엔진(`@oa-sdk/authoring-kit/auth`, `@oa-sdk/authoring-kit/auth-edge`)을 기반으로 **파일 시스템 · MCP 2026-07-28 · CLI · ACP v2 · Spec Vault(TS / Rust / Cloudflare Workers) · Studio · 통합 게이트웨이** 전반에 인증·인가·레이트 리미트·권한 축소·감사를 **핵심 비즈니스 로직과 완전히 분리해 위빙(Weaving)**하는 정본 가이드입니다.
+독립 순수 Web Standard 라이브러리 **`@oa-sdk/auth-gateway`** (`./aop`, `./coord-index`, `./matrix`, `./fsm`, `./edge-guard`, `./auth`, `./gateway`, `./edge`, `./node` — `@oa-sdk/authoring-kit/aop` · `/auth` · `/auth-edge`는 100% 하위 호환 re-export)를 기반으로 **파일 시스템 · MCP 2026-07-28 · CLI · ACP v2 · Spec Vault(TS / Rust / Cloudflare Workers) · Studio · 통합 게이트웨이** 전반에 Edge 보안 가드 · 인증 · `qa-sdk` 원리 기반 O(1) 좌표 비트맵/서명 Permission Matrix(Pass 1) · 3-State 리소스 수명주기 FSM & ReBAC(Pass 2) · 레이트 리미트 · 권한 축소 · `#20` 비순환 관측 감사를 **핵심 비즈니스 로직과 완전히 분리해 위빙(Weaving)**하는 정본 가이드입니다.
 
+- **독립 보안·게이트웨이 라이브러리**: [`@oa-sdk/auth-gateway`](../../packages/auth-gateway/README.md) (`packages/auth-gateway/src/{aop,coord-index,matrix,fsm,edge-guard,core,aspects,mcp,gateway,edge,node}.ts`)
 - **TypeSpec SSOT 계약**: [auth-policy.v1.tsp](../../packages/authoring-kit/tsp/auth-policy.v1.tsp) → [auth-policy.v1.schema.json](../../packages/authoring-kit/schemas/auth-policy.v1.schema.json) (`oa-auth-policy/v1`, `AuthPointcutSpec`, `AuthAspectRuleSpec`)
-- **AOP 커널 (Zero-Node · Zero-Auth)**: [aop/index.ts](../../packages/authoring-kit/src/aop/index.ts) (`@oa-sdk/authoring-kit/aop`)
-- **보안 애스펙트 & 코어**: [core.ts](../../packages/authoring-kit/src/auth/core.ts) · [aspects.ts](../../packages/authoring-kit/src/auth/aspects.ts) · [mcp.ts](../../packages/authoring-kit/src/auth/mcp.ts) · [gateway.ts](../../packages/authoring-kit/src/auth/gateway.ts) · [filesystem.ts](../../packages/authoring-kit/src/auth/filesystem.ts) · [cli.ts](../../packages/authoring-kit/src/auth/cli.ts)
+- **호환 re-export & 워크스페이스 FS/CLI 어댑터**: [`@oa-sdk/authoring-kit`](../../packages/authoring-kit/README.md) ([aop/index.ts](../../packages/authoring-kit/src/aop/index.ts) · [auth/filesystem.ts](../../packages/authoring-kit/src/auth/filesystem.ts) · [auth/cli.ts](../../packages/authoring-kit/src/auth/cli.ts))
 - **Rust 와이어 호환 구현**: [auth.rs](../../crates/spec-vault-rs/src/auth.rs) (`oa1.*` HMAC-SHA256 + RFC 4648 §3.5 정규 Base64URL)
 - **L2 통합 게이트웨이**: [unified-gateway-server.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/unified-gateway-server.ts)
-- **연관 정본**: [시스템 아키텍처](./orchestration-architecture.md) · [서버 기동 & 운영](./orchestration-server-operations.md) · [에이전트 운영](./orchestration-agent-operations.md)
+- **연관 정본**: [시스템 아키텍처](./orchestration-architecture.md) · [서버 기동 & 운영](./orchestration-server-operations.md) · [에이전트 운영](./orchestration-agent-operations.md) · [API Index](../internal/api-index.md#auth-gateway-oa-sdkauth-gateway)
 
 ---
 
@@ -18,14 +18,17 @@
 ```mermaid
 flowchart TB
   subgraph XC["Cross-Cutting Aspects (AOP Onion · Order Ascending = Outermost First)"]
-    A10["Order 10 · ENVELOPE<br/>Security Headers / Trace ID"]
+    A10["Order 10 · ENVELOPE<br/>Security Headers / Route ID"]
+    A12["Order 12 · OBSERVE<br/>#20 Non-Circular passLayer + rebacCalled Observation Plane"]
+    A15["Order 15 · EDGE_GUARD<br/>Double-Slash Normalization · Scanner/DCR · Origin · RFC 9728 PRM"]
     A20["Order 20 · AUTH<br/>Verify Credential · Scope · Tenant · Surface ACL"]
+    A22["Order 22 · PASS1_MATRIX<br/>qa-sdk O(1) Coord Bitmap & Signed Permission Matrix (0 ReBAC RPC)"]
+    A25["Order 25 · PASS2_INSTANCE<br/>3-State Lifecycle FSM (UNREGISTERED→REGISTERED→DELEGATED) · ReBAC Hook"]
     A30["Order 30 · RATE_LIMIT<br/>Per-Principal Sliding Window (429 Retry-After)"]
     A40["Order 40 · SANITIZE<br/>Strip Spoofed Headers · Filter Env · Strip _meta"]
     A50["Order 50 · ATTENUATION<br/>Monotonic Narrower oa1.* Child Token"]
-    A60["Order 60 · AUDIT<br/>Redacted BLAKE3 Fingerprint + Duration Telemetry"]
-    A70["Order 70 · TIMEOUT / 100 · CUSTOM<br/>Execution Timeout · User OTel / Policy Aspects"]
-    A10 --> A20 --> A30 --> A40 --> A50 --> A60 --> A70
+    A60["Order 60 · AUDIT / 70 · TIMEOUT / 100 · CUSTOM<br/>Post-Auth BLAKE3 Audit · 504 Timeout · User Aspects"]
+    A10 --> A12 --> A15 --> A20 --> A22 --> A25 --> A30 --> A40 --> A50 --> A60
   end
 
   subgraph TARGETS["Core Domain Targets (7 Runtime Surfaces)"]
@@ -38,37 +41,41 @@ flowchart TB
     GW["HTTP Proxy / Custom<br/>weaveFunction / Object"]
   end
 
-  A70 --> FS & MCP & CLI & ACP & VAULT & STUDIO & GW
+  A60 --> FS & MCP & CLI & ACP & VAULT & STUDIO & GW
 ```
 
-### 1.1 AOP 5대 핵심 개념 매핑 (`@oa-sdk/authoring-kit/aop`)
+### 1.1 AOP 5대 핵심 개념 매핑 (`@oa-sdk/auth-gateway/aop`)
 
 | AOP 개념 | 구현 심볼 | 역할 및 불변식 |
 | :--- | :--- | :--- |
 | **JoinPoint (결합 지점)** | `AopJoinPoint<TInput, TMeta>` | 서피스 호출 경계의 실행 컨텍스트 (`traceId`, `surface`, `operation`, `resource`, `routeId`, `tenant`, `principalId`, `input`, `meta`, `attributes`, `startedAtMs`). `principalId`를 도메인 중립 필드로 두어 RateLimit·Audit 애스펙트가 Auth 모듈에 의존하지 않습니다. |
 | **Pointcut (포인트컷)** | `AopPointcut` · `matchesPointcut()` | 애스펙트가 적용될 대상을 선언적으로 필터링 (`surfaces`, `operations` 글롭/와일드카드, `excludeOperations` 거부 우선, `resources` 글롭, `routeIds`, `tenants`, 사용자 `predicate`). |
 | **Advice (어드바이스)** | `before` · `around` · `afterReturning` · `afterThrowing` · `afterFinally` | 양파 모델 실행: `order` 오름차순으로 `before`/`around` 진입, 역순으로 `afterReturning`/`afterThrowing`/`afterFinally` 해제. |
-| **Aspect (애스펙트)** | `AopAspect` · `AOP_ORDER` | `id` + `order` + `pointcut` + Advice 조합 단위. **기본 `failOpen: false`(Fail-Closed)** — 보안 애스펙트 오류 시 타깃 실행 즉시 차단. 비핵심 텔레메트리만 명시적 `failOpen: true` 허용. |
+| **Aspect (애스펙트)** | `AopAspect` · `AOP_ORDER` | `id` + `order` + `pointcut` + Advice 조합 단위. **기본 `failOpen: false`(Fail-Closed)** — 보안 애스펙트 오류 시 타깃 실행 즉시 차단. 비핵심 텔레메트리·관측만 명시적 `failOpen: true` 허용. |
 | **Weaver (위버)** | `createAspectWeaver` · `composeAspects` · `weaveFunction` · `weaveObject` · `weaveFetchHandler` · `weaveMcpToolHandler` | 애스펙트를 안정 정렬(`order` 오름차순, 동률 시 등록순)해 함수·객체 메서드·Fetch 핸들러·MCP 도구·파일시스템·CLI·게이트웨이에 동일 규약으로 합성합니다. |
 
 ### 1.2 표준 실행 우선순위 밴드 (`AOP_ORDER`) & 내장 애스펙트 카탈로그
 
-| 밴드 (`order`) | 패키지 | 내장 애스펙트 팩토리 | 책임 |
+| 밴드 (`order`) | 서브패스 (`@oa-sdk/auth-gateway/*`) | 내장 애스펙트 팩토리 | 책임 |
 | :--- | :--- | :--- | :--- |
-| **`10` (`ENVELOPE`)** | `./aop` | `createSecurityHeadersAspect` | `nosniff`·`DENY`·`no-referrer`·`no-store`·`x-oa-gateway-route`·`x-trace-id` 보안 헤더 부여 |
-| **`20` (`AUTH`)** | `./auth-edge` | `createAuthAspect`, `createMcpAuthAspect` | 정적 Bearer/API-Key·`oa1.*` HMAC-SHA256·사용자 `AuthVerifier` 검증, 서피스·스코프·테넌트·ACL 검사, `jp.principalId` / `AUTH_ATTR_PRINCIPAL` 주입 |
+| **`10` (`ENVELOPE`)** | `./aop` | `createSecurityHeadersAspect` | `nosniff`·`DENY`·`no-referrer`·`no-store`·`x-oa-gateway-route`·`x-trace-id` 방어 헤더 부여 |
+| **`12` (`OBSERVE`)** | `./fsm` | `createAuthzObservationAspect` | **외곽 `#20` 비순환 관측 평면** (`failOpen: true`): Edge·Auth·Pass1·Pass2의 모든 조기 차단과 허용의 `passLayer`·`rebacCalled`를 독립 기록해 Structural-Zero 누수 탐지 및 Cramér's V 직교성 분석 |
+| **`15` (`EDGE_GUARD`)** | `./edge-guard` | `createEdgeGuardAspect` | 이중 슬래시 경로 정규화, 스캐너(`.env`/`.git`/`.php`)·공개 DCR(`403`) 차단, HTTP 메서드·URL 화이트리스트, MCP `Origin` DNS-Rebinding 방어, RFC 9728 PRM(`200`) 직서빙, 프리플라이트 Bearer `401` 챌린지 |
+| **`20` (`AUTH`)** | `./auth` | `createAuthAspect`, `createMcpAuthAspect` | 정적 Bearer/API-Key·`oa1.*` HMAC-SHA256·사용자 `AuthVerifier` 검증, 서피스·스코프·테넌트·ACL 검사, `jp.principalId` / `AUTH_ATTR_PRINCIPAL` 주입 |
+| **`22` (`PASS1_MATRIX`)** | `./coord-index`, `./matrix` | `createCoordBitmapAspect`, `createMatrixPermissionAspect` | **Pass-1 O(1) 0-RPC 권한 판정**: `qa-sdk` 좌표 압축(`WeightedIndex`·`DisjointUnionIndex`·`ScopedDisjointPermissionIndex`·WebCrypto `VersionedBitmap`) 및 서명된 Permission Matrix(`PermissionMatrixAuthority`, O(1) Deny/Allow 인덱스, 변조 시 `503`) |
+| **`25` (`PASS2_INSTANCE`)** | `./fsm` | `createPass2LifecycleAspect` | **Pass-2 단방향 3-State FSM**(`UNREGISTERED → REGISTERED → DELEGATED`, 역전이 `409` 차단): `UNREGISTERED`/`REGISTERED`는 0-RPC 로컬 판정, `DELEGATED`만 외부 ReBAC/OpenFGA 훅 호출 (`INV-01` 관리자 바이패스 금지, `INV-02` 장애 시 `503` Fail-Closed) |
 | **`30` (`RATE_LIMIT`)** | `./aop` | `createSlidingWindowRateLimitAspect` | `jp.principalId` / 키 기반 슬라이딩 윈도우 할당량 강제(`AopRateLimitError` / `429 Retry-After`) |
-| **`40` (`SANITIZE`)** | `./auth-edge` | `createGatewayHeaderSanitizationAspect` (및 CLI `cli:env-sanitize`) | 클라이언트 스푸핑 `x-oa-principal-*`·원문 인증 헤더 제거, 검증된 신원 헤더 주입, CLI `allowEnvKeys` 필터링 |
-| **`50` (`ATTENUATION`)** | `./auth-edge` | `createAttenuationAspect` | 하위 MCP/CLI/프록시 홉에 전달할 **단조 축소(Monotonic)** `oa1.*` 자식 능력 토큰 자동 발급(권한 상승 시 `ESCALATION_DENIED` 차단) |
-| **`60` (`AUDIT`)** | `./aop`, `./auth-edge` | `createTelemetryAuditAspect`, `createAuthAuditAspect` | 원문 시크릿 비노출(BLAKE3 프리픽스 `b3:<16-hex>` 지문만 기록), `traceId`·`durationMs`·`outcome` 구조화 감사 |
+| **`40` (`SANITIZE`)** | `./gateway` | `createGatewayHeaderSanitizationAspect` (및 CLI `cli:env-sanitize`) | 클라이언트 스푸핑 `x-oa-principal-*`·원문 인증 헤더 제거, 검증된 신원 헤더 주입, CLI `allowEnvKeys` 필터링 |
+| **`50` (`ATTENUATION`)** | `./auth` | `createAttenuationAspect` | 하위 MCP/CLI/프록시 홉에 전달할 **단조 축소(Monotonic)** `oa1.*` 자식 능력 토큰 자동 발급(권한 상승 시 `ESCALATION_DENIED` 차단) |
+| **`60` (`AUDIT`)** | `./aop`, `./auth` | `createTelemetryAuditAspect`, `createAuthAuditAspect` | 인가 통과 후 비즈니스 실행 감사: 원문 시크릿 비노출(BLAKE3 프리픽스 `b3:<16-hex>` 지문만 기록), `traceId`·`durationMs`·`outcome` 기록 |
 | **`70` (`TIMEOUT`)** | `./aop` | `createTimeoutAspect` | 실행 시간 초과 시 `AopTimeoutError` (`HTTP 504`) fail-closed 차단 |
 | **`100` (`DEFAULT`)** | 사용자 정의 | 임의 `AopAspect` | OTel/Langfuse 추적, 커스텀 테넌트 정책, shadow audit, 라우트별 응답 변환 등 (원하는 위치에 `order` 지정) |
 
 ### 1.3 핵심 보안 불변식
 
-1. **순수 Web Standard 3종 런타임 이식성**: `@oa-sdk/authoring-kit/aop`와 `@oa-sdk/authoring-kit/auth-edge`는 `node:*`와 `Buffer`가 0건이며 Node 24/26, Cloudflare Workers, Browser WASM에서 동일하게 동작합니다.
+1. **순수 Web Standard 8대 엣지 서브패스 이식성**: `@oa-sdk/auth-gateway`의 `./aop`, `./coord-index`, `./matrix`, `./fsm`, `./edge-guard`, `./auth`, `./gateway`, `./edge` (및 `@oa-sdk/authoring-kit`의 `./aop`, `./auth-edge`, `./vault-edge`)는 `node:*`와 `Buffer`가 0건이며 Node 24/26, Cloudflare Workers, Durable Objects, Deno, Bun, Browser WASM에서 동일하게 동작합니다.
 2. **TS ↔ Rust ↔ Edge 와이어 호환 `oa1.*` 토큰 + RFC 4648 §3.5 비가변성**: `oa1.<b64url(claims)>.<b64url(hmac-sha256)>` 포맷을 TypeScript(`core.ts`), Rust(`crates/spec-vault-rs/src/auth.rs`), Cloudflare Workers(`VAULT_SIGNING_SECRET`)가 동일 검증하며, 양 언어 모두 Base64URL 미사용 패딩 비트가 0이 아니면 거부해 서명 변형(malleability)을 원천 차단합니다.
-3. **키 회전 · 폐기 · 단조 축소**: `kid` 키링 회전, `exp`/`nbf`(클록 스큐 30초), `iss`/`aud`, `jti` 즉시 폐기(`revokeTokenId`), 단조 축소(`attenuateToken`)를 일관되게 보장합니다.
+3. **키 회전 · 폐기 · 단조 축소 · Structural-Zero Fail-Closed**: `kid` 키링 회전, `exp`/`nbf`(클록 스큐 30초), `iss`/`aud`, `jti` 즉시 폐기(`revokeTokenId`), 단조 축소(`attenuateToken`), `VersionedBitmap`/`SignedPermissionMatrix` 이중 키 회전·`cacheEpoch` 강제, 미선언 좌표 조합의 Structural-Zero 차단, 그리고 `UNREGISTERED`/`REGISTERED` 상태에서의 ReBAC 0-RPC 불변식을 일관되게 보장합니다.
 
 ---
 
@@ -198,6 +205,142 @@ const gateway = createAuthGateway({
   ],
 })
 // /_gateway/health 는 활성화된 정렬 AOP 애스펙트 목록(aspects: [{ id, order }])을 노출합니다.
+```
+
+### 3.2 `qa-sdk` 좌표 비트맵 · 서명 매트릭스 · 2-Pass FSM · Edge Guard 9계층 통합 위빙 (`@oa-sdk/auth-gateway`)
+
+식별자 기반 권한 판정을 외부 DB/ReBAC RPC 없이 O(1)로 1차 차단하고(Pass 1), 명시적으로 `DELEGATED`로 전이된 리소스 인스턴스만 외부 ReBAC(OpenFGA 등)에 위임(Pass 2)하는 패턴을 단일 `createAuthGateway` 안에 선언적으로 결합할 수 있습니다.
+
+```ts
+import { createAuthEngine } from '@oa-sdk/auth-gateway/auth'
+import {
+  createCoordBitmapAspect,
+  issueVersionedBitmap,
+  ScopedDisjointPermissionIndex,
+} from '@oa-sdk/auth-gateway/coord-index'
+import {
+  AuthzObservationPlane,
+  createPass2LifecycleAspect,
+  InMemoryResourceLifecycleStore,
+} from '@oa-sdk/auth-gateway/fsm'
+import { createAuthGateway } from '@oa-sdk/auth-gateway/gateway'
+import {
+  createMatrixPermissionAspect,
+  PermissionMatrixAuthority,
+  signPermissionMatrix,
+} from '@oa-sdk/auth-gateway/matrix'
+
+// 1. Pass 1-A: qa-sdk 원리 좌표 압축 (샤드 접두사 격리 + Structural-Zero Fail-Closed + WebCrypto 비트맵)
+const coordIndex = new ScopedDisjointPermissionIndex({
+  scopeNames: ['workspace', 'project'],
+  slices: [
+    { resourceType: 'document', actions: ['read', 'write', 'delete'] },
+    { resourceType: 'mcp-tool', actions: ['list', 'call'] },
+  ],
+})
+const mask = coordIndex.compileMask([
+  { scope: 'workspace', resourceType: 'document', action: 'read' },
+  { scope: 'project', resourceType: 'document', action: 'write' },
+])
+const bitmap = await issueVersionedBitmap({
+  subjectId: 'user:alice',
+  tenantId: 'tenant:acme',
+  scopeId: 'ws-1',
+  schemaVersion: 'v1',
+  version: 1,
+  cacheEpoch: 1,
+  mask,
+  secret: process.env.BITMAP_SECRET!,
+})
+
+// 2. Pass 1-B: 서명된 Permission Matrix (O(1) Deny/Allow 인덱스 + 변조 시 503 Fail-Closed)
+const signedMatrix = await signPermissionMatrix(
+  {
+    version: 1,
+    cacheEpoch: 1,
+    updatedAt: new Date().toISOString(),
+    entries: [
+      { role: 'editor', resourceType: 'document', action: 'read', effect: 'allow' },
+      { role: 'editor', resourceType: 'document', action: 'delete', effect: 'deny' },
+    ],
+  },
+  process.env.MATRIX_SECRET!,
+)
+const matrixAuthority = new PermissionMatrixAuthority({
+  secret: process.env.MATRIX_SECRET!,
+  previousSecrets: [process.env.MATRIX_SECRET_PREV!], // 무중단 키 회전
+})
+await matrixAuthority.loadSignedDocument(signedMatrix)
+
+// 3. Pass 2: 단방향 3-State 리소스 수명주기 FSM (UNREGISTERED → REGISTERED → DELEGATED) + #20 관측 평면
+const lifecycleStore = new InMemoryResourceLifecycleStore()
+lifecycleStore.transition({
+  tenantId: 'tenant:acme',
+  resourceType: 'document',
+  resourceId: 'doc-secret-1',
+  nextState: 'REGISTERED',
+})
+lifecycleStore.transition({
+  tenantId: 'tenant:acme',
+  resourceType: 'document',
+  resourceId: 'doc-secret-1',
+  nextState: 'DELEGATED', // 이 인스턴스만 외부 ReBAC(OpenFGA) 조회 허용
+})
+const observationPlane = new AuthzObservationPlane({ capacity: 4096 })
+
+// 4. 단일 createAuthGateway에 9계층 전체 위빙 (10→12→15→20→22→25→30→40→50)
+const gateway = createAuthGateway({
+  engine: createAuthEngine({ signingKeys: { default: process.env.OA_AUTH_SECRET! } }),
+  edgeGuard: {
+    blockPublicDcr: true,
+    allowedMethods: ['GET', 'POST', 'PUT', 'DELETE'],
+    allowedOrigins: ['https://app.example.com'],
+    resourceUri: 'https://api.example.com',
+  },
+  observationPlane, // Order 12 (AOP_ORDER.OBSERVE): 모든 조기 차단 포함 전 계층 기록
+  aspects: [
+    createCoordBitmapAspect({
+      index: coordIndex,
+      secret: process.env.BITMAP_SECRET!,
+      resolveBitmap: () => bitmap,
+      resolveQuery: () => ({ scope: 'workspace', resourceType: 'document', action: 'read' }),
+    }),
+    createMatrixPermissionAspect({
+      authority: matrixAuthority,
+      enforcement: 'deny-block',
+      resolveQuery: (jp) => ({
+        role: 'editor',
+        resourceType: 'document',
+        action: jp.input.method === 'DELETE' ? 'delete' : 'read',
+      }),
+    }),
+    createPass2LifecycleAspect({
+      store: lifecycleStore,
+      resolveResource: (jp) => ({
+        tenantId: jp.tenant ?? 'tenant:acme',
+        resourceType: 'document',
+        resourceId: jp.meta.url.pathname.split('/').pop() ?? 'root',
+        action: 'read',
+      }),
+      evaluateInstance: async ({ subjectId, resourceId }) => ({
+        allowed: subjectId === 'user:alice' && resourceId === 'doc-secret-1',
+        reason: 'OpenFGA tuple check',
+      }),
+    }),
+  ],
+  routes: [
+    {
+      id: 'docs',
+      pathPrefix: '/api/v1/docs',
+      surface: 'studio',
+      handler: () => new Response(JSON.stringify({ ok: true }), { status: 200 }),
+    },
+  ],
+})
+
+// #20 비순환 관측 감사: 0-RPC 계층에서 ReBAC 누수가 0건인지 및 직교성 드리프트(Cramér's V) 상시 점검
+const leakReport = observationPlane.detectStructuralZeroLeaks()
+const driftReport = observationPlane.analyzeOrthogonality({ rowDimension: 'surface' })
 ```
 
 ---

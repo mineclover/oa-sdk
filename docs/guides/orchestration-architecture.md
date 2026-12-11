@@ -19,11 +19,17 @@
 
 ```mermaid
 flowchart TB
-    subgraph L1["L1. 정식 표준 코어 (@oa-sdk/authoring-kit · 15 서브패스 + oa-authoring CLI)"]
+    subgraph L1AG["L1-A. 독립 AOP · 보안 · 게이트웨이 (@oa-sdk/auth-gateway · 10 서브패스 · 0 authoring-kit 의존)"]
+        L1AG1["AOP 커널 · Edge 보안 가드<br/>./aop (10→12→15→20→22→25→30→40→50→60→70→100) · ./edge-guard"]
+        L1AG2["qa-sdk Pass-1/Pass-2 권한 엔진 & #20 관측<br/>./coord-index · ./matrix · ./fsm"]
+        L1AG3["범용 멀티서피스 인증 & 조합형 게이트웨이<br/>./auth · ./gateway · ./edge (8 순수 Web) · ./node"]
+    end
+
+    subgraph L1["L1-B. 정식 표준 코어 (@oa-sdk/authoring-kit · 15 서브패스 + oa-authoring CLI)"]
         L1A["계약 · 가이드 · 프롬프트<br/>./tsp · ./compiler · ./guide · ./prompt-pack"]
         L1B["오케스트레이션 계약 · 라우팅 · 트랜스포트<br/>./blueprint · ./routing · ./transports"]
         L1C["무결성 · 스캔 · 버전 관리<br/>./hash-spec-v1 · ./pins · ./scanner · ./vault · ./vault-edge"]
-        L1D["횡단 관심사 (AOP · 멀티서피스 인증 · 게이트웨이)<br/>./aop · ./auth · ./auth-edge (oa-auth-policy/v1 · oa1.*)"]
+        L1D["호환 re-export & 워크스페이스 FS/CLI 어댑터<br/>./aop · ./auth · ./auth-edge (→ @oa-sdk/auth-gateway 위임)"]
         L1RS["Rust Data-Plane (선택 · 비트/토큰 일치)<br/>crates/spec-vault-rs (spec-vault CLI/HTTP/MCP · auth.rs)"]
     end
 
@@ -50,6 +56,8 @@ flowchart TB
         CLOUD["외부 서비스<br/>OpenAI /v1/responses · Langfuse Cloud · Spec Vault HTTP / Cloudflare DO+R2"]
     end
 
+    L1AG1 & L1AG2 & L1AG3 --> L1D
+    L1AG1 & L1AG2 & L1AG3 --> L2P
     L1A & L1B & L1C & L1D --> L2P
     L1B --> L2E
     L1C & L1D <-->|spec-vault-sync/v1 · oa1.* HMAC-SHA256 일치| L1RS
@@ -68,7 +76,8 @@ flowchart TB
 
 | 레이어 / 패키지 | 선언 파일 | 런타임 의존성 | 금지 / 격리 경계 |
 | :--- | :--- | :--- | :--- |
-| **`@oa-sdk/authoring-kit`** (L1 TS 코어) | [package.json](../../packages/authoring-kit/package.json) | **`@oa-sdk/codegen` (`workspace:*`)**, **`zod` (`^4.6.7`)** 2개 + Node 26 내장 `node:sqlite` | `@mastra/core`, `ai`, `@langchain/*`, OpenAI SDK에 **완전 비의존**. `./aop` · `./auth-edge` · `./vault-edge`는 `node:*`·`Buffer`마저 0개 |
+| **`@oa-sdk/auth-gateway`** (L1-A 독립 보안·AOP·게이트웨이) | [package.json](../../packages/auth-gateway/package.json) | **`zod` (`^4.6.7`)** 단독 (`./aop`·`./coord-index`·`./matrix`·`./fsm`·`./edge-guard`는 외부 런타임 의존성 0개) | `@oa-sdk/authoring-kit`, `@oa-sdk/codegen`, LLM 프레임워크에 **완전 비의존**. 8개 순수 Web Standard 서브패스는 `node:*`·`Buffer` 0건 |
+| **`@oa-sdk/authoring-kit`** (L1-B TS 코어) | [package.json](../../packages/authoring-kit/package.json) | **`@oa-sdk/auth-gateway` (`workspace:*`)**, **`@oa-sdk/codegen` (`workspace:*`)**, **`zod` (`^4.6.7`)** 3개 + Node 26 내장 `node:sqlite` | `@mastra/core`, `ai`, `@langchain/*`, OpenAI SDK에 **완전 비의존**. `./aop` · `./auth-edge` · `./vault-edge`는 `node:*`·`Buffer`마저 0개(자체 인라인 번들) |
 | **`spec-vault-rs`** (L1 Rust Data-Plane, 선택) | [Cargo.toml](../../crates/spec-vault-rs/Cargo.toml) | `axum`, `blake3`, `rusqlite`(bundled), `zstd`, `rayon`, `tokio`, `reqwest`(`rustls-tls`) | Stage-1 `.tsp` 프론트엔드(TS `@typespec/compiler`)를 복제하지 않고 `authoring-tsp-ir/v1` · `.spec-vault/` · `spec-vault-sync/v1`만 비트 일치 공유 |
 | **`spec-ops-agent-evals` 프로덕션 경로** (L2) | [package.json](../../examples/authoring-oa-sdk/spec-ops-agent-evals/package.json) | `@mastra/core@^1.89.0`, **`@mastra/acp@^0.4.5`**, **`@mastra/libsql@^1.34.0`**, `ai@^7.1.4`, `@ai-sdk/openai@^4.0.133`, `@langfuse/{client,otel,tracing}@^6.2.0`, `@opentelemetry/*`, `zod@^4.6.7`, Node 26 내장 `node:sqlite` | **Zero `@langchain/*` 임포트**, **Zero `../../spec-ops/src/model-routing` 우회 임포트**, 레거시 `provider.chat(` · 동기 `execFileSync` · deprecated `startSSE` 호출 금지, **`@libsql/client` 직접 임포트 금지**, 실시간 상태의 `md-meta` 역기록 금지 (`studio-pipeline.test.ts` 및 E2E 테스트에서 회귀 차단) |
 | **`spec-ops-agent-evals` Eval 비교 경로** (L2) | [shared-llm.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/shared-llm.ts) | `@langchain/{core,langgraph,openai}`, `@langfuse/langchain` (프로덕션 경로와 모듈 분리) | LangChain/LangGraph/Direct/`omp` 비교 실행 전용. 프로덕션 `studio-server`·`mastra-runner`·`aisdk-runner`에서 임포트 금지 |
@@ -106,9 +115,9 @@ flowchart TB
    - **Studio 워크플로 런타임 ([studio-workflows.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/studio-workflows.ts))**: 공용 타입/컨텍스트/스키마([studio-workflow-types.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/studio-workflow-types.ts)) → 문서 작성 워크플로([author-workflow.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/author-workflow.ts)) → 레시피 작성/감사 워크플로([recipe-workflow.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/recipe-workflow.ts)).
    - **단일 단계 슬롯 필러 ([slot-filler-workflow.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/slot-filler-workflow.ts))**: 비파괴 패치/격리 스테이징([slot-fill-apply.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/slot-fill-apply.ts)) · 프롬프트 컴파일/AI SDK v7 호출([slot-fill-prompt.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/slot-fill-prompt.ts)) · 상태/이벤트 스키마([slot-fill-schemas.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/slot-fill-schemas.ts)).
 
-10. **AOP 횡단 관심사 분리 경계 ([aop/index.ts](../../packages/authoring-kit/src/aop/index.ts) · [auth/aspects.ts](../../packages/authoring-kit/src/auth/aspects.ts) · [unified-gateway-server.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/unified-gateway-server.ts))**:
-    - 인증·인가(`order: 20`), 레이트 리미트(`30`), 헤더/환경변수 정규화(`40`), 단조 권한 축소(`50`), 비노출 감사/텔레메트리(`60`), 타임아웃(`70`), 보안 헤더(`10`)를 도메인 타깃(FS·MCP·CLI·ACP·Vault·Studio)과 분리된 재사용 `AopAspect` 모듈로 관리합니다.
-    - `@oa-sdk/authoring-kit/aop`는 Auth 모듈에 의존하지 않으며 `AopJoinPoint.principalId`만 공유하므로, 동일한 텔레메트리/레이트 리미트/타임아웃 애스펙트를 7대 서피스 어디에나 0-중복으로 위빙할 수 있습니다([AOP 인증 & 게이트웨이 가이드](./orchestration-auth-and-gateway.md)).
+10. **독립 AOP · 매트릭스/좌표 비트맵 · 2-Pass FSM · Edge Guard 경계 ([`@oa-sdk/auth-gateway`](../../packages/auth-gateway/README.md) · [unified-gateway-server.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/unified-gateway-server.ts))**:
+    - 보안 헤더(`10`), 외곽 `#20` 비순환 관측(`12`), Edge 보안 가드(`15`), 인증·인가(`20`), Pass-1 O(1) `qa-sdk` 좌표 비트맵 & 서명 Permission Matrix(`22`), Pass-2 단방향 3-State 리소스 수명주기 FSM & ReBAC 훅(`25`), 레이트 리미트(`30`), 헤더/환경변수 정규화(`40`), 단조 권한 축소(`50`), 인가 후 감사(`60`), 타임아웃(`70`)을 도메인 타깃과 완전히 분리된 독립 패키지 `@oa-sdk/auth-gateway`에서 관리합니다.
+    - `@oa-sdk/authoring-kit/aop` · `/auth-edge` · `/auth`는 `@oa-sdk/auth-gateway`의 100% 하위 호환 named re-export를 유지하면서 워크스페이스 전용 FS/CLI 어댑터만 덧붙입니다([AOP 인증 & 게이트웨이 가이드](./orchestration-auth-and-gateway.md)).
 
 ---
 

@@ -14,7 +14,7 @@
 
 ## 1. 아키텍처와 15대 서브패스 엔트리포인트 (핵심 관심사 vs 횡단 관심사)
 
-`@oa-sdk/authoring-kit`의 런타임 의존성은 **`@oa-sdk/codegen` (`workspace:*`) + `zod` 2개**뿐이며, `@mastra/core` · `ai` · `@langchain/*` 등 LLM/에이전트 프레임워크에 전혀 의존하지 않습니다. (`./aop` · `./auth-edge` · `./vault-edge`는 `node:*`와 `Buffer` 의존성마저 0개인 순수 Web Standard 엔트리포인트입니다.)
+`@oa-sdk/authoring-kit`의 런타임 의존성은 **`@oa-sdk/auth-gateway` (`workspace:*`) + `@oa-sdk/codegen` (`workspace:*`) + `zod` 3개**뿐이며, `@mastra/core` · `ai` · `@langchain/*` 등 LLM/에이전트 프레임워크에 전혀 의존하지 않습니다. (`./aop` · `./auth-edge` · `./vault-edge`는 `node:*`와 `Buffer` 의존성마저 0개인 자체 인라인 순수 Web Standard 엔트리포인트입니다. AOP 커널·`qa-sdk` 좌표 비트맵·서명 매트릭스·2-Pass FSM·Edge Guard만 단독으로 쓰려면 [`@oa-sdk/auth-gateway`](../../packages/auth-gateway/README.md)를 직접 임포트하세요.)
 
 | 관심사 축 | 서브패스 | 포맷 / 표준 | 핵심 역할 |
 | :--- | :--- | :--- | :--- |
@@ -31,9 +31,9 @@
 | **무결성 · 스캔 · Vault** | `@oa-sdk/authoring-kit/scanner` | `workspace-scan/v1` | `.vaultignore` + 증분 `stat(mtimeMs, size)` 캐시 기반 독립 로컬 스캐너 · 섹션 단위 `diff` · 암호학적 매니페스트 무결성 검증 |
 | **무결성 · 스캔 · Vault** | `@oa-sdk/authoring-kit/vault` | `spec-vault-sync/v1` | Local-First `.spec-vault` BLAKE3 CAS + SQLite WAL + `.tsp` IR Diff + `bun-graph-db` 시맨틱 그래프 투영 + HTTP 원격 동기화 |
 | **무결성 · 스캔 · Vault** | `@oa-sdk/authoring-kit/vault-edge` | Pure Web Standard | 제로 `node:*` · 제로 `Buffer` 전용 Vault/스캐너/Auth 코어 (Cloudflare Durable Objects + R2 / Browser WASM `sql.js`) |
-| **횡단 관심사 (AOP · 보안)** | `@oa-sdk/authoring-kit/aop` | Pure Web Standard AOP | 도메인 중립 AOP 합성 커널(`JoinPoint`, `Pointcut`, `Advice`, `Aspect`, `createAspectWeaver`, `weaveFunction`/`Object`/`FetchHandler`, RateLimit·Telemetry·Timeout·SecurityHeaders) |
-| **횡단 관심사 (AOP · 보안)** | `@oa-sdk/authoring-kit/auth-edge` | `oa-auth-policy/v1` (Pure Web) | 제로 `node:*` · 제로 `Buffer` 멀티서피스 인증 엔진, `oa1.*` HMAC-SHA256 능력 토큰, 단조 축소(Attenuation), 보안 애스펙트(`createAuthAspect`·`createMcpAuthAspect`·`weaveMcpToolHandler`), AOP 기반 `createAuthGateway` |
-| **횡단 관심사 (AOP · 보안)** | `@oa-sdk/authoring-kit/auth` | `oa-auth-policy/v1` (Full Node) | `./auth-edge` + 심링크 차단 인증 파일시스템(`createAuthenticatedFilesystem`), 인증 CLI 러너(`executeAuthenticatedCliJsonTransport`), 정책 파일/환경변수 빌더, Node 게이트웨이 호스트 |
+| **횡단 관심사 (AOP · 보안)** | `@oa-sdk/authoring-kit/aop` | Pure Web Standard AOP | `@oa-sdk/auth-gateway/aop`의 100% 하위 호환 re-export (도메인 중립 AOP 커널 `JoinPoint`/`Pointcut`/`Advice`/`Weaver`, `AOP_ORDER` 10→12→15→20→22→25→30→40→50→60→70→100) |
+| **횡단 관심사 (AOP · 보안)** | `@oa-sdk/authoring-kit/auth-edge` | `oa-auth-policy/v1` (Pure Web) | `@oa-sdk/auth-gateway/edge` 코어 하위 호환 re-export: 멀티서피스 인증 엔진, `oa1.*` 능력 토큰, 단조 축소, 보안 애스펙트, AOP 기반 `createAuthGateway` |
+| **횡단 관심사 (AOP · 보안)** | `@oa-sdk/authoring-kit/auth` | `oa-auth-policy/v1` (Full Node) | `./auth-edge` + `@oa-sdk/auth-gateway/node` + 심링크 차단 인증 파일시스템(`createAuthenticatedFilesystem`), 인증 CLI 러너(`executeAuthenticatedCliJsonTransport`) |
 
 ---
 
