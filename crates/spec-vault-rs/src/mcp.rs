@@ -1,3 +1,7 @@
+use crate::auth::{
+    authenticate_token, authorize_mcp_operation, extract_and_strip_jsonrpc_token, now_epoch_sec,
+    AuthConfig, VerifiedPrincipal,
+};
 use crate::diff::diff_authoring_spec_ir;
 use crate::manager::SpecVaultManager;
 use crate::scanner::{
@@ -245,9 +249,19 @@ fn handle_tool_call(
 }
 
 pub fn run_mcp_stdio_loop(workspace_dir: &Path, vault_dir: Option<&Path>) -> io::Result<()> {
+    run_mcp_stdio_loop_with_auth(workspace_dir, vault_dir, None, None)
+}
+
+pub fn run_mcp_stdio_loop_with_auth(
+    workspace_dir: &Path,
+    vault_dir: Option<&Path>,
+    auth_config: Option<&AuthConfig>,
+    session_token: Option<&str>,
+) -> io::Result<()> {
     let stdin = io::stdin();
     let stdout = io::stdout();
     let mut out = io::BufWriter::new(stdout.lock());
+    let mut session_principal: Option<VerifiedPrincipal> = None;
 
     for line_res in stdin.lock().lines() {
         let line = line_res?;
@@ -255,7 +269,7 @@ pub fn run_mcp_stdio_loop(workspace_dir: &Path, vault_dir: Option<&Path>) -> io:
         if trimmed.is_empty() {
             continue;
         }
-        let req: JsonRpcRequest = match serde_json::from_str(trimmed) {
+        let mut req: JsonRpcRequest = match serde_json::from_str(trimmed) {
             Ok(r) => r,
             Err(e) => {
                 let err_resp = JsonRpcResponse {
@@ -272,66 +286,238 @@ pub fn run_mcp_stdio_loop(workspace_dir: &Path, vault_dir: Option<&Path>) -> io:
             }
         };
 
+        let rpc_token = extract_and_strip_jsonrpc_token(&mut req.params);
+
         let Some(req_id) = req.id else {
             // Notification (e.g. `notifications/initialized`) requires no response
             continue;
         };
 
-        let resp = match req.method.as_str() {
-            "initialize" => JsonRpcResponse {
-                jsonrpc: "2.0",
-                id: req_id,
-                result: Some(json!({
-                    "protocolVersion": "2025-11-25",
-                    "capabilities": { "tools": {} },
-                    "serverInfo": {
-                        "name": "spec-vault-rs",
-                        "version": env!("CARGO_PKG_VERSION"),
+        let resolved_principal: Option<VerifiedPrincipal> = if let Some(cfg) = auth_config {
+            let effective_token = rpc_token.as_deref().or(session_token);
+            let verified = if let Some(tok) = effective_token {
+                authenticate_token(cfg, tok, now_epoch_sec())
+            } else if let Some(existing) = &session_principal {
+                Ok(existing.clone())
+            } else {
+                authenticate_token(cfg, "", now_epoch_sec())
+            };
+            match verified {
+                Ok(p) => {
+                    if req.method == "initialize" {
+                        session_principal = Some(p.clone());
                     }
-                })),
-                error: None,
-            },
-            "tools/list" => JsonRpcResponse {
-                jsonrpc: "2.0",
-                id: req_id,
-                result: Some(json!({ "tools": tool_definitions() })),
-                error: None,
-            },
+                    Some(p)
+                }
+                Err(denial) => {
+                    let err_resp = JsonRpcResponse {
+                        jsonrpc: "2.0",
+                        id: req_id,
+                        result: None,
+                        error: Some(json!({
+                            "code": denial.json_rpc_code,
+                            "message": denial.detail,
+                            "data": { "code": denial.code, "surface": "mcp" }
+                        })),
+                    };
+                    writeln!(out, "{}", serde_json::to_string(&err_resp).unwrap())?;
+                    out.flush()?;
+                    continue;
+                }
+            }
+        } else {
+            None
+        };
+
+        let resp = match req.method.as_str() {
+            "initialize" => {
+                if let Some(p) = &resolved_principal {
+                    if let Err(denial) =
+                        authorize_mcp_operation(p, "connect", "mcp:connect", "spec-vault-rs", None)
+                    {
+                        JsonRpcResponse {
+                            jsonrpc: "2.0",
+                            id: req_id,
+                            result: None,
+                            error: Some(json!({
+                                "code": denial.json_rpc_code,
+                                "message": denial.detail,
+                                "data": { "code": denial.code, "surface": "mcp" }
+                            })),
+                        }
+                    } else {
+                        JsonRpcResponse {
+                            jsonrpc: "2.0",
+                            id: req_id,
+                            result: Some(json!({
+                                "protocolVersion": "2026-07-28",
+                                "capabilities": { "tools": {} },
+                                "serverInfo": {
+                                    "name": "spec-vault-rs",
+                                    "version": env!("CARGO_PKG_VERSION"),
+                                }
+                            })),
+                            error: None,
+                        }
+                    }
+                } else {
+                    JsonRpcResponse {
+                        jsonrpc: "2.0",
+                        id: req_id,
+                        result: Some(json!({
+                            "protocolVersion": "2026-07-28",
+                            "capabilities": { "tools": {} },
+                            "serverInfo": {
+                                "name": "spec-vault-rs",
+                                "version": env!("CARGO_PKG_VERSION"),
+                            }
+                        })),
+                        error: None,
+                    }
+                }
+            }
+            "tools/list" => {
+                if let Some(p) = &resolved_principal {
+                    if let Err(denial) = authorize_mcp_operation(
+                        p,
+                        "tools-list",
+                        "mcp:tools:list",
+                        "spec-vault-rs",
+                        None,
+                    ) {
+                        JsonRpcResponse {
+                            jsonrpc: "2.0",
+                            id: req_id,
+                            result: None,
+                            error: Some(json!({
+                                "code": denial.json_rpc_code,
+                                "message": denial.detail,
+                                "data": { "code": denial.code, "surface": "mcp" }
+                            })),
+                        }
+                    } else {
+                        let filtered_tools: Vec<Value> = tool_definitions()
+                            .as_array()
+                            .cloned()
+                            .unwrap_or_default()
+                            .into_iter()
+                            .filter(|tool| {
+                                let tname = tool.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                                let scope = format!("mcp:tools:call:{}", tname);
+                                authorize_mcp_operation(
+                                    p,
+                                    "tools-call",
+                                    &scope,
+                                    "spec-vault-rs",
+                                    Some(tname),
+                                )
+                                .is_ok()
+                            })
+                            .collect();
+                        JsonRpcResponse {
+                            jsonrpc: "2.0",
+                            id: req_id,
+                            result: Some(json!({ "tools": filtered_tools })),
+                            error: None,
+                        }
+                    }
+                } else {
+                    JsonRpcResponse {
+                        jsonrpc: "2.0",
+                        id: req_id,
+                        result: Some(json!({ "tools": tool_definitions() })),
+                        error: None,
+                    }
+                }
+            }
             "tools/call" => {
                 let name = req
                     .params
                     .get("name")
                     .and_then(|v| v.as_str())
                     .unwrap_or("");
-                let args = req
-                    .params
-                    .get("arguments")
-                    .cloned()
-                    .unwrap_or_else(|| json!({}));
-                match handle_tool_call(workspace_dir, vault_dir, name, &args) {
-                    Ok(payload) => JsonRpcResponse {
-                        jsonrpc: "2.0",
-                        id: req_id,
-                        result: Some(json!({
-                            "content": [
-                                {
-                                    "type": "text",
-                                    "text": serde_json::to_string_pretty(&payload).unwrap()
-                                }
-                            ],
-                            "structuredContent": payload
-                        })),
-                        error: None,
-                    },
-                    Err(msg) => JsonRpcResponse {
-                        jsonrpc: "2.0",
-                        id: req_id,
-                        result: Some(json!({
-                            "isError": true,
-                            "content": [{ "type": "text", "text": msg }]
-                        })),
-                        error: None,
-                    },
+                if let Some(p) = &resolved_principal {
+                    let scope = format!("mcp:tools:call:{}", name);
+                    if let Err(denial) = authorize_mcp_operation(
+                        p,
+                        "tools-call",
+                        &scope,
+                        "spec-vault-rs",
+                        Some(name),
+                    ) {
+                        JsonRpcResponse {
+                            jsonrpc: "2.0",
+                            id: req_id,
+                            result: None,
+                            error: Some(json!({
+                                "code": denial.json_rpc_code,
+                                "message": denial.detail,
+                                "data": { "code": denial.code, "surface": "mcp", "toolName": name }
+                            })),
+                        }
+                    } else {
+                        let args = req
+                            .params
+                            .get("arguments")
+                            .cloned()
+                            .unwrap_or_else(|| json!({}));
+                        match handle_tool_call(workspace_dir, vault_dir, name, &args) {
+                            Ok(payload) => JsonRpcResponse {
+                                jsonrpc: "2.0",
+                                id: req_id,
+                                result: Some(json!({
+                                    "content": [
+                                        {
+                                            "type": "text",
+                                            "text": serde_json::to_string_pretty(&payload).unwrap()
+                                        }
+                                    ],
+                                    "structuredContent": payload
+                                })),
+                                error: None,
+                            },
+                            Err(msg) => JsonRpcResponse {
+                                jsonrpc: "2.0",
+                                id: req_id,
+                                result: Some(json!({
+                                    "isError": true,
+                                    "content": [{ "type": "text", "text": msg }]
+                                })),
+                                error: None,
+                            },
+                        }
+                    }
+                } else {
+                    let args = req
+                        .params
+                        .get("arguments")
+                        .cloned()
+                        .unwrap_or_else(|| json!({}));
+                    match handle_tool_call(workspace_dir, vault_dir, name, &args) {
+                        Ok(payload) => JsonRpcResponse {
+                            jsonrpc: "2.0",
+                            id: req_id,
+                            result: Some(json!({
+                                "content": [
+                                    {
+                                        "type": "text",
+                                        "text": serde_json::to_string_pretty(&payload).unwrap()
+                                    }
+                                ],
+                                "structuredContent": payload
+                            })),
+                            error: None,
+                        },
+                        Err(msg) => JsonRpcResponse {
+                            jsonrpc: "2.0",
+                            id: req_id,
+                            result: Some(json!({
+                                "isError": true,
+                                "content": [{ "type": "text", "text": msg }]
+                            })),
+                            error: None,
+                        },
+                    }
                 }
             }
             _ => JsonRpcResponse {

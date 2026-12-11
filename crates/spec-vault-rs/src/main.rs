@@ -1,13 +1,14 @@
 use clap::{Parser, Subcommand};
 use serde_json::{json, Value};
+use spec_vault_rs::auth::AuthConfig;
 use spec_vault_rs::diff::diff_authoring_spec_ir;
 use spec_vault_rs::manager::{CommitWorkspaceInput, SpecVaultManager};
-use spec_vault_rs::mcp::run_mcp_stdio_loop;
+use spec_vault_rs::mcp::run_mcp_stdio_loop_with_auth;
 use spec_vault_rs::scanner::{
     diff_workspace_scans, load_scan_manifest, save_scan_manifest, scan_workspace,
     verify_workspace_against_manifest, WorkspaceScanOptions,
 };
-use spec_vault_rs::server::start_vault_http_server;
+use spec_vault_rs::server::start_vault_http_server_with_auth;
 use spec_vault_rs::store::LocalSqliteVaultStore;
 use spec_vault_rs::types::{
     AuthoringSpecIr, VaultProvenanceSource, VaultRemoteConfig, VaultRemoteKind, VaultRemoteSyncMode,
@@ -252,6 +253,8 @@ enum Commands {
         #[arg(long)]
         auth_env: Option<String>,
         #[arg(long)]
+        auth_secret_env: Option<String>,
+        #[arg(long)]
         json: bool,
     },
     Mcp {
@@ -259,6 +262,12 @@ enum Commands {
         workspace: PathBuf,
         #[arg(long)]
         vault_dir: Option<PathBuf>,
+        #[arg(long)]
+        auth_env: Option<String>,
+        #[arg(long)]
+        auth_secret_env: Option<String>,
+        #[arg(long, default_value = "OA_AUTH_TOKEN")]
+        token_env: String,
     },
     Scan {
         #[arg(long, default_value = ".")]
@@ -312,6 +321,31 @@ enum RemoteCommands {
         #[arg(long)]
         json: bool,
     },
+}
+
+fn read_required_env_opt(
+    env_key: Option<&str>,
+    flag_name: &str,
+) -> Result<Option<String>, Box<dyn std::error::Error>> {
+    match env_key {
+        Some(key) => {
+            let value = std::env::var(key).map_err(|_| {
+                format!(
+                    "Environment variable '{}' specified via {} is not set",
+                    key, flag_name
+                )
+            })?;
+            if value.trim().is_empty() {
+                return Err(format!(
+                    "Environment variable '{}' specified via {} is empty",
+                    key, flag_name
+                )
+                .into());
+            }
+            Ok(Some(value))
+        }
+        None => Ok(None),
+    }
 }
 
 fn emit_json(v: Value) {
@@ -745,32 +779,18 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
             host,
             port,
             auth_env,
+            auth_secret_env,
             json,
         } => {
-            let auth_token = match auth_env.as_deref() {
-                Some(env_key) => {
-                    let value = std::env::var(env_key).map_err(|_| {
-                        format!(
-                            "Environment variable '{}' specified via --auth-env is not set",
-                            env_key
-                        )
-                    })?;
-                    if value.trim().is_empty() {
-                        return Err(format!(
-                            "Environment variable '{}' specified via --auth-env is empty",
-                            env_key
-                        )
-                        .into());
-                    }
-                    Some(value)
-                }
-                None => None,
-            };
+            let auth_token = read_required_env_opt(auth_env.as_deref(), "--auth-env")?;
+            let signing_secret =
+                read_required_env_opt(auth_secret_env.as_deref(), "--auth-secret-env")?;
+            let auth_config = AuthConfig::from_optional_secrets(auth_token, signing_secret);
             let rt = tokio::runtime::Runtime::new()?;
             rt.block_on(async move {
                 let store = LocalSqliteVaultStore::open(&vault_dir)?;
                 let (addr, _handle) =
-                    start_vault_http_server(store, &host, port, auth_token).await?;
+                    start_vault_http_server_with_auth(store, &host, port, auth_config).await?;
                 let url = format!("http://{}", addr);
                 if json {
                     println!(
@@ -790,8 +810,23 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
         Commands::Mcp {
             workspace,
             vault_dir,
+            auth_env,
+            auth_secret_env,
+            token_env,
         } => {
-            run_mcp_stdio_loop(&workspace, vault_dir.as_deref())?;
+            let auth_token = read_required_env_opt(auth_env.as_deref(), "--auth-env")?;
+            let signing_secret =
+                read_required_env_opt(auth_secret_env.as_deref(), "--auth-secret-env")?;
+            let auth_config = AuthConfig::from_optional_secrets(auth_token, signing_secret);
+            let session_token = std::env::var(&token_env)
+                .ok()
+                .filter(|v| !v.trim().is_empty());
+            run_mcp_stdio_loop_with_auth(
+                &workspace,
+                vault_dir.as_deref(),
+                auth_config.as_ref(),
+                session_token.as_deref(),
+            )?;
         }
         Commands::Scan {
             workspace,

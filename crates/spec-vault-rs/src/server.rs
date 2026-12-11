@@ -1,3 +1,7 @@
+use crate::auth::{
+    authenticate_token, authorize_vault_operation, constant_time_eq, now_epoch_sec,
+    parse_bearer_token, AuthConfig,
+};
 use crate::hash::blake3_seal_bytes;
 use crate::store::{LocalSqliteVaultStore, VaultStoreError};
 use crate::types::{VaultCommitRecord, VaultRefKind, SPEC_VAULT_SYNC_PROTOCOL};
@@ -24,17 +28,7 @@ pub struct VaultHttpServerState {
     pub store: Arc<Mutex<LocalSqliteVaultStore>>,
     pub objects_dir: PathBuf,
     pub auth_token: Option<String>,
-}
-
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    let max_len = a.len().max(b.len());
-    let mut diff: usize = a.len() ^ b.len();
-    for i in 0..max_len {
-        let ab = *a.get(i).unwrap_or(&0) as usize;
-        let bb = *b.get(i).unwrap_or(&0) as usize;
-        diff |= ab ^ bb;
-    }
-    diff == 0
+    pub auth_config: Option<Arc<AuthConfig>>,
 }
 
 fn is_valid_ref_name(name: &str) -> bool {
@@ -108,6 +102,56 @@ struct RefsListResponse<T> {
     refs: T,
 }
 
+fn classify_vault_route(
+    method: &Method,
+    pathname: &str,
+) -> (&'static str, &'static [&'static str], Option<String>) {
+    if *method == Method::GET && pathname == "/v1/vault/health" {
+        return ("health", &["vault:health", "vault:read"], None);
+    }
+    if let Some(encoded_ref) = pathname.strip_prefix("/v1/vault/refs/") {
+        let ref_name = percent_decode_str(encoded_ref)
+            .decode_utf8()
+            .ok()
+            .map(|s| s.into_owned());
+        if *method == Method::POST {
+            return ("cas-ref", &["vault:cas-ref", "vault:write"], ref_name);
+        }
+        return ("read", &["vault:read"], ref_name);
+    }
+    if (*method == Method::PUT && pathname.starts_with("/v1/vault/objects/"))
+        || (*method == Method::POST && pathname == "/v1/vault/commits")
+    {
+        return ("write", &["vault:write"], None);
+    }
+    ("read", &["vault:read"], None)
+}
+
+fn extract_http_credential(headers: &HeaderMap) -> Option<String> {
+    let bearer = headers
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let api_key = headers
+        .get("x-api-key")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    if let (Some(b_raw), Some(k)) = (bearer, api_key) {
+        let b_tok = parse_bearer_token(b_raw)?;
+        if !constant_time_eq(b_tok.as_bytes(), k.as_bytes()) {
+            return Some(String::new());
+        }
+        return Some(b_tok.to_string());
+    }
+    if let Some(b_raw) = bearer {
+        return Some(parse_bearer_token(b_raw).unwrap_or("").to_string());
+    }
+    api_key.map(ToOwned::to_owned)
+}
+
 async fn handle_vault_request(
     State(state): State<VaultHttpServerState>,
     method: Method,
@@ -115,7 +159,56 @@ async fn handle_vault_request(
     headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> impl IntoResponse {
-    if let Some(expected_token) = &state.auth_token {
+    let pathname = uri.path();
+
+    if let Some(auth_cfg) = &state.auth_config {
+        let raw_token = extract_http_credential(&headers).unwrap_or_default();
+        let principal = match authenticate_token(auth_cfg, &raw_token, now_epoch_sec()) {
+            Ok(p) => p,
+            Err(denial) => {
+                let status =
+                    StatusCode::from_u16(denial.status_code).unwrap_or(StatusCode::UNAUTHORIZED);
+                let mut resp = json_resp(
+                    status,
+                    json!({
+                        "error": denial.code,
+                        "detail": denial.detail,
+                        "surface": "vault",
+                    }),
+                );
+                if status == StatusCode::UNAUTHORIZED {
+                    resp.headers_mut().insert(
+                        HeaderName::from_static("www-authenticate"),
+                        HeaderValue::from_static("Bearer realm=\"spec-vault-rs\""),
+                    );
+                }
+                return resp;
+            }
+        };
+        let (operation, req_scopes, ref_name) = classify_vault_route(&method, pathname);
+        let vault_key = headers
+            .get("x-vault-key")
+            .and_then(|v| v.to_str().ok())
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        if let Err(denial) = authorize_vault_operation(
+            &principal,
+            operation,
+            req_scopes,
+            vault_key,
+            ref_name.as_deref(),
+        ) {
+            let status = StatusCode::from_u16(denial.status_code).unwrap_or(StatusCode::FORBIDDEN);
+            return json_resp(
+                status,
+                json!({
+                    "error": denial.code,
+                    "detail": denial.detail,
+                    "surface": "vault",
+                }),
+            );
+        }
+    } else if let Some(expected_token) = &state.auth_token {
         if expected_token.trim().is_empty() {
             return json_resp(StatusCode::UNAUTHORIZED, json!({ "error": "UNAUTHORIZED" }));
         }
@@ -128,8 +221,6 @@ async fn handle_vault_request(
             return json_resp(StatusCode::UNAUTHORIZED, json!({ "error": "UNAUTHORIZED" }));
         }
     }
-
-    let pathname = uri.path();
 
     if method == Method::GET && pathname == "/v1/vault/health" {
         let guard = state.store.lock().await;
@@ -467,13 +558,25 @@ pub async fn start_vault_http_server(
     port: u16,
     auth_token: Option<String>,
 ) -> std::io::Result<(SocketAddr, tokio::task::JoinHandle<()>)> {
+    let auth_config = AuthConfig::from_optional_secrets(auth_token.clone(), None);
+    start_vault_http_server_with_auth(store, host, port, auth_config).await
+}
+
+pub async fn start_vault_http_server_with_auth(
+    store: LocalSqliteVaultStore,
+    host: &str,
+    port: u16,
+    auth_config: Option<AuthConfig>,
+) -> std::io::Result<(SocketAddr, tokio::task::JoinHandle<()>)> {
     let listener = TcpListener::bind((host, port)).await?;
     let addr = listener.local_addr()?;
     let objects_dir = store.objects_dir.clone();
+    let legacy_token = auth_config.as_ref().and_then(|c| c.static_token.clone());
     let router = build_vault_router(VaultHttpServerState {
         store: Arc::new(Mutex::new(store)),
         objects_dir,
-        auth_token,
+        auth_token: legacy_token,
+        auth_config: auth_config.map(Arc::new),
     });
     let handle = tokio::spawn(async move {
         let _ = axum::serve(listener, router).await;

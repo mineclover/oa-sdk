@@ -1,3 +1,4 @@
+pub mod auth;
 pub mod diff;
 pub mod hash;
 pub mod manager;
