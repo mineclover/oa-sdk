@@ -16,6 +16,11 @@ import type { MastraModelConfig } from '@mastra/core/llm'
 import { convertArrayToReadableStream, MockLanguageModelV3 } from 'ai/test'
 import { loadAgentCatalog } from './agent-catalog-loader.js'
 import { createVercelOpenAiModel } from './aisdk-runner.js'
+import {
+  createAuthEngineFromCliFlags,
+  DEFAULT_AUTH_ENV_VAR,
+  extractCredentialFromEnv,
+} from './auth.js'
 import { loadEvalEnvironment } from './env-loader.js'
 import {
   createMastraMcpGateway,
@@ -36,6 +41,10 @@ export interface MastraMcpCliArgs {
   readonly httpPath: string
   readonly catalogDir?: string
   readonly mockMode?: MastraMcpMockMode
+  readonly authEnv?: string
+  readonly authSecretEnv?: string
+  readonly authPolicy?: string
+  readonly tokenEnv?: string
   readonly help?: boolean
 }
 
@@ -54,6 +63,10 @@ export function formatMastraMcpCliUsage(): string {
     '  --catalog-dir <dir>              Override agent-catalog directory',
     '  --mock-mode <valid-review|invalid-review>',
     '                                   Deterministic offline mock model for CI/testing',
+    '  --auth-env <ENV>                 Require static Bearer token from environment variable',
+    '  --auth-secret-env <ENV>          Verify oa1.* HMAC-SHA256 signed capability tokens',
+    '  --auth-policy <file>             Load oa-auth-policy/v1 JSON policy file',
+    '  --token-env <ENV>                STDIO caller session token env var (default: OA_AUTH_TOKEN)',
     '  -h, --help                       Show this help message',
   ].join('\n')
 }
@@ -65,6 +78,10 @@ export function parseMastraMcpCliArgs(argv: readonly string[]): MastraMcpCliArgs
   let httpPath = '/mcp'
   let catalogDir: string | undefined
   let mockMode: MastraMcpMockMode | undefined
+  let authEnv: string | undefined
+  let authSecretEnv: string | undefined
+  let authPolicy: string | undefined
+  let tokenEnv: string | undefined
   let help = false
 
   const readFlagValue = (index: number, flag: string): { value: string; nextIndex: number } => {
@@ -130,6 +147,22 @@ export function parseMastraMcpCliArgs(argv: readonly string[]): MastraMcpCliArgs
       }
       mockMode = value as MastraMcpMockMode
       i = nextIndex
+    } else if (arg === '--auth-env' || arg.startsWith('--auth-env=')) {
+      const { value, nextIndex } = readFlagValue(i, '--auth-env')
+      authEnv = value
+      i = nextIndex
+    } else if (arg === '--auth-secret-env' || arg.startsWith('--auth-secret-env=')) {
+      const { value, nextIndex } = readFlagValue(i, '--auth-secret-env')
+      authSecretEnv = value
+      i = nextIndex
+    } else if (arg === '--auth-policy' || arg.startsWith('--auth-policy=')) {
+      const { value, nextIndex } = readFlagValue(i, '--auth-policy')
+      authPolicy = value
+      i = nextIndex
+    } else if (arg === '--token-env' || arg.startsWith('--token-env=')) {
+      const { value, nextIndex } = readFlagValue(i, '--token-env')
+      tokenEnv = value
+      i = nextIndex
     } else {
       throw new Error(`Unknown CLI argument '${arg}'. Run with --help for usage.`)
     }
@@ -152,6 +185,10 @@ export function parseMastraMcpCliArgs(argv: readonly string[]): MastraMcpCliArgs
     httpPath,
     ...(catalogDir ? { catalogDir } : {}),
     ...(mockMode ? { mockMode } : {}),
+    ...(authEnv ? { authEnv } : {}),
+    ...(authSecretEnv ? { authSecretEnv } : {}),
+    ...(authPolicy ? { authPolicy } : {}),
+    ...(tokenEnv ? { tokenEnv } : {}),
     ...(help ? { help: true } : {}),
   }
 }
@@ -240,9 +277,17 @@ export async function runMastraMcpCli(
     }
   }
 
+  const authEngine = createAuthEngineFromCliFlags({
+    authEnvVar: args.authEnv,
+    authSecretEnvVar: args.authSecretEnv,
+    authPolicyPath: args.authPolicy,
+    staticTokenSurfaces: ['mcp', 'gateway'],
+  })
+
   const gateway = createMastraMcpGateway({
     catalog,
     ...(model ? { model } : {}),
+    ...(authEngine ? { auth: authEngine } : {}),
   })
 
   const detachStdinOnShutdown = runOptions.detachStdinOnShutdown ?? false
@@ -301,10 +346,17 @@ export async function runMastraMcpCli(
     return
   }
 
-  const runningStdio = await startMastraMcpStdioServer({ gateway })
+  const stdioSessionCred = extractCredentialFromEnv(
+    process.env,
+    args.tokenEnv ?? DEFAULT_AUTH_ENV_VAR,
+  )
+  const runningStdio = await startMastraMcpStdioServer({
+    gateway,
+    ...(stdioSessionCred ? { sessionCredential: stdioSessionCred } : {}),
+  })
 
   process.stderr.write(
-    `[mastra-mcp-cli] listening on STDIO (protocol=${MCP_PROTOCOL_VERSION}, catalog=${catalogDir}, mockMode=${args.mockMode ?? 'live'})\n`,
+    `[mastra-mcp-cli] listening on STDIO (protocol=${MCP_PROTOCOL_VERSION}, catalog=${catalogDir}, mockMode=${args.mockMode ?? 'live'}, auth=${Boolean(authEngine)})\n`,
   )
 
   const shutdown = async (): Promise<void> => {

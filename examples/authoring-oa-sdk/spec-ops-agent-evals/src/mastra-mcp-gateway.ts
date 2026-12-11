@@ -55,6 +55,17 @@ import {
   type WorkflowExecutionKind,
 } from './agent-catalog-loader.js'
 import {
+  authorizeMcpJsonRpcRequest,
+  DEFAULT_AUTH_ENV_VAR,
+  extractCredentialFromEnv,
+  extractCredentialFromHeaders,
+  filterAuthorizedMcpResources,
+  filterAuthorizedMcpTools,
+  type AuthCredential,
+  type AuthEngine,
+  type AuthPrincipal,
+} from './auth.js'
+import {
   executeAgentDelegationTransport,
   type AgentDelegateProtocol,
   type AgentDelegationBridge,
@@ -421,11 +432,17 @@ export interface CreateMastraMcpGatewayOptions {
   readonly serverName?: string
   readonly serverVersion?: string
   readonly description?: string
+  /** Optional universal `AuthEngine` enforcing MCP 2026-07-28 auth, per-tool scopes, and `tools/list` filtering. */
+  readonly auth?: AuthEngine
+  /** Optional API-Key HTTP header name (default `'x-api-key'`). */
+  readonly apiKeyHeader?: string
 }
 
 export interface MastraMcpStdioOptions {
   readonly input?: Readable
   readonly output?: Writable
+  /** Optional STDIO session credential (defaults to `process.env.OA_AUTH_TOKEN` when `gateway.auth` is enabled). */
+  readonly sessionCredential?: AuthCredential | string
 }
 
 const LIST_AGENTS_INPUT_SCHEMA: JsonSchemaObject = {
@@ -576,6 +593,8 @@ export class MastraAgentCatalogMcpServer extends MCPServerBase<string> {
   readonly catalog: LoadedAgentCatalog
   readonly registry: AgentBindingRegistry
   readonly delegationBridge: AgentDelegationBridge
+  readonly auth?: AuthEngine
+  private readonly apiKeyHeader?: string
   private readonly ownedBridge?: MastraLocalDelegationBridge
   private readonly delegationProtocol: AgentDelegateProtocol
   private readonly toolDefinitions = new Map<string, GatewayToolDefinition>()
@@ -612,6 +631,8 @@ export class MastraAgentCatalogMcpServer extends MCPServerBase<string> {
 
     this.catalog = options.catalog
     this.registry = registry
+    this.auth = options.auth
+    this.apiKeyHeader = options.apiKeyHeader
     this.delegationProtocol = options.delegationProtocol ?? 'mastra-local'
 
     if (options.delegationBridge) {
@@ -1080,7 +1101,14 @@ export class MastraAgentCatalogMcpServer extends MCPServerBase<string> {
   // Unified MCP 2026-07-28 JSON-RPC 2.0 Dispatcher
   // --------------------------------------------------------------------------
 
-  async handleJsonRpcMessage(rawMessage: unknown): Promise<JsonRpcResponse | null> {
+  async handleJsonRpcMessage(
+    rawMessage: unknown,
+    rpcContext?: {
+      readonly transportCredential?: AuthCredential | null
+      readonly authenticatedPrincipal?: AuthPrincipal
+      readonly tenant?: string
+    },
+  ): Promise<JsonRpcResponse | null> {
     if (rawMessage === null || typeof rawMessage !== 'object' || Array.isArray(rawMessage)) {
       return {
         jsonrpc: '2.0',
@@ -1102,6 +1130,41 @@ export class MastraAgentCatalogMcpServer extends MCPServerBase<string> {
 
     if (msg.method === 'notifications/initialized' || msg.method.startsWith('notifications/')) {
       return null
+    }
+
+    let sanitizedParams: Record<string, unknown> =
+      msg.params && typeof msg.params === 'object' && !Array.isArray(msg.params)
+        ? (msg.params as Record<string, unknown>)
+        : {}
+    let verifiedPrincipal: AuthPrincipal | undefined = rpcContext?.authenticatedPrincipal
+
+    if (this.auth) {
+      const authRes = await authorizeMcpJsonRpcRequest(this.auth, {
+        method: msg.method,
+        params: msg.params,
+        serverId: this.name,
+        tenant: rpcContext?.tenant,
+        transportCredential: rpcContext?.transportCredential,
+        authenticatedPrincipal: rpcContext?.authenticatedPrincipal,
+      })
+      sanitizedParams = authRes.sanitizedParams
+      if (!authRes.decision.allowed) {
+        return {
+          jsonrpc: '2.0',
+          id,
+          error: {
+            code: authRes.decision.jsonRpcCode ?? (authRes.decision.httpStatus === 401 ? -32001 : -32003),
+            message: authRes.decision.reason ?? 'MCP request denied by auth policy.',
+            data: {
+              code: authRes.decision.code ?? 'FORBIDDEN',
+              surface: 'mcp',
+              ...(authRes.toolName ? { toolName: authRes.toolName } : {}),
+              ...(authRes.resourceUri ? { resourceUri: authRes.resourceUri } : {}),
+            },
+          },
+        }
+      }
+      verifiedPrincipal = authRes.decision.principal
     }
 
     try {
@@ -1131,11 +1194,17 @@ export class MastraAgentCatalogMcpServer extends MCPServerBase<string> {
         }
         case 'tools/list': {
           const listed = this.getToolListInfo()
+          const visibleTools = verifiedPrincipal
+            ? filterAuthorizedMcpTools(verifiedPrincipal, listed.tools, {
+                serverId: this.name,
+                tenant: rpcContext?.tenant,
+              })
+            : listed.tools
           return {
             jsonrpc: '2.0',
             id,
             result: {
-              tools: listed.tools.map((t) => ({
+              tools: visibleTools.map((t) => ({
                 name: t.name,
                 ...(t.description ? { description: t.description } : {}),
                 inputSchema: t.inputSchema,
@@ -1146,7 +1215,7 @@ export class MastraAgentCatalogMcpServer extends MCPServerBase<string> {
           }
         }
         case 'tools/call': {
-          const params = (msg.params ?? {}) as { name?: unknown; arguments?: unknown }
+          const params = sanitizedParams as { name?: unknown; arguments?: unknown }
           if (typeof params.name !== 'string' || !params.name.trim()) {
             return {
               jsonrpc: '2.0',
@@ -1189,10 +1258,16 @@ export class MastraAgentCatalogMcpServer extends MCPServerBase<string> {
         }
         case 'resources/list': {
           const res = await this.listResources()
-          return { jsonrpc: '2.0', id, result: res }
+          const visibleResources = verifiedPrincipal
+            ? filterAuthorizedMcpResources(verifiedPrincipal, res.resources, {
+                serverId: this.name,
+                tenant: rpcContext?.tenant,
+              })
+            : res.resources
+          return { jsonrpc: '2.0', id, result: { resources: visibleResources } }
         }
         case 'resources/read': {
-          const params = (msg.params ?? {}) as { uri?: unknown }
+          const params = sanitizedParams as { uri?: unknown }
           if (typeof params.uri !== 'string' || !params.uri.trim()) {
             return {
               jsonrpc: '2.0',
@@ -1252,6 +1327,162 @@ export class MastraAgentCatalogMcpServer extends MCPServerBase<string> {
   }
 
   // --------------------------------------------------------------------------
+  // Web-Standard Fetch Handler (Zero-Copy Mount into `createAuthGateway`)
+  // --------------------------------------------------------------------------
+
+  createFetchHandler(options?: {
+    readonly httpPath?: string
+  }): (
+    request: Request,
+    context?: { readonly principal?: AuthPrincipal; readonly tenant?: string },
+  ) => Promise<Response> {
+    const expectedPath = (options?.httpPath ?? '/mcp').replace(/\/+$/, '') || '/mcp'
+    return async (request, context) => {
+      const url = new URL(request.url)
+      const actualPath = url.pathname.replace(/\/+$/, '') || '/'
+      if (actualPath !== expectedPath && expectedPath !== '/') {
+        return new Response(JSON.stringify({ error: `Not found: ${url.pathname}` }), {
+          status: 404,
+          headers: { 'content-type': 'application/json' },
+        })
+      }
+
+      const commonHeaders: Record<string, string> = {
+        'mcp-protocol-version': MCP_PROTOCOL_VERSION,
+        'cache-control': 'no-store',
+      }
+
+      let transportCredential: AuthCredential | null = null
+      let authenticatedPrincipal: AuthPrincipal | undefined = context?.principal
+      const tenant = context?.tenant ?? request.headers.get('x-tenant-id')?.trim() ?? undefined
+
+      if (this.auth && !authenticatedPrincipal) {
+        transportCredential = extractCredentialFromHeaders(request.headers, {
+          apiKeyHeader: this.apiKeyHeader,
+        })
+        const authCheck = await this.auth.authenticate(transportCredential, { surface: 'mcp' })
+        if (!authCheck.allowed || !authCheck.principal) {
+          return new Response(
+            JSON.stringify({
+              jsonrpc: '2.0',
+              id: null,
+              error: {
+                code: authCheck.jsonRpcCode ?? -32001,
+                message: authCheck.reason ?? 'Authentication required.',
+                data: { code: authCheck.code ?? 'UNAUTHENTICATED', surface: 'mcp' },
+              },
+            }),
+            {
+              status: authCheck.httpStatus === 200 ? 401 : authCheck.httpStatus,
+              headers: {
+                ...commonHeaders,
+                'content-type': 'application/json',
+                'www-authenticate': `Bearer realm="${this.name}"`,
+              },
+            },
+          )
+        }
+        authenticatedPrincipal = authCheck.principal
+      }
+
+      if (request.method === 'DELETE') {
+        return new Response(null, { status: 204, headers: commonHeaders })
+      }
+      if (request.method !== 'POST') {
+        return new Response(
+          JSON.stringify({
+            error:
+              'Method not allowed. MCP 2026-07-28 Streamable HTTP accepts POST JSON-RPC 2.0 requests (standalone SSE GET is unsupported).',
+          }),
+          {
+            status: 405,
+            headers: {
+              ...commonHeaders,
+              allow: 'POST, DELETE',
+              'content-type': 'application/json',
+            },
+          },
+        )
+      }
+
+      const bodyBytes = new Uint8Array(await request.arrayBuffer())
+      if (bodyBytes.byteLength > MAX_MCP_HTTP_BODY_BYTES) {
+        return new Response(
+          JSON.stringify({
+            jsonrpc: '2.0',
+            id: null,
+            error: {
+              code: -32600,
+              message: `MCP HTTP request body exceeds ${MAX_MCP_HTTP_BODY_BYTES} bytes limit`,
+            },
+          }),
+          {
+            status: 413,
+            headers: { ...commonHeaders, 'content-type': 'application/json' },
+          },
+        )
+      }
+      const rawBody = new TextDecoder('utf-8').decode(bodyBytes)
+      let parsed: unknown
+      try {
+        parsed = JSON.parse(rawBody)
+      } catch {
+        return new Response(
+          JSON.stringify({
+            jsonrpc: '2.0',
+            id: null,
+            error: { code: -32700, message: 'Parse error: invalid JSON payload' },
+          }),
+          {
+            status: 400,
+            headers: { ...commonHeaders, 'content-type': 'application/json' },
+          },
+        )
+      }
+
+      const rpcCtx = {
+        transportCredential,
+        authenticatedPrincipal,
+        ...(tenant ? { tenant } : {}),
+      }
+
+      if (Array.isArray(parsed)) {
+        if (parsed.length === 0) {
+          return new Response(
+            JSON.stringify({
+              jsonrpc: '2.0',
+              id: null,
+              error: { code: -32600, message: 'Invalid Request: empty JSON-RPC batch' },
+            }),
+            { status: 400, headers: { ...commonHeaders, 'content-type': 'application/json' } },
+          )
+        }
+        const responses: JsonRpcResponse[] = []
+        for (const item of parsed) {
+          const reply = await this.handleJsonRpcMessage(item, rpcCtx)
+          if (reply !== null) responses.push(reply)
+        }
+        if (responses.length === 0) {
+          return new Response(null, { status: 202, headers: commonHeaders })
+        }
+        return new Response(JSON.stringify(responses), {
+          status: 200,
+          headers: { ...commonHeaders, 'content-type': 'application/json' },
+        })
+      }
+
+      const reply = await this.handleJsonRpcMessage(parsed, rpcCtx)
+      if (reply === null) {
+        return new Response(null, { status: 202, headers: commonHeaders })
+      }
+      return new Response(JSON.stringify(reply), {
+        status: 200,
+        headers: { ...commonHeaders, 'content-type': 'application/json' },
+      })
+    }
+  }
+
+  // --------------------------------------------------------------------------
   // Streamable HTTP Transport (MCP 2026-07-28 — NO deprecated SSE)
   // --------------------------------------------------------------------------
 
@@ -1269,6 +1500,39 @@ export class MastraAgentCatalogMcpServer extends MCPServerBase<string> {
     const commonHeaders = {
       'mcp-protocol-version': MCP_PROTOCOL_VERSION,
       'cache-control': 'no-store',
+    }
+
+    let transportCredential: AuthCredential | null = null
+    let authenticatedPrincipal: AuthPrincipal | undefined
+    const rawTenant = req.headers['x-tenant-id']
+    const tenant = typeof rawTenant === 'string' && rawTenant.trim() ? rawTenant.trim() : undefined
+
+    if (this.auth) {
+      transportCredential = extractCredentialFromHeaders(req.headers, {
+        apiKeyHeader: this.apiKeyHeader,
+      })
+      const authCheck = await this.auth.authenticate(transportCredential, { surface: 'mcp' })
+      if (!authCheck.allowed || !authCheck.principal) {
+        const status = authCheck.httpStatus === 200 ? 401 : authCheck.httpStatus
+        res.writeHead(status, {
+          ...commonHeaders,
+          'content-type': 'application/json',
+          ...(status === 401 ? { 'www-authenticate': `Bearer realm="${this.name}"` } : {}),
+        })
+        res.end(
+          JSON.stringify({
+            jsonrpc: '2.0',
+            id: null,
+            error: {
+              code: authCheck.jsonRpcCode ?? -32001,
+              message: authCheck.reason ?? 'Authentication required.',
+              data: { code: authCheck.code ?? 'UNAUTHENTICATED', surface: 'mcp' },
+            },
+          }),
+        )
+        return
+      }
+      authenticatedPrincipal = authCheck.principal
     }
 
     if (req.method === 'DELETE') {
@@ -1323,6 +1587,12 @@ export class MastraAgentCatalogMcpServer extends MCPServerBase<string> {
       return
     }
 
+    const rpcCtx = {
+      transportCredential,
+      authenticatedPrincipal,
+      ...(tenant ? { tenant } : {}),
+    }
+
     if (Array.isArray(parsed)) {
       if (parsed.length === 0) {
         res.writeHead(400, { ...commonHeaders, 'content-type': 'application/json' })
@@ -1337,7 +1607,7 @@ export class MastraAgentCatalogMcpServer extends MCPServerBase<string> {
       }
       const responses: JsonRpcResponse[] = []
       for (const item of parsed) {
-        const reply = await this.handleJsonRpcMessage(item)
+        const reply = await this.handleJsonRpcMessage(item, rpcCtx)
         if (reply !== null) responses.push(reply)
       }
       if (responses.length === 0) {
@@ -1350,7 +1620,7 @@ export class MastraAgentCatalogMcpServer extends MCPServerBase<string> {
       return
     }
 
-    const reply = await this.handleJsonRpcMessage(parsed)
+    const reply = await this.handleJsonRpcMessage(parsed, rpcCtx)
     if (reply === null) {
       res.writeHead(202, commonHeaders)
       res.end()
@@ -1367,6 +1637,17 @@ export class MastraAgentCatalogMcpServer extends MCPServerBase<string> {
   override async startStdio(options?: MastraMcpStdioOptions): Promise<void> {
     const input: Readable = options?.input ?? process.stdin
     const output: Writable = options?.output ?? process.stdout
+    const rawSessionCred = options?.sessionCredential
+    const stdioSessionCred: AuthCredential | null =
+      typeof rawSessionCred === 'string'
+        ? rawSessionCred.trim()
+          ? {
+              scheme: rawSessionCred.trim().startsWith('oa1.') ? 'signed-token' : 'env',
+              token: rawSessionCred.trim(),
+              source: 'stdio:session',
+            }
+          : null
+        : rawSessionCred ?? extractCredentialFromEnv(process.env, DEFAULT_AUTH_ENV_VAR)
 
     let buffer = ''
     const decoder = new StringDecoder('utf8')
@@ -1394,7 +1675,9 @@ export class MastraAgentCatalogMcpServer extends MCPServerBase<string> {
         return
       }
       try {
-        const reply = await this.handleJsonRpcMessage(parsed)
+        const reply = await this.handleJsonRpcMessage(parsed, {
+          transportCredential: stdioSessionCred,
+        })
         if (reply !== null) {
           safeWrite(`${JSON.stringify(reply)}\n`)
         }
@@ -1586,10 +1869,12 @@ export async function startMastraMcpStdioServer(options: {
   readonly gateway: MastraAgentCatalogMcpServer
   readonly input?: Readable
   readonly output?: Writable
+  readonly sessionCredential?: AuthCredential | string
 }): Promise<RunningMastraMcpStdioTransport> {
   await options.gateway.startStdio({
     ...(options.input ? { input: options.input } : {}),
     ...(options.output ? { output: options.output } : {}),
+    ...(options.sessionCredential ? { sessionCredential: options.sessionCredential } : {}),
   })
   return {
     gateway: options.gateway,

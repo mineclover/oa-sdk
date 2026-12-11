@@ -17,6 +17,7 @@ import type {
   LoadedAgentCatalog,
 } from '../agent-catalog-loader.js'
 import type { AgentBindingRegistry } from '../mastra-mcp-gateway.js'
+import type { AuthCredential, AuthEngine } from '../auth.js'
 import type {
   AcpForegroundState,
   AgentSessionMode,
@@ -386,6 +387,10 @@ export interface CreateAcpV2AdapterOptions {
   /** Optional hook run inside a prompt turn (e.g. deterministic mock mutate-attempt probe). */
   readonly onTurnProbe?: (ctx: AcpTurnProbeHookContext) => Promise<void> | void
   readonly logError?: (message: string) => void
+  /** Optional universal `AuthEngine` enforcing ACP v2 caller auth, agent allowlists, workspacePolicy ceilings, and session ownership isolation. */
+  readonly auth?: AuthEngine
+  /** Optional default STDIO session credential (e.g. from `OA_AUTH_TOKEN` env). */
+  readonly sessionCredential?: AuthCredential | string
 }
 
 export interface AcpV2Adapter {

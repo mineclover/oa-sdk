@@ -21,6 +21,11 @@ import { convertArrayToReadableStream, MockLanguageModelV3 } from 'ai/test'
 import { z } from 'zod'
 import { loadAgentCatalog } from '../agent-catalog-loader.js'
 import { createVercelOpenAiModel } from '../aisdk-runner.js'
+import {
+  createAuthEngineFromCliFlags,
+  DEFAULT_AUTH_ENV_VAR,
+  extractCredentialFromEnv,
+} from '../auth.js'
 import { loadEvalEnvironment } from '../env-loader.js'
 import { resolveModelLadder } from '../model-routing.js'
 import { AGENT_CATALOG_DIR } from '../workspace-registry.js'
@@ -38,6 +43,10 @@ export interface AcpV2CliArgs {
   readonly agentId?: string
   readonly storagePath?: string
   readonly mockMode?: AcpV2MockMode
+  readonly authEnv?: string
+  readonly authSecretEnv?: string
+  readonly authPolicy?: string
+  readonly tokenEnv?: string
   readonly help?: boolean
 }
 
@@ -50,6 +59,10 @@ export function formatAcpV2CliUsage(): string {
     '  --agent-id <id>         Default agent ID (e.g. AGENT-ARCHITECTURE-REVIEWER)',
     '  --storage-path <file>   LibSQL storage file path or :memory:',
     '  --mock-mode <mode>      valid-review | permission-then-review | invalid-review | mutate-attempt',
+    '  --auth-env <ENV>        Require static Bearer token from environment variable',
+    '  --auth-secret-env <ENV> Verify oa1.* HMAC-SHA256 signed capability tokens',
+    '  --auth-policy <file>    Load oa-auth-policy/v1 JSON policy file',
+    '  --token-env <ENV>       STDIO session caller token env var (default: OA_AUTH_TOKEN)',
     '  -h, --help              Show this help message',
   ].join('\n')
 }
@@ -66,6 +79,10 @@ export function parseAcpV2CliArgs(argv: readonly string[]): AcpV2CliArgs {
   let agentId: string | undefined
   let storagePath: string | undefined
   let mockMode: AcpV2MockMode | undefined
+  let authEnv: string | undefined
+  let authSecretEnv: string | undefined
+  let authPolicy: string | undefined
+  let tokenEnv: string | undefined
   let help = false
 
   const readFlagValue = (index: number, flag: string): { value: string; nextIndex: number } => {
@@ -112,6 +129,22 @@ export function parseAcpV2CliArgs(argv: readonly string[]): AcpV2CliArgs {
       }
       mockMode = value as AcpV2MockMode
       i = nextIndex
+    } else if (arg === '--auth-env' || arg.startsWith('--auth-env=')) {
+      const { value, nextIndex } = readFlagValue(i, '--auth-env')
+      authEnv = value
+      i = nextIndex
+    } else if (arg === '--auth-secret-env' || arg.startsWith('--auth-secret-env=')) {
+      const { value, nextIndex } = readFlagValue(i, '--auth-secret-env')
+      authSecretEnv = value
+      i = nextIndex
+    } else if (arg === '--auth-policy' || arg.startsWith('--auth-policy=')) {
+      const { value, nextIndex } = readFlagValue(i, '--auth-policy')
+      authPolicy = value
+      i = nextIndex
+    } else if (arg === '--token-env' || arg.startsWith('--token-env=')) {
+      const { value, nextIndex } = readFlagValue(i, '--token-env')
+      tokenEnv = value
+      i = nextIndex
     } else {
       throw new Error(`Unknown CLI argument '${arg}'. Run with --help for usage.`)
     }
@@ -132,6 +165,10 @@ export function parseAcpV2CliArgs(argv: readonly string[]): AcpV2CliArgs {
     ...(agentId ? { agentId } : {}),
     ...(storagePath ? { storagePath } : {}),
     ...(mockMode ? { mockMode } : {}),
+    ...(authEnv ? { authEnv } : {}),
+    ...(authSecretEnv ? { authSecretEnv } : {}),
+    ...(authPolicy ? { authPolicy } : {}),
+    ...(tokenEnv ? { tokenEnv } : {}),
     ...(help ? { help: true } : {}),
   }
 }
@@ -379,6 +416,17 @@ export async function runAcpV2Cli(
     }
   }
 
+  const authEngine = createAuthEngineFromCliFlags({
+    authEnvVar: args.authEnv,
+    authSecretEnvVar: args.authSecretEnv,
+    authPolicyPath: args.authPolicy,
+    staticTokenSurfaces: ['acp', 'gateway'],
+  })
+  const sessionCred = extractCredentialFromEnv(
+    process.env,
+    args.tokenEnv ?? DEFAULT_AUTH_ENV_VAR,
+  )
+
   const server = await startAcpV2StdioServer({
     catalog,
     storage,
@@ -386,13 +434,15 @@ export async function runAcpV2Cli(
     ...(model ? { model } : {}),
     ...(tools ? { tools } : {}),
     ...(onTurnProbe ? { onTurnProbe } : {}),
+    ...(authEngine ? { auth: authEngine } : {}),
+    ...(sessionCred ? { sessionCredential: sessionCred } : {}),
     logError: (msg) => {
       process.stderr.write(`${msg}\n`)
     },
   })
 
   process.stderr.write(
-    `[acp-v2-adapter] listening on STDIO (catalog=${catalogDir}, mockMode=${args.mockMode ?? 'live'})\n`,
+    `[acp-v2-adapter] listening on STDIO (catalog=${catalogDir}, mockMode=${args.mockMode ?? 'live'}, auth=${Boolean(authEngine)})\n`,
   )
 
   const detachStdinOnShutdown = runOptions.detachStdinOnShutdown ?? false

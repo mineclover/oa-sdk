@@ -16,6 +16,14 @@ import {
   type SpecVaultManager,
 } from '../../../../packages/authoring-kit/src/vault/index.js'
 import {
+  createAuthEngineFromCliFlags,
+  extractCredentialFromHeaders,
+  matchResourcePattern,
+  type AuthEngine,
+  type AuthPrincipal,
+  type AuthStudioOperation,
+} from './auth.js'
+import {
   DEFAULT_GOOGLE_TOOLS_PIN_PATH,
   DEFAULT_NOVEL_ENGINE_MD_META_DIR,
   verifyGoogleToolsVendorPin,
@@ -182,12 +190,17 @@ function isPathInsideAnyRoot(targetPath: string, allowedRoots: readonly string[]
   return false
 }
 
-function jsonResponse(data: unknown, status = 200): Response {
+function jsonResponse(
+  data: unknown,
+  status = 200,
+  extraHeaders?: Readonly<Record<string, string>>,
+): Response {
   return new Response(JSON.stringify(data, null, 2), {
     status,
     headers: {
       'content-type': 'application/json; charset=utf-8',
       ...STUDIO_SECURITY_HEADERS,
+      ...(extraHeaders ?? {}),
     },
   })
 }
@@ -365,6 +378,42 @@ export interface StudioHandlerOptions {
   readonly studioStorage?: StudioStorageBackend
   readonly vaultDir?: string
   readonly vault?: SpecVaultManager
+  /** Optional universal `AuthEngine` protecting all `/api/studio/*` endpoints with scopes & workspace ACLs. */
+  readonly auth?: AuthEngine
+  /** Optional API-Key header name (default `'x-api-key'`). */
+  readonly apiKeyHeader?: string
+  /** Require authentication even for `GET /` HTML shell (default `false` so browser UI can prompt for Bearer token). */
+  readonly requireAuthForUi?: boolean
+}
+
+function classifyStudioRouteAuth(
+  method: string,
+  pathname: string,
+  url: URL,
+): {
+  readonly operation: AuthStudioOperation
+  readonly requiredScopes: readonly string[]
+  readonly workspaceId?: string
+} {
+  const queryWs = url.searchParams.get('workspace')?.trim() || undefined
+  if (method === 'GET' && pathname === '/api/studio/meeting-events/proxy') {
+    return {
+      operation: 'proxy',
+      requiredScopes: ['studio:proxy'],
+      ...(queryWs ? { workspaceId: queryWs } : {}),
+    }
+  }
+  if (method === 'POST' && pathname.endsWith('/resume')) {
+    return { operation: 'hitl-resume', requiredScopes: ['studio:hitl:resume'] }
+  }
+  if (method === 'POST' && pathname.endsWith('/stream')) {
+    return { operation: 'execute', requiredScopes: ['studio:execute'] }
+  }
+  return {
+    operation: 'read',
+    requiredScopes: ['studio:read'],
+    ...(queryWs ? { workspaceId: queryWs } : {}),
+  }
 }
 
 export function createStudioFetchHandler(
@@ -443,11 +492,102 @@ export function createStudioFetchHandler(
     return cachedDagRuntime
   }
 
-  return async function handleStudioRequest(req: Request): Promise<Response> {
+  const authEngine = options?.auth
+
+  return async function handleStudioRequest(
+    req: Request,
+    dispatchContext?: { readonly principal?: AuthPrincipal; readonly tenant?: string },
+  ): Promise<Response> {
     const url = new URL(req.url)
     const { pathname } = url
 
     try {
+      let authenticatedPrincipal: AuthPrincipal | undefined = dispatchContext?.principal
+
+      if (authEngine) {
+        const isUiShell = req.method === 'GET' && pathname === '/'
+        const isHealth = req.method === 'GET' && pathname === '/api/studio/health'
+        if (!isUiShell || options?.requireAuthForUi) {
+          const routeAuth = classifyStudioRouteAuth(req.method, pathname, url)
+          const credential = extractCredentialFromHeaders(req.headers, {
+            apiKeyHeader: options?.apiKeyHeader,
+          })
+          const tenant =
+            dispatchContext?.tenant ?? req.headers.get('x-tenant-id')?.trim() ?? undefined
+          const authReq = {
+            surface: 'studio' as const,
+            action: `${req.method} ${pathname}`,
+            requiredScopes: routeAuth.requiredScopes,
+            ...(tenant ? { tenant } : {}),
+            resource: routeAuth.workspaceId
+              ? `studio:workspace:${routeAuth.workspaceId}`
+              : pathname,
+            studio: {
+              operation: routeAuth.operation,
+              ...(routeAuth.workspaceId ? { workspaceId: routeAuth.workspaceId } : {}),
+            },
+          }
+          const decision = authenticatedPrincipal
+            ? await authEngine.authorizePrincipal(authenticatedPrincipal, authReq)
+            : await authEngine.authenticateAndAuthorize(credential, authReq)
+
+          if (!decision.allowed) {
+            if (isHealth && decision.httpStatus === 401) {
+              return jsonResponse({
+                status: 'ok',
+                authEnabled: true,
+                authRequired: true,
+                engine: 'mastra+ai-sdk-v7',
+              })
+            }
+            const status = decision.httpStatus === 200 ? 403 : decision.httpStatus
+            return jsonResponse(
+              {
+                error: decision.code ?? (status === 401 ? 'UNAUTHORIZED' : 'FORBIDDEN'),
+                ...(decision.reason ? { detail: decision.reason } : {}),
+                surface: 'studio',
+              },
+              status,
+              status === 401
+                ? { 'www-authenticate': 'Bearer realm="spec-ops-studio"' }
+                : undefined,
+            )
+          }
+          authenticatedPrincipal = decision.principal
+        }
+      }
+
+      const assertWorkspaceAuthorized = async (
+        workspaceId: string | undefined,
+        operation: AuthStudioOperation,
+      ): Promise<Response | null> => {
+        if (!authEngine || !authenticatedPrincipal || !workspaceId) return null
+        const decision = await authEngine.authorizePrincipal(authenticatedPrincipal, {
+          surface: 'studio',
+          action: `studio:${operation}:${workspaceId}`,
+          requiredScopes: [
+            operation === 'execute'
+              ? 'studio:execute'
+              : operation === 'hitl-resume'
+                ? 'studio:hitl:resume'
+                : 'studio:read',
+          ],
+          resource: `studio:workspace:${workspaceId}`,
+          studio: { operation, workspaceId },
+        })
+        if (!decision.allowed) {
+          return jsonResponse(
+            {
+              error: decision.code ?? 'WORKSPACE_DENIED',
+              detail: decision.reason ?? `Workspace '${workspaceId}' is not permitted.`,
+              surface: 'studio',
+            },
+            403,
+          )
+        }
+        return null
+      }
+
       if (req.method === 'GET' && pathname === '/') {
         return new Response(renderStudioHtml(runtime.listWorkspaces()), {
           status: 200,
@@ -459,8 +599,15 @@ export function createStudioFetchHandler(
       }
 
       if (req.method === 'GET' && pathname === '/api/studio/workspaces') {
+        const allowList = authenticatedPrincipal?.studio?.allowWorkspaces
+        const visibleWorkspaces =
+          allowList && allowList.length > 0
+            ? runtime.listWorkspaces().filter((ws) =>
+                allowList.some((pat) => matchResourcePattern(ws.id, pat)),
+              )
+            : runtime.listWorkspaces()
         return jsonResponse({
-          workspaces: runtime.listWorkspaces().map((ws) => ({
+          workspaces: visibleWorkspaces.map((ws) => ({
             id: ws.id,
             label: ws.label,
             gradingStrategy: ws.gradingStrategy,
@@ -480,6 +627,8 @@ export function createStudioFetchHandler(
           langfuseEnabled: runtime.langfuseEnabled,
           persistentStorage: Boolean(activeStorage?.isPersistent),
           vaultEnabled: Boolean(cachedVault || options?.vaultDir),
+          authEnabled: Boolean(authEngine),
+          ...(authenticatedPrincipal ? { principalId: authenticatedPrincipal.id } : {}),
           activeRuns: studioRuns.length,
           workspaces: runtime.listWorkspaces().map((ws) => ws.id),
         })
@@ -668,6 +817,11 @@ export function createStudioFetchHandler(
             422,
           )
         }
+        const wsDeny = await assertWorkspaceAuthorized(
+          parsed.data.workspace ?? 'evidence-flow-graph',
+          'execute',
+        )
+        if (wsDeny) return wsDeny
         await ensureStudioStorageInit()
         const resolvedVault = await ensureVault()
         const dagRt = getDagRuntime()
@@ -774,6 +928,11 @@ export function createStudioFetchHandler(
             422,
           )
         }
+        const wsDeny = await assertWorkspaceAuthorized(
+          parsed.data.workspace ?? 'evidence-flow-graph',
+          'execute',
+        )
+        if (wsDeny) return wsDeny
         await ensureStudioStorageInit()
         const procRuntime = getProcedureRuntime()
         const stream = createUIMessageStream<StudioUIMessage>({
@@ -969,6 +1128,11 @@ export function createStudioFetchHandler(
             422,
           )
         }
+        const wsDeny = await assertWorkspaceAuthorized(
+          parsed.data.workspace ?? 'spec-ops',
+          'execute',
+        )
+        if (wsDeny) return wsDeny
         await ensureStudioStorageInit()
 
         const stream = createUIMessageStream<StudioUIMessage>({
@@ -1076,6 +1240,9 @@ export interface StartStudioHttpServerOptions {
   readonly studioStorage?: StudioStorageBackend
   readonly vaultDir?: string
   readonly vault?: SpecVaultManager
+  readonly auth?: AuthEngine
+  readonly apiKeyHeader?: string
+  readonly requireAuthForUi?: boolean
 }
 
 export async function startStudioHttpServer(options: StartStudioHttpServerOptions = {}): Promise<{
@@ -1150,6 +1317,11 @@ export async function startStudioHttpServer(options: StartStudioHttpServerOption
     ...(effectiveStorage ? { storage: effectiveStorage } : {}),
     ...(studioStorage ? { studioStorage } : {}),
     ...(vault ? { vault } : {}),
+    ...(options.auth ? { auth: options.auth } : {}),
+    ...(options.apiKeyHeader ? { apiKeyHeader: options.apiKeyHeader } : {}),
+    ...(options.requireAuthForUi !== undefined
+      ? { requireAuthForUi: options.requireAuthForUi }
+      : {}),
   })
 
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
@@ -1270,6 +1442,9 @@ export function formatStudioServerUsage(): string {
     '  --port <0..65535>       Bind port (default: 8788)',
     '  --storage-path <file>   SQLite storage path for persistent HITL runs',
     '  --vault-dir <dir>       SpecVault directory or workspace path',
+    '  --auth-env <ENV>        Require static Bearer token from environment variable',
+    '  --auth-secret-env <ENV> Verify oa1.* HMAC-SHA256 signed capability tokens',
+    '  --auth-policy <file>    Load oa-auth-policy/v1 JSON policy file',
     '  -h, --help              Show this help message',
   ].join('\n')
 }
@@ -1279,12 +1454,18 @@ export function parseStudioServerCliArgs(argv: readonly string[]): {
   readonly host: string
   readonly storagePath?: string
   readonly vaultDir?: string
+  readonly authEnv?: string
+  readonly authSecretEnv?: string
+  readonly authPolicy?: string
   readonly help?: boolean
 } {
   let port = 8788
   let host = '127.0.0.1'
   let storagePath: string | undefined
   let vaultDir: string | undefined
+  let authEnv: string | undefined
+  let authSecretEnv: string | undefined
+  let authPolicy: string | undefined
   let help = false
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -1321,6 +1502,12 @@ export function parseStudioServerCliArgs(argv: readonly string[]): {
       storagePath = consumeValue('--storage-path')
     } else if (arg === '--vault-dir' || arg.startsWith('--vault-dir=')) {
       vaultDir = consumeValue('--vault-dir')
+    } else if (arg === '--auth-env' || arg.startsWith('--auth-env=')) {
+      authEnv = consumeValue('--auth-env')
+    } else if (arg === '--auth-secret-env' || arg.startsWith('--auth-secret-env=')) {
+      authSecretEnv = consumeValue('--auth-secret-env')
+    } else if (arg === '--auth-policy' || arg.startsWith('--auth-policy=')) {
+      authPolicy = consumeValue('--auth-policy')
     } else {
       throw new Error(`Unknown CLI argument '${arg}'. Run with --help for usage.`)
     }
@@ -1331,6 +1518,9 @@ export function parseStudioServerCliArgs(argv: readonly string[]): {
     host,
     ...(storagePath ? { storagePath } : {}),
     ...(vaultDir ? { vaultDir } : {}),
+    ...(authEnv ? { authEnv } : {}),
+    ...(authSecretEnv ? { authSecretEnv } : {}),
+    ...(authPolicy ? { authPolicy } : {}),
     ...(help ? { help: true } : {}),
   }
 }
@@ -1378,6 +1568,12 @@ if (isExecutedDirectly()) {
     workspaceDirs: runtime.getWorkspaceDirMap(),
     ...(studioStorage ? { studioStorage } : {}),
   })
+  const studioAuth = createAuthEngineFromCliFlags({
+    authEnvVar: cliArgs.authEnv,
+    authSecretEnvVar: cliArgs.authSecretEnv,
+    authPolicyPath: cliArgs.authPolicy,
+    staticTokenSurfaces: ['studio', 'gateway'],
+  })
   startStudioHttpServer({
     port: cliArgs.port,
     host: cliArgs.host,
@@ -1386,10 +1582,11 @@ if (isExecutedDirectly()) {
     dagRuntime,
     ...(studioStorage ? { studioStorage } : {}),
     ...(cliArgs.vaultDir ? { vaultDir: cliArgs.vaultDir } : {}),
+    ...(studioAuth ? { auth: studioAuth } : {}),
   })
     .then(({ baseUrl, studioStorage: activeStorage, vault, close }) => {
       console.error(
-        `[studio] Listening on ${baseUrl} (langfuse=${env.langfuse.enabled}, persistentStorage=${Boolean(activeStorage?.isPersistent)}, vault=${Boolean(vault)}, modelPolicy=cost-first)`,
+        `[studio] Listening on ${baseUrl} (langfuse=${env.langfuse.enabled}, persistentStorage=${Boolean(activeStorage?.isPersistent)}, vault=${Boolean(vault)}, auth=${Boolean(studioAuth)}, modelPolicy=cost-first)`,
       )
       let shuttingDown = false
       const shutdown = (signal: string) => {

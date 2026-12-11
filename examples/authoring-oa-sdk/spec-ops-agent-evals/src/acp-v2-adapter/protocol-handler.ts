@@ -30,6 +30,13 @@ import {
   type JsonSchemaObject,
 } from '../agent-catalog-loader.js'
 import { createAgentBindingRegistry } from '../mastra-mcp-gateway.js'
+import {
+  extractAndStripJsonRpcCredential,
+  hasScope,
+  type AuthAcpOperation,
+  type AuthCredential,
+  type AuthPrincipal,
+} from '../auth.js'
 import { AcpEntityReplayManager } from './entity-replay-manager.js'
 import { mapControllerEventToAcpUpdates } from './event-mapper.js'
 import { AcpPermissionBridge } from './permission-bridge.js'
@@ -208,8 +215,89 @@ export function createAcpV2Adapter(options: CreateAcpV2AdapterOptions): AcpV2Ada
   const sessionMapper = new AcpSessionMapper(options, registry, storage, replayManager)
 
   const sessionTurnLocks = new Map<string, Promise<void>>()
+  const sessionOwners = new Map<string, string>()
   let storageInitialized = false
   let storageInitPromise: Promise<void> | null = null
+
+  const authEngine = options.auth
+  const defaultSessionCredential: AuthCredential | null =
+    typeof options.sessionCredential === 'string'
+      ? options.sessionCredential.trim()
+        ? {
+            scheme: options.sessionCredential.trim().startsWith('oa1.') ? 'signed-token' : 'env',
+            token: options.sessionCredential.trim(),
+            source: 'acp:session-env',
+          }
+        : null
+      : options.sessionCredential ?? null
+  let initializedPrincipal: AuthPrincipal | undefined
+
+  const enforceAcpAuth = async (params: {
+    readonly operation: AuthAcpOperation
+    readonly requiredScopes: readonly string[]
+    readonly rawParams: unknown
+    readonly agentId?: string
+    readonly workspacePolicy?: 'read-only' | 'isolated-write' | 'workspace-write'
+    readonly sessionId?: string
+    readonly rememberPrincipal?: boolean
+  }): Promise<{
+    readonly sanitizedParams: Record<string, unknown>
+    readonly principal?: AuthPrincipal
+  }> => {
+    const { credential: rpcCred, sanitizedParams } = extractAndStripJsonRpcCredential(
+      params.rawParams,
+    )
+    if (!authEngine) {
+      return { sanitizedParams }
+    }
+    const authReq = {
+      surface: 'acp' as const,
+      action: `acp:${params.operation}`,
+      requiredScopes: params.requiredScopes,
+      ...(params.agentId ? { resource: `acp:agent:${params.agentId}` } : {}),
+      acp: {
+        operation: params.operation,
+        ...(params.agentId ? { agentId: params.agentId } : {}),
+        ...(params.workspacePolicy ? { workspacePolicy: params.workspacePolicy } : {}),
+      },
+    }
+    const decision =
+      !rpcCred && initializedPrincipal
+        ? await authEngine.authorizePrincipal(initializedPrincipal, authReq)
+        : await authEngine.authenticateAndAuthorize(
+            rpcCred ?? defaultSessionCredential,
+            authReq,
+          )
+    if (!decision.allowed || !decision.principal) {
+      throw new AcpJsonRpcError(
+        decision.jsonRpcCode ?? (decision.httpStatus === 401 ? -32001 : -32003),
+        decision.reason ?? `ACP operation '${params.operation}' denied.`,
+        {
+          code: decision.code ?? (decision.httpStatus === 401 ? 'UNAUTHENTICATED' : 'FORBIDDEN'),
+          surface: 'acp',
+          operation: params.operation,
+        },
+      )
+    }
+    if (params.rememberPrincipal) {
+      initializedPrincipal = decision.principal
+    }
+    if (params.sessionId) {
+      const ownerId = sessionOwners.get(params.sessionId)
+      if (
+        ownerId &&
+        ownerId !== decision.principal.id &&
+        !hasScope(decision.principal.scopes, 'acp:admin')
+      ) {
+        throw new AcpJsonRpcError(
+          -32003,
+          `Principal '${decision.principal.id}' does not own ACP session '${params.sessionId}'.`,
+          { code: 'SESSION_OWNER_MISMATCH', surface: 'acp', sessionId: params.sessionId },
+        )
+      }
+    }
+    return { sanitizedParams, principal: decision.principal }
+  }
 
   let onBeforeMessageInsertHook: AcpBeforeMessageInsertHook | undefined =
     options.onBeforeMessageInsert
@@ -299,12 +387,19 @@ export function createAcpV2Adapter(options: CreateAcpV2AdapterOptions): AcpV2Ada
   }
 
   const initialize = async (params: AcpInitializeParams = {}): Promise<AcpInitializeResult> => {
+    const { sanitizedParams } = await enforceAcpAuth({
+      operation: 'initialize',
+      requiredScopes: ['acp:initialize'],
+      rawParams: params,
+      rememberPrincipal: true,
+    })
+    const cleanParams = sanitizedParams as AcpInitializeParams
     await ensureStorageInit()
-    if (params.clientCapabilities) {
-      sessionMapper.clientCapabilities = params.clientCapabilities
+    if (cleanParams.clientCapabilities) {
+      sessionMapper.clientCapabilities = cleanParams.clientCapabilities
     }
     const negotiatedVersion =
-      params.protocolVersion === ACP_SDK_PROTOCOL_VERSION
+      cleanParams.protocolVersion === ACP_SDK_PROTOCOL_VERSION
         ? ACP_SDK_PROTOCOL_VERSION
         : ACP_V2_PREVIEW_VERSION
 
@@ -324,7 +419,15 @@ export function createAcpV2Adapter(options: CreateAcpV2AdapterOptions): AcpV2Ada
         name: 'oa-sdk-acp-v2-adapter',
         version: '0.1.0',
       },
-      authMethods: [],
+      authMethods: authEngine
+        ? [
+            {
+              id: 'oa-bearer-or-signed-token',
+              name: 'OA Bearer / oa1.* Signed Capability Token',
+              description: 'Provide via OA_AUTH_TOKEN env or JSON-RPC params._meta.authorization',
+            },
+          ]
+        : [],
       _meta: {
         acpPreviewVersion: ACP_V2_PREVIEW_VERSION,
       },
@@ -333,8 +436,30 @@ export function createAcpV2Adapter(options: CreateAcpV2AdapterOptions): AcpV2Ada
 
   const newSession = async (params: AcpNewSessionParams = {}): Promise<AcpNewSessionResult> => {
     await ensureStorageInit()
+    const requestedAgentId =
+      params.agentId ??
+      params._meta?.agentId ??
+      options.defaultAgentId ??
+      registry.listBindings({ acpEnabledOnly: true })[0]?.agentId
+    const targetBinding = requestedAgentId
+      ? registry.getBindingByAgentId(requestedAgentId)
+      : undefined
+    const effectivePolicy =
+      params.workspacePolicy ?? params._meta?.workspacePolicy ?? targetBinding?.workspacePolicy
+    const { sanitizedParams, principal } = await enforceAcpAuth({
+      operation: 'session-create',
+      requiredScopes: requestedAgentId
+        ? ['acp:session:create', `acp:agent:${requestedAgentId}`]
+        : ['acp:session:create'],
+      rawParams: params,
+      ...(requestedAgentId ? { agentId: requestedAgentId } : {}),
+      ...(effectivePolicy ? { workspacePolicy: effectivePolicy } : {}),
+    })
     try {
-      const managed = await sessionMapper.createSession(params)
+      const managed = await sessionMapper.createSession(sanitizedParams as AcpNewSessionParams)
+      if (principal) {
+        sessionOwners.set(managed.sessionId, principal.id)
+      }
       return {
         sessionId: managed.sessionId,
         threadId: managed.threadId,
@@ -372,8 +497,22 @@ export function createAcpV2Adapter(options: CreateAcpV2AdapterOptions): AcpV2Ada
 
   const resumeSession = async (params: AcpResumeSessionParams): Promise<AcpResumeResult> => {
     await ensureStorageInit()
+    const targetSessionId = params.sessionId ?? params._meta?.sessionId
+    const targetAgentId = params.agentId ?? params._meta?.agentId
+    const { sanitizedParams, principal } = await enforceAcpAuth({
+      operation: 'session-resume',
+      requiredScopes: ['acp:session:resume'],
+      rawParams: params,
+      ...(targetAgentId ? { agentId: targetAgentId } : {}),
+      ...(targetSessionId ? { sessionId: targetSessionId } : {}),
+    })
     try {
-      const { managed, messages, replayedCount } = await sessionMapper.resumeSession(params)
+      const { managed, messages, replayedCount } = await sessionMapper.resumeSession(
+        sanitizedParams as AcpResumeSessionParams,
+      )
+      if (principal && !sessionOwners.has(managed.sessionId)) {
+        sessionOwners.set(managed.sessionId, principal.id)
+      }
       return {
         sessionId: managed.sessionId,
         threadId: managed.threadId,
@@ -410,15 +549,23 @@ export function createAcpV2Adapter(options: CreateAcpV2AdapterOptions): AcpV2Ada
       throw new AcpJsonRpcError(-32602, 'session/prompt requires a non-empty sessionId.')
     }
     const managed = sessionMapper.getSession(params.sessionId)
+    const { sanitizedParams } = await enforceAcpAuth({
+      operation: 'prompt',
+      requiredScopes: ['acp:session:prompt'],
+      rawParams: params,
+      ...(managed ? { agentId: managed.agentId, workspacePolicy: managed.workspacePolicy } : {}),
+      sessionId: params.sessionId,
+    })
+    const cleanParams = sanitizedParams as unknown as AcpPromptParams
     if (!managed || managed.closed) {
       throw new AcpJsonRpcError(-32002, `Unknown or closed ACP session '${params.sessionId}'.`)
     }
 
-    const promptText = extractPromptText(params.prompt).trim()
+    const promptText = extractPromptText(cleanParams.prompt).trim()
     if (!promptText) {
       throw new AcpJsonRpcError(-32602, 'session/prompt requires non-empty prompt content.')
     }
-    const signalType = params.signalType ?? 'user'
+    const signalType = cleanParams.signalType ?? 'user'
 
     return withSessionTurnLock(managed.sessionId, async () => {
       if (managed.closed) {
@@ -773,6 +920,15 @@ export function createAcpV2Adapter(options: CreateAcpV2AdapterOptions): AcpV2Ada
   const cancel = async (params: AcpCancelParams): Promise<void> => {
     if (!params || typeof params.sessionId !== 'string') return
     const managed = sessionMapper.getSession(params.sessionId)
+    if (authEngine) {
+      await enforceAcpAuth({
+        operation: 'cancel',
+        requiredScopes: ['acp:session:cancel'],
+        rawParams: params,
+        ...(managed ? { agentId: managed.agentId } : {}),
+        sessionId: params.sessionId,
+      })
+    }
     if (!managed || managed.closed) return
 
     // Invariant 2: mark cancelRequestedAt immediately while keeping foregroundState='running'
@@ -807,9 +963,18 @@ export function createAcpV2Adapter(options: CreateAcpV2AdapterOptions): AcpV2Ada
     if (!params || typeof params.sessionId !== 'string' || !params.sessionId.trim()) {
       throw new AcpJsonRpcError(-32602, 'session/close requires a non-empty sessionId.')
     }
-    await sessionMapper.closeSession(params.sessionId, (managed) => {
-      permissionBridge.cancelSessionPermissions(managed.sessionId)
+    const managed = sessionMapper.getSession(params.sessionId)
+    await enforceAcpAuth({
+      operation: 'close',
+      requiredScopes: ['acp:session:close'],
+      rawParams: params,
+      ...(managed ? { agentId: managed.agentId } : {}),
+      sessionId: params.sessionId,
     })
+    await sessionMapper.closeSession(params.sessionId, (m) => {
+      permissionBridge.cancelSessionPermissions(m.sessionId)
+    })
+    sessionOwners.delete(params.sessionId)
     return {}
   }
 

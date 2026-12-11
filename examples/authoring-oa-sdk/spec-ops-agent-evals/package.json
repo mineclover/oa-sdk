@@ -18,6 +18,7 @@
     "acp:serve": "node --import tsx src/acp-v2-adapter/cli.ts",
     "mcp:serve": "node --import tsx src/mastra-mcp-cli.ts",
     "mcp:serve:http": "node --import tsx src/mastra-mcp-cli.ts --transport http --port 8790",
+    "gateway:serve": "node --import tsx src/unified-gateway-server.ts",
     "ops:smoke": "node --import tsx scripts/ops-smoke.ts",
     "ops:smoke:live": "node --import tsx scripts/ops-smoke.ts --live-llm",
     "ops:live:domains": "node --import tsx scripts/ops-live-domains.ts",

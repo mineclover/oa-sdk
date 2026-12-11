@@ -37,6 +37,11 @@ import {
   type LoadedAgentCatalog,
 } from './agent-catalog-loader.js'
 import {
+  attachCredentialToEnv,
+  DEFAULT_AUTH_ENV_VAR,
+  type AuthCredential,
+} from './auth.js'
+import {
   assertSafeArtifactIsolationPath,
   type AcpForegroundState,
   type AgentDelegateProtocol,
@@ -59,6 +64,9 @@ export interface AcpExternalAgentEndpointConfig {
   readonly env?: Readonly<Record<string, string>>
   readonly model?: string
   readonly authMethodId?: string
+  /** Optional credential forwarded to the spawned external ACP server via env (`OA_AUTH_TOKEN` by default). */
+  readonly authCredential?: AuthCredential | string
+  readonly authEnvVar?: string
   readonly persistSession?: boolean
   readonly onPermissionRequest?: AcpAgentOptions['onPermissionRequest']
   readonly createClient?: AcpAgentOptions['createClient']
@@ -114,6 +122,24 @@ const VALID_FOREGROUND_STATES = new Set<AcpForegroundState>([
 
 const READ_ONLY_SAFE_TOOL_KINDS = new Set<string>(['read', 'search'])
 const MUTATING_TOOL_KINDS = new Set<string>(['edit', 'delete', 'move', 'execute'])
+
+function buildAcpChildEnv(
+  baseEnv: Readonly<Record<string, string>> | undefined,
+  credential: AuthCredential | string | undefined,
+  envVarName?: string,
+): Record<string, string> | undefined {
+  if (!baseEnv && !credential) return undefined
+  const merged = attachCredentialToEnv(
+    baseEnv ?? {},
+    credential,
+    envVarName ?? DEFAULT_AUTH_ENV_VAR,
+  )
+  const clean: Record<string, string> = {}
+  for (const [k, v] of Object.entries(merged)) {
+    if (typeof v === 'string') clean[k] = v
+  }
+  return Object.keys(clean).length > 0 ? clean : undefined
+}
 
 function createTurnTracker(): ActiveTurnTracker {
   return {
@@ -562,13 +588,14 @@ export function createAcpV2DelegationBridge(
       customHandler: endpoint.onPermissionRequest,
     })
 
+    const toolEnv = buildAcpChildEnv(endpoint.env, endpoint.authCredential, endpoint.authEnvVar)
     return createACPTool({
       id: `acp-${profile.id}`,
       description: `Delegate task to external ACP agent ${profile.id} (${profile.name})`,
       command: endpoint.command,
       ...(endpoint.args ? { args: [...endpoint.args] } : {}),
       cwd: endpoint.cwd ?? basePath,
-      ...(endpoint.env ? { env: { ...endpoint.env } } : {}),
+      ...(toolEnv ? { env: toolEnv } : {}),
       ...(endpoint.model ? { model: endpoint.model } : {}),
       ...(endpoint.authMethodId ? { authMethodId: endpoint.authMethodId } : {}),
       persistSession: endpoint.persistSession ?? profile.sessionMode === 'persistent',
@@ -734,6 +761,11 @@ export function createAcpV2DelegationBridge(
             customHandler: endpoint.onPermissionRequest,
           })
 
+          const childEnv = buildAcpChildEnv(
+            endpoint.env,
+            request.authCredential ?? endpoint.authCredential,
+            endpoint.authEnvVar,
+          )
           const agent = new AcpAgent({
             id: profile.id,
             name: profile.name,
@@ -741,7 +773,7 @@ export function createAcpV2DelegationBridge(
             command: endpoint.command,
             ...(endpoint.args ? { args: [...endpoint.args] } : {}),
             cwd: endpoint.cwd ?? basePath,
-            ...(endpoint.env ? { env: { ...endpoint.env } } : {}),
+            ...(childEnv ? { env: childEnv } : {}),
             ...(endpoint.model ? { model: endpoint.model } : {}),
             ...(endpoint.authMethodId ? { authMethodId: endpoint.authMethodId } : {}),
             persistSession,

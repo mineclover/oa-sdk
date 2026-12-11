@@ -96,6 +96,9 @@ export function renderStudioHtml(
       <span class="badge" id="healthBadge">Checking health...</span>
       <span class="badge" id="storageBadge">Storage: ...</span>
       <span class="badge" id="vaultBadge">Vault: ...</span>
+      <span class="badge" id="authBadge">Auth: OFF</span>
+      <input id="studioAuthToken" type="password" placeholder="Bearer / oa1.* 토큰 (선택)" style="width:190px;padding:4px 8px;font-size:11px" />
+      <button class="sm ghost" onclick="applyAuthToken()">토큰 적용</button>
     </div>
   </header>
 
@@ -217,8 +220,28 @@ ${workspaceOptions}
       sel.replaceChildren(opt);
     }
 
+    function getStudioAuthHeaders(extra) {
+      const headers = Object.assign({}, extra || {});
+      const tok = (sessionStorage.getItem('oa_studio_auth_token') || '').trim();
+      if (tok) {
+        headers['authorization'] = 'Bearer ' + tok;
+      }
+      return headers;
+    }
+
+    async function applyAuthToken() {
+      const inp = document.getElementById('studioAuthToken');
+      const val = inp ? inp.value.trim() : '';
+      if (val) sessionStorage.setItem('oa_studio_auth_token', val);
+      else sessionStorage.removeItem('oa_studio_auth_token');
+      await boot();
+    }
+
     async function fetchJson(url, init) {
-      const res = await fetch(url, init);
+      const mergedInit = Object.assign({}, init || {}, {
+        headers: getStudioAuthHeaders(init && init.headers ? init.headers : {}),
+      });
+      const res = await fetch(url, mergedInit);
       const raw = await res.text();
       let data = {};
       if (raw) {
@@ -522,6 +545,13 @@ ${workspaceOptions}
         const vaultBadge = document.getElementById('vaultBadge');
         vaultBadge.textContent = 'SpecVault: ' + (h.vaultEnabled ? 'CONNECTED' : 'OFF');
         vaultBadge.className = 'badge ' + (h.vaultEnabled ? 'ok' : '');
+        const authBadge = document.getElementById('authBadge');
+        if (authBadge) {
+          authBadge.textContent = h.authEnabled
+            ? (h.authRequired ? 'Auth: REQUIRED' : ('Auth: ' + (h.principalId || 'OK')))
+            : 'Auth: OFF';
+          authBadge.className = 'badge ' + (h.authEnabled ? (h.authRequired ? 'warn' : 'ok') : '');
+        }
       } catch (err) {
         const healthBadge = document.getElementById('healthBadge');
         healthBadge.textContent = 'Health check failed';
@@ -642,7 +672,7 @@ ${workspaceOptions}
         await withBusyButtons([buttonId], busyLabel, async () => {
           const res = await fetch(url, {
             method: 'POST',
-            headers: { 'content-type': 'application/json' },
+            headers: getStudioAuthHeaders({ 'content-type': 'application/json' }),
             body: JSON.stringify(body),
             signal: controller.signal,
           });
