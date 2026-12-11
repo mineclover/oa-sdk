@@ -161,6 +161,27 @@ $$
 5. **유계 O(1) 합성 캐시 (`maxCacheEntries`)**: 검증된 `(서명 + 에포크 + 만료시각)` 지문(Fingerprint)을 키로 합성 결과 `effectiveMask`를 메모이제이션하므로, 티어가 바뀌지 않는 한 반복 요청은 WebCrypto HMAC 호출 0회로 O(1) 판정됩니다.
 6. **원인별 거부 코드 분리 & `graceWindowMs` 엄격 제어**: 거부 시 `BITMAP_PERMISSION_DENIED` · `BITMAP_DENIED_BY_CEILING` · `BITMAP_DENIED_BY_REVOCATION` · `STRUCTURAL_ZERO`를 정확히 구분합니다. 기본 `graceWindowMs = 0`으로 만료된 1초 리스나 Hot 피드는 장애 시 절대 허용하지 않고 즉시 Fail-Closed 차단하며, 명시적으로 `graceWindowMs > 0`을 설정한 Cold/Warm 티어만 상류 일시 장애 시 유계 유예(SWR)를 허용합니다.
 
+### 3.6 언제 비트맵을 쓰고, 언제 쓰지 말아야 하는가 ($R / W$ 트레이드오프)
+
+비트맵은 본질적으로 **"미리 전부 계산해서 압축해 둔 읽기 전용 스냅샷(Pre-computed Read Snapshot)"**입니다. 따라서 비트맵 채택의 결정 기준은 변경 빈도($W$) 단독이 아니라 **읽기 대 쓰기 비율($R / W$)**입니다.
+
+#### 자주 바뀌는 권한에 비트맵이 오히려 손해인 3가지 이유 ($R \lesssim W$)
+
+1. **쓰기 증폭 (Write Amplification)**: 권한 1칸만 바뀌어도 전체 비트 벡터를 재계산·HMAC 재서명·재배포해야 합니다.
+2. **RPC 절감 효과 상실**: 1초 만료 비트맵을 1초에 1~2회만 호출되는 API에 쓰면, 어차피 매초 중앙 서버에 1번 왕복하므로 단건 실시간 조회 대비 이득이 없거나 오히려 무겁습니다.
+3. **지연 일관성 (Staleness Window)**: TTL이 1초라도 그 1초 사이에는 취소된 권한이 통과할 수 있어 즉시 일관성(Strong Consistency)이 필요한 작업에는 적합하지 않습니다.
+
+#### 권한 성격별 정석 도구 선택표 (`@oa-sdk/auth-gateway` 3계층 역할 분담)
+
+| 권한의 성격 | 읽기/쓰기 패턴 | 비트맵 적합도 | 정석 선택 | 핵심 이유 |
+| :--- | :--- | :--- | :--- | :--- |
+| **역할 · 플랜 · 조직 기본 권한** | 거의 안 바뀜 · 읽기 압도적 ($R \gg W$) | **최적** | **Cold `baseline` 비트맵** (`./coord-index`) | 한 번 서명해 두면 수 시간 동안 수만 건을 0-RPC O(1) 처리 |
+| **전역 역할 정책 · 긴급 기능 차단** | 가끔 바뀜 · 전 사용자 공통 | **부적합** *(사용자별 N장 재발급 낭비)* | **Signed Permission Matrix** (`./matrix`) | 사용자별 비트맵을 건드리지 않고 게이트웨이 메모리의 **공유 테이블 1장**만 교체해 전체 즉시 반영 |
+| **자주 바뀌는 개별 공유 · 실시간 상태 · 즉시 일관성** | 자주 바뀜 · 저/중 TPS ($R \lesssim W$) | **손해 (미사용 권장)** | **Pass-2 FSM `DELEGATED` → 실시간 ReBAC/DB 조회** (`./fsm`) | 비트맵으로 구울수록 손해; 해당 리소스만 `DELEGATED`로 승격해 실시간 단건 조회 |
+| **초단기 리스 · 핫 킬스위치 (1초~30초)** | **자주 바뀌지만 그 짧은 창 안에 수백~수천 TPS가 몰리는 경우** ($R \gg W$) | **조건부 유리** | **Hot/Ephemeral 티어 + Single-Flight** (`LayeredBitmapManager`) | 1초 동안 1,000건이 몰려도 Single-Flight 1회 갱신 + 나머지 999건 0-RPC로 중앙 DB 폭주 방어 |
+
+> **실전 설계 원칙**: 안 바뀌는 다수(기본 권한)만 Cold 비트맵으로 흡수하고, 전역 변경은 공유 Matrix로, 자주 바뀌거나 즉시 일관성이 필요한 인스턴스 권한은 비트맵에 넣지 말고 Pass-2 `DELEGATED` 실시간 조회로 넘깁니다. Hot/Ephemeral 비트맵은 초고빈도 핫패스($R \gg W$)에서 Cold 캐시를 보호하며 중앙 부하를 흡수할 때만 선택적으로 결합합니다.
+
 ---
 
 ## 4. 원리 3 — 서명된 Permission Matrix (`./matrix`)
