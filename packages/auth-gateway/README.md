@@ -2,6 +2,7 @@
 
 순수 Web Standard AOP 합성 커널(`./aop`), `qa-sdk` 원리 기반 좌표 압축·비트맵 권한 엔진(`./coord-index`), 서명된 Permission Matrix(`./matrix`), 2-Pass 리소스 수명주기 FSM & `#20` 비순환 관측 평면(`./fsm`), Edge 보안 가드(`./edge-guard`), 범용 멀티서피스 인증 엔진(`./auth`), 그리고 AOP 기반 조합형 게이트웨이(`./gateway`, `./node`)를 제공하는 독립 패키지입니다.
 
+- 설계 · 수학적 원리 정본: [AOP 인증 · 좌표 비트맵 · 서명 매트릭스 · 2-Pass FSM & 게이트웨이 설계 원리](../../docs/concepts/auth-gateway-principles.md)
 - 표준 운영 가이드: [AOP 인증 · 매트릭스 · 좌표 비트맵 & 조합형 게이트웨이 가이드](../../docs/guides/orchestration-auth-and-gateway.md)
 - 라이브러리 진입점 지도: [Library Entrypoints](../../docs/guides/library-entrypoints.md)
 - API 정본 인덱스: [API Index](../../docs/internal/api-index.md)

@@ -7,7 +7,7 @@
   - 에이전트 실행 · 라우팅 · HITL · DAG · CI 운영: [오케스트레이션 에이전트 운영 가이드](./orchestration-agent-operations.md)
   - 프레임워크 비교 평가 · 8종 케이스 기준선: [오케스트레이션 평가 하네스 & 벤치마크](./orchestration-eval-benchmarks.md)
   - Mastra + ACP v2 + MCP + `md-meta` 확장 설계: [Mastra + ACP v2 + MCP + `md-meta` 개념 정본](./orchestration-mastra-acp-md-meta.md)
-  - 횡단 관심사 AOP · 멀티서피스 인증 & 조합형 게이트웨이: [AOP 인증 & 조합형 게이트웨이 가이드](./orchestration-auth-and-gateway.md)
+  - 횡단 관심사 AOP · 멀티서피스 인증 & 조합형 게이트웨이: [설계 원리 정본](../concepts/auth-gateway-principles.md) · [AOP 인증 & 조합형 게이트웨이 가이드](./orchestration-auth-and-gateway.md)
 - **하위 라이브러리 & 프로토콜 정본**:
   - [Authoring Kit 표준 가이드](./authoring-kit-standard.md) · [Library Entrypoints](./library-entrypoints.md) · [API Index](../internal/api-index.md#authoring-kit-oa-sdkauthoring-kit)
   - [TypeSpec Authoring Compiler](./typespec-authoring-compiler.md) · [Spec Vault & Workspace Scanner](./spec-vault-vcs.md) · [Rust Data-Plane (`spec-vault-rs`)](../../crates/spec-vault-rs/README.md)
@@ -117,7 +117,7 @@ flowchart TB
 
 10. **독립 AOP · 매트릭스/좌표 비트맵 · 2-Pass FSM · Edge Guard 경계 ([`@oa-sdk/auth-gateway`](../../packages/auth-gateway/README.md) · [unified-gateway-server.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/unified-gateway-server.ts))**:
     - 보안 헤더(`10`), 외곽 `#20` 비순환 관측(`12`), Edge 보안 가드(`15`), 인증·인가(`20`), Pass-1 O(1) `qa-sdk` 좌표 비트맵 & 서명 Permission Matrix(`22`), Pass-2 단방향 3-State 리소스 수명주기 FSM & ReBAC 훅(`25`), 레이트 리미트(`30`), 헤더/환경변수 정규화(`40`), 단조 권한 축소(`50`), 인가 후 감사(`60`), 타임아웃(`70`)을 도메인 타깃과 완전히 분리된 독립 패키지 `@oa-sdk/auth-gateway`에서 관리합니다.
-    - `@oa-sdk/authoring-kit/aop` · `/auth-edge` · `/auth`는 `@oa-sdk/auth-gateway`의 100% 하위 호환 named re-export를 유지하면서 워크스페이스 전용 FS/CLI 어댑터만 덧붙입니다([AOP 인증 & 게이트웨이 가이드](./orchestration-auth-and-gateway.md)).
+    - `@oa-sdk/authoring-kit`의 모든 내부 모듈과 L2 예제는 `@oa-sdk/auth-gateway`를 직접 임포트하며, 구 `./aop` · `./auth-edge` · `./auth` 하위 호환 re-export는 [`packages/authoring-kit/src/compat/auth-gateway/`](../../packages/authoring-kit/src/compat/auth-gateway/README.md) 단일 디렉터리에 격리해 언제든 일괄 제거할 수 있습니다([설계 원리 정본](../concepts/auth-gateway-principles.md) · [AOP 인증 & 게이트웨이 가이드](./orchestration-auth-and-gateway.md)).
 
 ---
 

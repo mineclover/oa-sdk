@@ -7,7 +7,7 @@
 - 표준 작성 가이드·절차 규격: [Authoring Kit 표준 가이드](../guides/authoring-kit-standard.md)
 - `.tsp` 컴파일러 아키텍처: [TypeSpec Authoring Compiler](../guides/typespec-authoring-compiler.md)
 - Spec Vault & 로컬 검증 스캐너 가이드: [Spec Vault & Version Control](../guides/spec-vault-vcs.md)
-- AOP 횡단 관심사 · 멀티서피스 인증 & 게이트웨이: [AOP 인증 & 조합형 게이트웨이 가이드](../guides/orchestration-auth-and-gateway.md)
+- AOP 횡단 관심사 · 멀티서피스 인증 & 게이트웨이: [설계 원리 정본](../concepts/auth-gateway-principles.md) · [AOP 인증 & 조합형 게이트웨이 가이드](../guides/orchestration-auth-and-gateway.md)
 - Rust Data-Plane 문서: [spec-vault-rs README](../../crates/spec-vault-rs/README.md)
 
 ---
@@ -18,7 +18,7 @@
 |---|---|---|---|
 | **Standalone Auth & AOP Gateway** | [packages/auth-gateway](../../packages/auth-gateway/README.md) (`@oa-sdk/auth-gateway`) | 순수 Web Standard AOP 커널(`./aop`), `qa-sdk` 좌표 비트맵(`./coord-index`), 서명 매트릭스(`./matrix`), 2-Pass FSM & `#20` 관측(`./fsm`), Edge 가드(`./edge-guard`), 멀티서피스 인증(`./auth`) · 조합형 게이트웨이(`./gateway`, `./edge`, `./node`) | `zod` 단독 (`./aop`·`./coord-index`·`./matrix`·`./fsm`·`./edge-guard`는 0 deps), `@oa-sdk/authoring-kit` 완전 비의존 |
 | **TS Control-Plane & Compiler** | [packages/authoring-kit](../../packages/authoring-kit/README.md) | `md-meta` 가이드 · 프롬프트 팩 · 청사진 DAG · GPT-6 라우팅 · 4단계 `.tsp` 컴파일러 · Node CLI (`oa-authoring`) | `@oa-sdk/auth-gateway` + `@oa-sdk/codegen` + `zod` v4 |
-| **Pure Edge Runtime & Compatibility Shims** | [`src/aop/index.ts`](../../packages/authoring-kit/src/aop/index.ts) (`./aop`) · [`src/auth/edge.ts`](../../packages/authoring-kit/src/auth/edge.ts) (`./auth-edge`) · [`src/vault/edge.ts`](../../packages/authoring-kit/src/vault/edge.ts) (`./vault-edge`) | `node:*` / `Buffer` 0건 자체 인라인 순수 Web Standard 번들 (`@oa-sdk/auth-gateway` 호환 re-export + Workers DO/R2 / WASM Vault) | `tsup.config.ts` `noExternal: ['@oa-sdk/auth-gateway']` |
+| **Pure Edge Runtime & Quarantined Compat Shims** | [`src/vault/edge.ts`](../../packages/authoring-kit/src/vault/edge.ts) (`./vault-edge`) · [`src/compat/auth-gateway/`](../../packages/authoring-kit/src/compat/auth-gateway/README.md) (`./aop`, `./auth-edge` `[COMPAT:AUTH-GATEWAY]`) | `node:*` / `Buffer` 0건 자체 인라인 순수 Web Standard 번들 (Workers DO/R2 / WASM Vault + 제거 가능한 `@oa-sdk/auth-gateway` 격리 호환 심) | `tsup.config.ts` `noExternal: ['@oa-sdk/auth-gateway']`, 내부 모듈 역의존 0건 |
 | **Local Verification Scanner** | [`src/scanner-core.ts`](../../packages/authoring-kit/src/scanner-core.ts) / [`src/scanner.ts`](../../packages/authoring-kit/src/scanner.ts) | `.spec-vault` 비의존 `workspace-scan/v1` 로컬 무결성·증분 변경 스캐너 | `SpecVaultManager`가 재사용 |
 | **Rust High-Performance Data-Plane** | [crates/spec-vault-rs](../../crates/spec-vault-rs/README.md) | `rayon` 병렬 스캔 · `rusqlite` WAL · `SVPK01\0\0` `zstd` 팩 · `axum` 서버 (`rustls-tls`) · STDIO MCP · 무의존 `auth.rs` (`oa1.*` HMAC-SHA256) | CLI 바이너리 `spec-vault` |
 | **Orchestration & Eval Harness** | [examples/authoring-oa-sdk](../../examples/authoring-oa-sdk/README.md) | Mastra DAG · LangGraph · Vercel AI SDK v7 · Studio API · OpenAI GPT-6 `/v1/responses` 벤치마크 | `examples/authoring-oa-sdk/spec-ops-agent-evals` |
@@ -44,9 +44,9 @@
 | `./scanner` | [`src/scanner.ts`](../../packages/authoring-kit/src/scanner.ts) | `workspace-scan/v1` | `.vaultignore` · `stat(mtimeMs, size)` 캐시 · 섹션 diff · 무결성 검증 |
 | `./vault` | [`src/vault/index.ts`](../../packages/authoring-kit/src/vault/index.ts) | `spec-vault-commit/v1` | Local-First `.spec-vault` CAS · 3-런타임 포트 · IR Diff · GraphDB 투영 · HTTP 동기화 |
 | `./vault-edge` | [`src/vault/edge.ts`](../../packages/authoring-kit/src/vault/edge.ts) | Edge-Safe Subset | 순수 Web Standard Vault + `scanner-core` + Auth/AOP 코어 (0 `node:*`, 0 `Buffer`) |
-| `./aop` | [`src/aop/index.ts`](../../packages/authoring-kit/src/aop/index.ts) | Pure Web Standard AOP | 도메인 중립 AOP 합성 커널(`JoinPoint`/`Pointcut`/`Advice`/`Weaver`, RateLimit·Telemetry·Timeout·SecurityHeaders, 0 `node:*`, 0 `Buffer`) |
-| `./auth-edge` | [`src/auth/edge.ts`](../../packages/authoring-kit/src/auth/edge.ts) | `oa-auth-policy/v1` (Edge) | 순수 Web Standard `oa1.*` 인증 엔진, 보안 AOP 애스펙트(`createAuthAspect`·`createMcpAuthAspect`·`weaveMcpToolHandler`), AOP 조합형 게이트웨이 |
-| `./auth` | [`src/auth/index.ts`](../../packages/authoring-kit/src/auth/index.ts) | `oa-auth-policy/v1` (Node) | `./auth-edge` + 인증 파일시스템(`createAuthenticatedFilesystem`) · 인증 CLI 러너 · 정책 로더 · Node 게이트웨이 호스트 |
+| `./aop` | [`src/compat/auth-gateway/aop.ts`](../../packages/authoring-kit/src/compat/auth-gateway/aop.ts) | `[COMPAT:AUTH-GATEWAY]` (Deprecated) | `@oa-sdk/auth-gateway/aop` 격리 호환 심 (제거 체크리스트: [`compat/auth-gateway/README.md`](../../packages/authoring-kit/src/compat/auth-gateway/README.md)) |
+| `./auth-edge` | [`src/compat/auth-gateway/edge.ts`](../../packages/authoring-kit/src/compat/auth-gateway/edge.ts) | `[COMPAT:AUTH-GATEWAY]` (Deprecated) | `@oa-sdk/auth-gateway/edge` 코어 격리 호환 심 (0 `node:*`, 0 `Buffer`) |
+| `./auth` | [`src/auth/index.ts`](../../packages/authoring-kit/src/auth/index.ts) | `oa-auth-policy/v1` (Node) | 워크스페이스 전용 인증 파일시스템([`filesystem.ts`](../../packages/authoring-kit/src/auth/filesystem.ts)) · 인증 CLI 러너([`cli.ts`](../../packages/authoring-kit/src/auth/cli.ts)) + 1줄 `[COMPAT:AUTH-GATEWAY]` re-export |
 
 ---
 
@@ -109,7 +109,8 @@ TS(`createSpecVaultHttpHandler` / `createCloudflareVaultWorker`)와 Rust([`serve
 | Spec Vault CLI · 로컬 CAS · HTTP 동기화 | [`packages/authoring-kit/test/vault.test.ts`](../../packages/authoring-kit/test/vault.test.ts) | `pnpm --filter @oa-sdk/authoring-kit test` |
 | 3-런타임(DO/R2/Web SQLite) · GraphDB 투영 · `./vault-edge` 순수성 · 경로 차단 | [`packages/authoring-kit/test/vault-portable-and-graph.test.ts`](../../packages/authoring-kit/test/vault-portable-and-graph.test.ts) | `pnpm --filter @oa-sdk/authoring-kit test` |
 | 독립 `@oa-sdk/auth-gateway` (8 순수 번들 · `qa-sdk` 좌표 비트맵 · 서명 매트릭스 · 2-Pass FSM/#20 · Edge 가드 · 9계층 E2E) | [`packages/auth-gateway/test/auth-gateway.test.ts`](../../packages/auth-gateway/test/auth-gateway.test.ts) | `pnpm --filter @oa-sdk/auth-gateway test` |
-| 순수 Web Standard AOP 커널 · Pointcut · 보안 애스펙트 · 멀티서피스 위빙 (호환 re-export 검증) | [`packages/authoring-kit/test/aop.test.ts`](../../packages/authoring-kit/test/aop.test.ts) | `pnpm --filter @oa-sdk/authoring-kit test` |
+| `[COMPAT:AUTH-GATEWAY]` 하위 호환 심 격리 · 번들 순수성 · 내부 역의존 0건 가드 | [`packages/authoring-kit/test/compat-auth-gateway.test.ts`](../../packages/authoring-kit/test/compat-auth-gateway.test.ts) | `pnpm --filter @oa-sdk/authoring-kit test` |
+| 순수 Web Standard AOP 커널 · Pointcut · 보안 애스펙트 · 멀티서피스 위빙 | [`packages/authoring-kit/test/aop.test.ts`](../../packages/authoring-kit/test/aop.test.ts) | `pnpm --filter @oa-sdk/authoring-kit test` |
 | 범용 멀티서피스 인증 · `oa1.*` 토큰 · FS/MCP/CLI/게이트웨이 · TS↔Rust 인증 상호운용 | [`packages/authoring-kit/test/auth.test.ts`](../../packages/authoring-kit/test/auth.test.ts) | `pnpm --filter @oa-sdk/authoring-kit test` |
 | TS ↔ Rust SQLite/CAS/Axum HTTP/zstd/MCP 상호운용 | [`packages/authoring-kit/test/vault-rust-interop.test.ts`](../../packages/authoring-kit/test/vault-rust-interop.test.ts) | `pnpm --filter @oa-sdk/authoring-kit test` |
 | Rust Data-Plane (해시 · 스캐너 · CAS · `SVPK01` 팩 · Axum 409 · Clippy 0경고) | [`crates/spec-vault-rs/tests/vault_rs_test.rs`](../../crates/spec-vault-rs/tests/vault_rs_test.rs) | `cargo clippy --manifest-path crates/spec-vault-rs/Cargo.toml --all-targets -- -D warnings && cargo test --manifest-path crates/spec-vault-rs/Cargo.toml` |

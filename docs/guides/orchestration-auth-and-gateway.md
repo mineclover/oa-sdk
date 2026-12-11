@@ -2,9 +2,10 @@
 
 독립 순수 Web Standard 라이브러리 **`@oa-sdk/auth-gateway`** (`./aop`, `./coord-index`, `./matrix`, `./fsm`, `./edge-guard`, `./auth`, `./gateway`, `./edge`, `./node` — `@oa-sdk/authoring-kit/aop` · `/auth` · `/auth-edge`는 100% 하위 호환 re-export)를 기반으로 **파일 시스템 · MCP 2026-07-28 · CLI · ACP v2 · Spec Vault(TS / Rust / Cloudflare Workers) · Studio · 통합 게이트웨이** 전반에 Edge 보안 가드 · 인증 · `qa-sdk` 원리 기반 O(1) 좌표 비트맵/서명 Permission Matrix(Pass 1) · 3-State 리소스 수명주기 FSM & ReBAC(Pass 2) · 레이트 리미트 · 권한 축소 · `#20` 비순환 관측 감사를 **핵심 비즈니스 로직과 완전히 분리해 위빙(Weaving)**하는 정본 가이드입니다.
 
+- **설계 · 수학적 원리 정본**: [AOP 인증 · 좌표 비트맵 · 서명 매트릭스 · 2-Pass FSM & 게이트웨이 설계 원리](../concepts/auth-gateway-principles.md)
 - **독립 보안·게이트웨이 라이브러리**: [`@oa-sdk/auth-gateway`](../../packages/auth-gateway/README.md) (`packages/auth-gateway/src/{aop,coord-index,matrix,fsm,edge-guard,core,aspects,mcp,gateway,edge,node}.ts`)
 - **TypeSpec SSOT 계약**: [auth-policy.v1.tsp](../../packages/authoring-kit/tsp/auth-policy.v1.tsp) → [auth-policy.v1.schema.json](../../packages/authoring-kit/schemas/auth-policy.v1.schema.json) (`oa-auth-policy/v1`, `AuthPointcutSpec`, `AuthAspectRuleSpec`)
-- **호환 re-export & 워크스페이스 FS/CLI 어댑터**: [`@oa-sdk/authoring-kit`](../../packages/authoring-kit/README.md) ([aop/index.ts](../../packages/authoring-kit/src/aop/index.ts) · [auth/filesystem.ts](../../packages/authoring-kit/src/auth/filesystem.ts) · [auth/cli.ts](../../packages/authoring-kit/src/auth/cli.ts))
+- **워크스페이스 FS/CLI 어댑터 & 격리된 하위 호환 계층**: [`@oa-sdk/authoring-kit`](../../packages/authoring-kit/README.md) ([auth/filesystem.ts](../../packages/authoring-kit/src/auth/filesystem.ts) · [auth/cli.ts](../../packages/authoring-kit/src/auth/cli.ts) · 제거용 격리 심 [`compat/auth-gateway/README.md`](../../packages/authoring-kit/src/compat/auth-gateway/README.md))
 - **Rust 와이어 호환 구현**: [auth.rs](../../crates/spec-vault-rs/src/auth.rs) (`oa1.*` HMAC-SHA256 + RFC 4648 §3.5 정규 Base64URL)
 - **L2 통합 게이트웨이**: [unified-gateway-server.ts](../../examples/authoring-oa-sdk/spec-ops-agent-evals/src/unified-gateway-server.ts)
 - **연관 정본**: [시스템 아키텍처](./orchestration-architecture.md) · [서버 기동 & 운영](./orchestration-server-operations.md) · [에이전트 운영](./orchestration-agent-operations.md) · [API Index](../internal/api-index.md#auth-gateway-oa-sdkauth-gateway)
@@ -104,16 +105,18 @@ import {
   createTelemetryAuditAspect,
   createTimeoutAspect,
   weaveObject,
-} from '@oa-sdk/authoring-kit/aop'
+} from '@oa-sdk/auth-gateway/aop'
 import {
   createAuthEngine,
   createAuthGateway,
-  createAuthenticatedFilesystem,
-  createAuthenticatedFilesystemHttpHandler,
   createGatewayHttpProxyHandler,
   getJoinPointPrincipal,
   weaveMcpToolHandler,
   type GatewayAspect,
+} from '@oa-sdk/auth-gateway'
+import {
+  createAuthenticatedFilesystem,
+  createAuthenticatedFilesystemHttpHandler,
 } from '@oa-sdk/authoring-kit/auth'
 
 const auth = createAuthEngine({

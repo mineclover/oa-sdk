@@ -249,7 +249,6 @@
       "targetRole": "declaration-observation"
     },
     {
-      "authorityFilePath": "packages/authoring-kit/src/aop/index.ts",
       "condition": "import",
       "declaredTarget": "./dist/aop/index.js",
       "exportKey": "./aop",
@@ -10354,7 +10353,7 @@
         "kind": "type-alias",
         "qualifiedName": "@oa-sdk/authoring-kit:src/auth/cli.ts#CliAspect",
         "runtime": "neutral",
-        "semanticHash": "01f236b8f39ed965f91b1c20c80c79e2900dd93f37724d961a843f175565cb78",
+        "semanticHash": "5f90a5c0dbb68f8248afaa54377131436eb98387b8981a2751d0f5e7fd51dff2",
         "shapeHash": "d8c84a43dac580c7571b8aa1d09a3793a35d80826d4f2ff332fe66380d7d683e",
         "syntaxHash": "25fc704b4925d922a533fe8c808694c5fa5c4b305eb43f3567432836e6c6eff0"
       },
@@ -10384,7 +10383,7 @@
         "kind": "function",
         "qualifiedName": "@oa-sdk/authoring-kit:src/auth/cli.ts#createAuthenticatedCliHttpHandler",
         "runtime": "neutral",
-        "semanticHash": "6c5896e71c71731770854a52b12d5e9a81729c297230d488d817946124fa4180",
+        "semanticHash": "9a6a894132d444aa637de244b9a519655a3e8d4c409e51dccb25d89bdc366302",
         "shapeHash": "5282181a68c8edbd8e335a1957de0a1c3ed000c1cf97cfe16e6f083098fe664e",
         "syntaxHash": "3cd365007d41a1a162478f4ec534010109a12db68bbdbf97ec4404afa9c8af15"
       },
@@ -10404,7 +10403,7 @@
         "kind": "interface",
         "qualifiedName": "@oa-sdk/authoring-kit:src/auth/cli.ts#ExecuteAuthenticatedCliJsonTransportParams",
         "runtime": "neutral",
-        "semanticHash": "cebacee2e6213e679451e4bdc8ad82f4feaff90db51e2b8f73df8d318ba013f2",
+        "semanticHash": "7c9d416d168db5db9c6d240314602762f2b2b9666eb8c6f0263a4959230afdae",
         "shapeHash": "29b9fc772dbc41e192897b657107d7af7136f86cec49c9d88a89f7ba57868cac",
         "syntaxHash": "5b03543d5f66173840472b821ae6e2759f82eca92aee31f354c1604c8f58aff5"
       },
@@ -10414,7 +10413,7 @@
         "kind": "interface",
         "qualifiedName": "@oa-sdk/authoring-kit:src/auth/filesystem.ts#AuthenticatedFilesystem",
         "runtime": "neutral",
-        "semanticHash": "04094d843d88fe2943726c7ce5bc20d8ca4701c378b1af1cdb6ab7513f177289",
+        "semanticHash": "e91d84ae05d8214b04a45db92584765f7a791e1c09254349502536c80fa3cea4",
         "shapeHash": "5978f2e5a823841bcfd570f02914fdf2904318e55b3341b3f9d14657846725b9",
         "syntaxHash": "c65dde7bd8feedf21c21aafc6e2ff2411f7df4572547bdfe9c55a19c9479db36"
       },
@@ -10424,7 +10423,7 @@
         "kind": "interface",
         "qualifiedName": "@oa-sdk/authoring-kit:src/auth/filesystem.ts#AuthenticatedFilesystemOptions",
         "runtime": "neutral",
-        "semanticHash": "76b75cd02597ecb6cb0f1d6fae9633ef1dbd1d9e620f9e965c9b47ebe899ac07",
+        "semanticHash": "f76736b858f8e5fc7b25fcc3a486dcfe34d69a4a7d243eb13d10298690c70acc",
         "shapeHash": "ecfed050282998777651bdbe7213905c0fcb4e2c8d34f578841168a69e943011",
         "syntaxHash": "bba2e1040c4c87098fc150aa322a2e078a96d5dcd04b1cd4ca06fac5569691f4"
       },
@@ -10474,7 +10473,7 @@
         "kind": "function",
         "qualifiedName": "@oa-sdk/authoring-kit:src/auth/filesystem.ts#createAuthenticatedFilesystemHttpHandler",
         "runtime": "neutral",
-        "semanticHash": "6c2743059d2f847cef7e666289ea2e618d4a669086e89a86e73437ec825e233a",
+        "semanticHash": "ee29ac1fe438963ba55bd4c4f515a93243e7649ca1e55ab0da72c855dc01f248",
         "shapeHash": "7ae4190a9882ebd381b89014a88b97dcad33842f7d30591639f0556c7893956f",
         "syntaxHash": "70bd65829552181699ac69c1c6e4e8caf42274bbfa9a0ec0a5e0d56bb9456266"
       },
@@ -10484,7 +10483,7 @@
         "kind": "type-alias",
         "qualifiedName": "@oa-sdk/authoring-kit:src/auth/filesystem.ts#FilesystemAspect",
         "runtime": "neutral",
-        "semanticHash": "d79bb41e4b748a02c5e7b8217fac2ce952c6b9e8849d8739190f50b29a0607b6",
+        "semanticHash": "17ddf547bc8b1a2c611c8187dd2e02f89dd3693de6150d6a257612ddb4787cc3",
         "shapeHash": "822125be14b636b914b494788fb29539b734df619964c7ab2549cda00724bec3",
         "syntaxHash": "a81a9f28dd4eb6f55022c0b530b7e711bd60dae8a14719e037723ea1a0117818"
       },
@@ -10494,7 +10493,7 @@
         "kind": "interface",
         "qualifiedName": "@oa-sdk/authoring-kit:src/auth/filesystem.ts#FilesystemAspectMeta",
         "runtime": "neutral",
-        "semanticHash": "78f9bd9480cbd6e7fca7a53ceffdb82835f65881c7877629e1614c7ec76c0bc7",
+        "semanticHash": "091c8804b5cf8de388a91cfe362f764a74b60d11c1a77efd4e87540cda8bc902",
         "shapeHash": "e8aa0c5848afb583b2ab9a54af341c8d5c268d46e71f0e27620dc129bd7f5324",
         "syntaxHash": "256b5bbb588e94c4b886bf984c1580032e1ab88165abf2716cab9ebc3d3af04c"
       },
@@ -10504,7 +10503,7 @@
         "kind": "interface",
         "qualifiedName": "@oa-sdk/authoring-kit:src/auth/filesystem.ts#FsAuthContext",
         "runtime": "neutral",
-        "semanticHash": "400a9c02c5d762184413fed62a160a1564020b494a2bae49f69189deccd3721d",
+        "semanticHash": "9096a13a6434dc771bada5a1d448bb7c033fb1d1fa51966e0d3c8a3202eda2b0",
         "shapeHash": "bd8ed583b97c18e1e78f61594203b307cd9773f4f3ffa26675b79b58a7a09a72",
         "syntaxHash": "8cd3b724b4a9aedb1d156849d820c272a2a23d2d69ea940c4ccb2d74650e6013"
       },
@@ -10524,7 +10523,7 @@
         "kind": "function",
         "qualifiedName": "@oa-sdk/authoring-kit:src/auth/filesystem.ts#requiredScopeForFsOperation",
         "runtime": "neutral",
-        "semanticHash": "56de1d4e0b991835a74f310fde008707ee2de335e689c1a5f6205bc15b4b8aa1",
+        "semanticHash": "e67ab277280759ff4446d2ae2ad5b676c56ab673f533b54c1143917a7573b41f",
         "shapeHash": "51d03ed8582f0d2334290cf90c2c0429520cb4f706404916810b22d373514b95",
         "syntaxHash": "f699acaf40c6cbd8779a49fc1f3ade4ca2fc2ca9852a513b152bbac4683976c9"
       },
@@ -12914,7 +12913,7 @@
         "kind": "interface",
         "qualifiedName": "@oa-sdk/authoring-kit:src/transports.ts#AgentDelegationRequest",
         "runtime": "neutral",
-        "semanticHash": "b52c505ffa9330fffe3f8635548f6db72446459b2cfaf967060e8c24dac7f8b6",
+        "semanticHash": "3f5cc8f6ff24a46f5a40433b7681f270331f9542967e402a751834985a05560f",
         "shapeHash": "2494072e1c258d8477470137f428b67ac4d30f067df2443aadaacbd9b540c592",
         "syntaxHash": "c4372c5ba8666165af902465cd69c463112429c93e6188fe0783576d7d89f1fa"
       },
@@ -13024,7 +13023,7 @@
         "kind": "function",
         "qualifiedName": "@oa-sdk/authoring-kit:src/transports.ts#executeCliJsonTransport",
         "runtime": "neutral",
-        "semanticHash": "f7d72aec295b64a0dbbb17a070c5a6e24b0bbca6547994a2017d2757081155ed",
+        "semanticHash": "bb864599138796fd72a15a0811acec17ec749b913951cadfc0ea56b68cf09922",
         "shapeHash": "d3aaaffafd4ac7a1324c0024f7e9dae1d1cad1ff8997ddffa34cf4e45f166bfe",
         "syntaxHash": "a168b1eedc7536ed0ac21f5712022a22f6ba0512b956183d3aae2e47ecadcf33"
       },
@@ -13084,7 +13083,7 @@
         "kind": "interface",
         "qualifiedName": "@oa-sdk/authoring-kit:src/transports.ts#McpTransportAuthOptions",
         "runtime": "neutral",
-        "semanticHash": "5a244374486b2f1c6fd3afcce4d5d2e5b05dd3b411f78fe3c5c070b929eab43a",
+        "semanticHash": "793b25a4b9e2b52cb5c0edba236e8cb63cd9519ab1f8cb94cd8491756ab4157e",
         "shapeHash": "5a2e9c378b2906e0231c49884dfe3f762276cff342343a7cdc41577a50518df7",
         "syntaxHash": "8d0b4de66f7d47853aeca6cb5266216f2fdddb2c8ed25be14e0bfe56a3a2d93c"
       },
@@ -13114,7 +13113,7 @@
         "kind": "function",
         "qualifiedName": "@oa-sdk/authoring-kit:src/transports.ts#normalizeAuthCredentialInput",
         "runtime": "neutral",
-        "semanticHash": "dbeeddbd78a32161e3c44f522a0ea0065dd42c3e4098df85e1071ff141cf2d23",
+        "semanticHash": "ee52ea2a2cdaf6f32c08f6811339fc45571c779631938f6bea5f6bf070cc517b",
         "shapeHash": "5249405879dd3c153e281c465b6a4dae4a27a010a65e5d57c5f847ee6055b160",
         "syntaxHash": "1dc43b5dd31b630d310bc3c7c533e1d778e38a25c244982bc2e617a38f8d0b40"
       },
@@ -13144,7 +13143,7 @@
         "kind": "function",
         "qualifiedName": "@oa-sdk/authoring-kit:src/transports.ts#relayMeetingDashboardSse",
         "runtime": "neutral",
-        "semanticHash": "5c71501ad5a7a3022ee017321efc77242d0beb1c1dcb696951399e94122558e7",
+        "semanticHash": "9fe3ee1764917cb62d48fb3f701a98a321aeaa436e69e3f32b2e4868dd2d0870",
         "shapeHash": "807bd1bb87817f7858ad10e47e4802d52625d77bf7ab9c738962ff5d972fd088",
         "syntaxHash": "3e8abb1e35796464b3f681784fbc7d1db09e48bf1a1a145089686ecb4969636a"
       },
@@ -13804,7 +13803,7 @@
         "kind": "interface",
         "qualifiedName": "@oa-sdk/authoring-kit:src/vault/portable-store.ts#CloudflareDurableObjectVaultOptions",
         "runtime": "neutral",
-        "semanticHash": "7e65a91150e5148e217807500a284217dcf6a5b8bb632a1df0bca1e07325e98d",
+        "semanticHash": "f8ba5014aaef8b504960efe4ed4c144f87ce266d588c2822b114de4d6850129a",
         "shapeHash": "09ec87289dead3355f27f6f55f83618d20d11d1d0c88e1566596fec6e7b7ccb0",
         "syntaxHash": "d7c147e9f0160ccdba4b17f776403d282715a8fd8b40747fc19ba2ac4ebdfee9"
       },
@@ -13854,7 +13853,7 @@
         "kind": "function",
         "qualifiedName": "@oa-sdk/authoring-kit:src/vault/portable-store.ts#createCloudflareVaultWorker",
         "runtime": "neutral",
-        "semanticHash": "a707cc6fd7175aba153d1f49c1ebe2480974fac6e51b65cf40978c7c26b1ac99",
+        "semanticHash": "f3bc60c401a642e06583fc1b13d9e141d3ea6bbcadbb9deba87b6c560e2b41cd",
         "shapeHash": "12c7e9bbd7c883e415da616f3c513d34ca95133d2454aaa9e81f291045a5b8a9",
         "syntaxHash": "f2e702abdf6cd6c1861382311a597554b20fa821e7de215243ecfe12ff04c559"
       },
@@ -13864,7 +13863,7 @@
         "kind": "function",
         "qualifiedName": "@oa-sdk/authoring-kit:src/vault/portable-store.ts#createEdgeVaultAuthEngineFromEnv",
         "runtime": "neutral",
-        "semanticHash": "02d299d6b628d75e93520442f8d8dd037ac9e51455c2576a8edd01427f282e52",
+        "semanticHash": "88445e133f883a13c0bd2e59a3e9295f66a5439411c945e4a1d563e8e3616512",
         "shapeHash": "fd008608c4906696e5c62c34f17679458e3834edee180c09980d708de342e443",
         "syntaxHash": "ca4a1527144dcb68fdf359a882b5436f190dc08035dd67a8ffdfd5239fe986fe"
       },
@@ -13894,7 +13893,7 @@
         "kind": "function",
         "qualifiedName": "@oa-sdk/authoring-kit:src/vault/remote-node.ts#createSpecVaultNodeServer",
         "runtime": "neutral",
-        "semanticHash": "940ea0db6a086e58466ec7a160d00d415aaa36ccda74b5b7e2403e8fc3934423",
+        "semanticHash": "aeafbbc46169ac3996d57ebcc36f093934aaf681ba22d47cc1bd1421849a0c4b",
         "shapeHash": "fdf0804841527f795dbc69532b4b957f4094d2369b70efeafb7550ce20502b8c",
         "syntaxHash": "b33e1c4f98b7473d713f3d0efdf96014723a6902be06a21505c44a2437d24d69"
       },
@@ -13924,7 +13923,7 @@
         "kind": "function",
         "qualifiedName": "@oa-sdk/authoring-kit:src/vault/remote.ts#classifyVaultRouteAuth",
         "runtime": "neutral",
-        "semanticHash": "a2e6d509ae5090b5286377048b75497571df66678601b6cbf27f9015665d7fd1",
+        "semanticHash": "a25e958cd68a57c305aac2e62ea8653f7333a3374339fc6667c012034abfafc6",
         "shapeHash": "65c7c6b4cf961e72f432c9a951301b818df8fc4448ab41a7704be41db3241317",
         "syntaxHash": "53d3146802649ed3299f903f575405afc1057291470deb9d7741ae5afc66c3ce"
       },
@@ -13984,7 +13983,7 @@
         "kind": "interface",
         "qualifiedName": "@oa-sdk/authoring-kit:src/vault/remote.ts#HttpSpecVaultRemoteOptions",
         "runtime": "neutral",
-        "semanticHash": "8c2cca6e28e9e415d3066521a01d9bf448211fb4ddbe7b2fd0bc1c0d22a1c77c",
+        "semanticHash": "ed355d44a28922a25a063eb7d7632d57ed686ed6983208b5cdb44ede49dcbd1a",
         "shapeHash": "fe24c8095af239f3e98a484158112b02c5a225f92406e0d72ec7b7659e8910ec",
         "syntaxHash": "3ee94290a6a8a2ed9b06c46b223fce6621f37b0acb289b5ab536bcea5a9932f7"
       },
@@ -13994,7 +13993,7 @@
         "kind": "class",
         "qualifiedName": "@oa-sdk/authoring-kit:src/vault/remote.ts#HttpSpecVaultRemoteTransport",
         "runtime": "neutral",
-        "semanticHash": "b0881ab80d7427ed8cf9f301ba9fa3463730471f7eb356d95200fcc37d7721ea",
+        "semanticHash": "014ab792fc3c1ca0d41b05b7b052ed8753ad6fe7a6ad3864a6e46322176c1107",
         "shapeHash": "72008e3350454d0b38b653ad80eadff86be9f23bd3870b76b81e25e0d43e939b",
         "syntaxHash": "11aeb927f139b45b98291e35471a650d1ee1fe568068afee70b359c10093744a"
       },
@@ -14044,7 +14043,7 @@
         "kind": "interface",
         "qualifiedName": "@oa-sdk/authoring-kit:src/vault/remote.ts#SpecVaultHttpHandlerOptions",
         "runtime": "neutral",
-        "semanticHash": "5837deffffb47ab4067e3009d34174d6b9bec5b6dfae5e60bf79e76c89d9e6bb",
+        "semanticHash": "f671f25015d9cc2dc49c740df401521bc6110e9c6381025817103d50987e9917",
         "shapeHash": "db25addeefa45cf0249f08274e091aab2f65af5fa67b50466a4b738a64414fef",
         "syntaxHash": "be509d3f96f1735590ddb1511f3d80cfa149643b583c82a113cd4750000a6405"
       },
@@ -88289,7 +88288,7 @@
         "syntaxHash": "e468fae258fff35898aef05fe6a6da6ccde78e05e58af5c1bba938bd1f37adc3"
       }
     ],
-    "digest": "2b78dd1befa8d59e2ce7e862db20cb31e82b507b36cb478881819510e75d3ec2",
+    "digest": "9f61888752eaa730ec60c4407eec8e92b1f4b9fb4a6fd0220bd719b811ed6376",
     "publicSurfaces": [
       {
         "exportKey": "./guards",
@@ -88620,50 +88619,6 @@
         "runtime": "neutral"
       },
       {
-        "exportKey": "./aop",
-        "exports": [
-          "AOP_ORDER:mixed",
-          "AopAdviceOutcome:type",
-          "AopAspect:type",
-          "AopAspectDescriptor:type",
-          "AopJoinPoint:type",
-          "AopJoinPointInit:type",
-          "AopPointcut:type",
-          "AopRateLimitError:mixed",
-          "AopSurfaceKind:type",
-          "AopTelemetryAuditEvent:type",
-          "AopTelemetrySink:type",
-          "AopTimeoutError:mixed",
-          "AopWeaver:type",
-          "AsyncWovenObject:type",
-          "CreateAspectWeaverOptions:type",
-          "CreateRateLimitAspectOptions:type",
-          "CreateSecurityHeadersAspectOptions:type",
-          "CreateTelemetryAuditAspectOptions:type",
-          "CreateTimeoutAspectOptions:type",
-          "DEFAULT_SECURITY_RESPONSE_HEADERS:mixed",
-          "FetchJoinPointMeta:type",
-          "SlidingWindowRateLimiter:mixed",
-          "WeaveFetchHandlerOptions:type",
-          "WeaveFunctionOptions:type",
-          "WeaveObjectOptions:type",
-          "composeAspects:mixed",
-          "createAspectWeaver:mixed",
-          "createSecurityHeadersAspect:mixed",
-          "createSlidingWindowRateLimitAspect:mixed",
-          "createTelemetryAuditAspect:mixed",
-          "createTimeoutAspect:mixed",
-          "matchesPointcut:mixed",
-          "weaveFetchHandler:mixed",
-          "weaveFunction:mixed",
-          "weaveObject:mixed"
-        ],
-        "filePath": "packages/authoring-kit/src/aop/index.ts",
-        "hash": "c7201b8b3e86f314d2c50a355b2dc587ca8da8569a36323c036d12f32fd65c65",
-        "packageName": "@oa-sdk/authoring-kit",
-        "runtime": "neutral"
-      },
-      {
         "exportKey": "./auth",
         "exports": [
           "AOP_ORDER:mixed",
@@ -88755,6 +88710,7 @@
           "AuthenticatedFilesystemOptions:type",
           "AuthenticatedFsDirEntry:type",
           "AuthenticatedFsStat:type",
+          "AuthorizeCliInvocationInput:type",
           "AuthorizeMcpJsonRpcInput:type",
           "AuthorizeMcpJsonRpcResult:type",
           "AuthzDecision:type",
@@ -88766,6 +88722,7 @@
           "CreateAttenuationAspectOptions:type",
           "CreateAuthAspectOptions:type",
           "CreateAuthAuditAspectOptions:type",
+          "CreateAuthEngineFromCliFlagsOptions:type",
           "CreateAuthGatewayOptions:type",
           "CreateHttpProxyHandlerOptions:type",
           "CreateMcpAuthAspectOptions:type",
@@ -88817,6 +88774,7 @@
           "attachCredentialToHeaders:mixed",
           "attachCredentialToJsonRpcParams:mixed",
           "attenuatePrincipalToSignedToken:mixed",
+          "authorizeCliInvocation:mixed",
           "authorizeMcpJsonRpcRequest:mixed",
           "buildAuthEngineFromPolicy:mixed",
           "composeAspects:mixed",
@@ -88828,6 +88786,7 @@
           "createAuthAspect:mixed",
           "createAuthAuditAspect:mixed",
           "createAuthEngine:mixed",
+          "createAuthEngineFromCliFlags:mixed",
           "createAuthGateway:mixed",
           "createAuthGatewayNodeServer:mixed",
           "createAuthenticatedCliHttpHandler:value",
@@ -88861,6 +88820,7 @@
           "isUnauthenticatedCode:mixed",
           "isWorkspacePolicyWithinCeiling:mixed",
           "issueSignedAuthToken:mixed",
+          "loadAuthPolicyFile:mixed",
           "matchResourcePattern:mixed",
           "matchesPointcut:mixed",
           "resolveAuthSurfaceFromJoinPoint:mixed",
@@ -88876,7 +88836,7 @@
           "weaveObject:mixed"
         ],
         "filePath": "packages/authoring-kit/src/auth/index.ts",
-        "hash": "ea7af468d7802592572b9b8ddea3eab56059fa57ab9931a47d88d9f18369f20b",
+        "hash": "d86e79400d90696a326983b9af6214a5c24b249be00d1aae432c2a3420a7ef11",
         "packageName": "@oa-sdk/authoring-kit",
         "runtime": "neutral"
       },
@@ -89447,6 +89407,7 @@
           "AuthoringSpecIr:type",
           "AuthoringSpecIrZodSchema:mixed",
           "AuthoringTaskStage:type",
+          "AuthorizeCliInvocationInput:type",
           "AuthorizeMcpJsonRpcInput:type",
           "AuthorizeMcpJsonRpcResult:type",
           "AuthzDecision:type",
@@ -89485,6 +89446,7 @@
           "CreateAttenuationAspectOptions:type",
           "CreateAuthAspectOptions:type",
           "CreateAuthAuditAspectOptions:type",
+          "CreateAuthEngineFromCliFlagsOptions:type",
           "CreateAuthGatewayOptions:type",
           "CreateHttpProxyHandlerOptions:type",
           "CreateMcpAuthAspectOptions:type",
@@ -89772,6 +89734,7 @@
           "attachCredentialToHeaders:mixed",
           "attachCredentialToJsonRpcParams:mixed",
           "attenuatePrincipalToSignedToken:mixed",
+          "authorizeCliInvocation:mixed",
           "authorizeMcpJsonRpcRequest:mixed",
           "blake3Unkeyed:mixed",
           "buildAuthEngineFromPolicy:mixed",
@@ -89798,6 +89761,7 @@
           "createAuthAspect:mixed",
           "createAuthAuditAspect:mixed",
           "createAuthEngine:mixed",
+          "createAuthEngineFromCliFlags:mixed",
           "createAuthGateway:mixed",
           "createAuthGatewayNodeServer:mixed",
           "createAuthenticatedCliHttpHandler:value",
@@ -89867,6 +89831,7 @@
           "isWorkspacePolicyWithinCeiling:mixed",
           "issueSignedAuthToken:mixed",
           "jsonSchemaEmitter:mixed",
+          "loadAuthPolicyFile:mixed",
           "loadAuthoringGuideSpec:mixed",
           "loadProcedureBlueprint:mixed",
           "loadScanManifest:mixed",
@@ -89924,7 +89889,7 @@
           "weaveObject:mixed"
         ],
         "filePath": "packages/authoring-kit/src/index.ts",
-        "hash": "17cd4acf5ecf85834f835d94f3827f194eaa3a7bdfa6669b48c818457c4449ec",
+        "hash": "e3ed13bb6d5d698ef66aa34234852074d55fb2b649262f1be2409ac7046d6675",
         "packageName": "@oa-sdk/authoring-kit",
         "runtime": "neutral"
       },
@@ -95220,7 +95185,7 @@
       "role": "authority"
     },
     {
-      "contentHash": "2b737e6216f2faff2e01497ba41a2834fad5400a6b3136f28bd264b96ee63460",
+      "contentHash": "c933dbf2dd700b66f36cd1b4a316aa1b366485b6ab6cba1c3d13c506496da4d4",
       "filePath": "packages/auth-gateway/src/aspects.ts",
       "origin": "handwritten",
       "packageName": "@oa-sdk/auth-gateway",
@@ -95332,71 +95297,22 @@
       "role": "authority"
     },
     {
-      "contentHash": "f59ab6d65b93e1f340b6bb9883c03409625500a8247a61ce0ddac196c40781c0",
-      "filePath": "packages/authoring-kit/src/aop/index.ts",
-      "origin": "handwritten",
-      "packageName": "@oa-sdk/authoring-kit",
-      "role": "authority"
-    },
-    {
-      "contentHash": "5b300d625e6ff4dc0d7a6be05fbe4a60acac21410e75425b9b914c002b4b3962",
-      "filePath": "packages/authoring-kit/src/auth/aspects.ts",
-      "origin": "handwritten",
-      "packageName": "@oa-sdk/authoring-kit",
-      "role": "authority"
-    },
-    {
-      "contentHash": "33fcf54851033eddefb9957cac5716af87e1ce234fe3f714bbec16377ddaf36b",
+      "contentHash": "4c4b4c0c92a910e47def72694aac39ce653b9637d779600398df46ca47623f40",
       "filePath": "packages/authoring-kit/src/auth/cli.ts",
       "origin": "handwritten",
       "packageName": "@oa-sdk/authoring-kit",
       "role": "authority"
     },
     {
-      "contentHash": "0752d7bbe2cc1c5a44f153b211cc4fc6dc68068502bc38e35216b68591b654b5",
-      "filePath": "packages/authoring-kit/src/auth/core.ts",
-      "origin": "handwritten",
-      "packageName": "@oa-sdk/authoring-kit",
-      "role": "authority"
-    },
-    {
-      "contentHash": "6481f47a470172fccf322c4061e97cb9a6670be24db77ac10e36cb89b1724209",
-      "filePath": "packages/authoring-kit/src/auth/edge.ts",
-      "origin": "handwritten",
-      "packageName": "@oa-sdk/authoring-kit",
-      "role": "authority"
-    },
-    {
-      "contentHash": "156e175934c10ac968cf9fb6b85d834c433d8f7ef51040fc468e915b486c47ed",
+      "contentHash": "f8223d235fc5244d4b329561b1d1da3342b4f3ff503e910699df62f340d4ea49",
       "filePath": "packages/authoring-kit/src/auth/filesystem.ts",
       "origin": "handwritten",
       "packageName": "@oa-sdk/authoring-kit",
       "role": "authority"
     },
     {
-      "contentHash": "2104f9d7ab3479171d55a3d024c054bc6ef1f5da9bfd7c7b774bbf8d1b7f220a",
-      "filePath": "packages/authoring-kit/src/auth/gateway-node.ts",
-      "origin": "handwritten",
-      "packageName": "@oa-sdk/authoring-kit",
-      "role": "authority"
-    },
-    {
-      "contentHash": "67e214071dd05f5e61b5dabac20875cae72cb525b7c03d2bcc4290b68f278ef7",
-      "filePath": "packages/authoring-kit/src/auth/gateway.ts",
-      "origin": "handwritten",
-      "packageName": "@oa-sdk/authoring-kit",
-      "role": "authority"
-    },
-    {
-      "contentHash": "bfa0ca119fc638e7e93bf24a53970b6d328cce8d4a4121675132433caaf0f4f3",
+      "contentHash": "ec626e0e01449fb8aaf517eb4f1762f3b988427cffb8687518cbac43202f30f2",
       "filePath": "packages/authoring-kit/src/auth/index.ts",
-      "origin": "handwritten",
-      "packageName": "@oa-sdk/authoring-kit",
-      "role": "authority"
-    },
-    {
-      "contentHash": "e597e95c57eccfb26f11be72dec7fa86d58a2089c9a746239950332d568c59ab",
-      "filePath": "packages/authoring-kit/src/auth/mcp.ts",
       "origin": "handwritten",
       "packageName": "@oa-sdk/authoring-kit",
       "role": "authority"
@@ -95409,8 +95325,29 @@
       "role": "authority"
     },
     {
-      "contentHash": "0cb5435192b49831e7b0a6c4cd8d454eb2b8d1bcdd3547583d4f6edecea86167",
+      "contentHash": "7f6016b5e7f466681be1e2b6921d13d61d03ffe260e88ff230f431543adfbebe",
       "filePath": "packages/authoring-kit/src/cli/index.ts",
+      "origin": "handwritten",
+      "packageName": "@oa-sdk/authoring-kit",
+      "role": "authority"
+    },
+    {
+      "contentHash": "530929988bdad494299cc63743ee7c5ca46dad0b96f6d149372ca74333600a6e",
+      "filePath": "packages/authoring-kit/src/compat/auth-gateway/aop.ts",
+      "origin": "handwritten",
+      "packageName": "@oa-sdk/authoring-kit",
+      "role": "authority"
+    },
+    {
+      "contentHash": "0783254ea48abfb42c994952ae96c3acb2977cc4c1c854c075ac26b7e1727abc",
+      "filePath": "packages/authoring-kit/src/compat/auth-gateway/edge.ts",
+      "origin": "handwritten",
+      "packageName": "@oa-sdk/authoring-kit",
+      "role": "authority"
+    },
+    {
+      "contentHash": "e5593b41a1b6be39ae2b884d3c36d481d0eb3769f3f67fbed244dd13aafc3e2f",
+      "filePath": "packages/authoring-kit/src/compat/auth-gateway/full.ts",
       "origin": "handwritten",
       "packageName": "@oa-sdk/authoring-kit",
       "role": "authority"
@@ -95479,7 +95416,7 @@
       "role": "authority"
     },
     {
-      "contentHash": "ab3e94861074bd5f5b5459f104db32ac117a01e650e2808821afc336233f0e64",
+      "contentHash": "dac0b5cd6d36a8c64471416f927a10608926ccd317c3bf880fbe05c96f0992c9",
       "filePath": "packages/authoring-kit/src/index.ts",
       "origin": "handwritten",
       "packageName": "@oa-sdk/authoring-kit",
@@ -95521,14 +95458,14 @@
       "role": "authority"
     },
     {
-      "contentHash": "50155a36692a368db35e746930cf89f94e2b91886f2c47863608dca34c642c42",
+      "contentHash": "eb1bb9ce8b681d7e38029c325ddb3b2a882413e5f89e8678bb15b759ffbc6010",
       "filePath": "packages/authoring-kit/src/transports.ts",
       "origin": "handwritten",
       "packageName": "@oa-sdk/authoring-kit",
       "role": "authority"
     },
     {
-      "contentHash": "fe79733d25c5034c110689ff314a8a90f632104d72a4b6b7deb3fa8e186ea58f",
+      "contentHash": "61b287e77d7da51b0253ca92da7deb3bf068d26c90088bde6e3dcd2392cd36e4",
       "filePath": "packages/authoring-kit/src/tsp.ts",
       "origin": "handwritten",
       "packageName": "@oa-sdk/authoring-kit",
@@ -95549,7 +95486,7 @@
       "role": "authority"
     },
     {
-      "contentHash": "45fb1d4510ba4fc1e2b27442e5506a087de13bc82abdf6b9016528a89b3df746",
+      "contentHash": "6aa75d05cf6e8191cfeeb92783c48b83661824e56d94a5a08d305dbca1cacfb9",
       "filePath": "packages/authoring-kit/src/vault/edge.ts",
       "origin": "handwritten",
       "packageName": "@oa-sdk/authoring-kit",
@@ -95584,21 +95521,21 @@
       "role": "authority"
     },
     {
-      "contentHash": "4a2d0460f0b8e0d31a3328b1e282502cd91fc699b0288926c431c24fe5eef9f6",
+      "contentHash": "0345cc6e0d0a722ce01d599eae1caf319d6eab4c2a2b3b32c9cc61dd4e76daac",
       "filePath": "packages/authoring-kit/src/vault/portable-store.ts",
       "origin": "handwritten",
       "packageName": "@oa-sdk/authoring-kit",
       "role": "authority"
     },
     {
-      "contentHash": "4ccaebc1bd549ebe9fb1fa613a024b58c358f33ce57b4a11e7f67b06284b2a2d",
+      "contentHash": "a58450659b200ce3a55cd3850706a78d8e33efb28185e64ce19956173b8b443e",
       "filePath": "packages/authoring-kit/src/vault/remote-node.ts",
       "origin": "handwritten",
       "packageName": "@oa-sdk/authoring-kit",
       "role": "authority"
     },
     {
-      "contentHash": "912010621be55760f6d6e1ce244b2c2cec21a97f7d0a45f2ca80277ac4d1b25c",
+      "contentHash": "4605118cd89706045e1aaf907ec6ca19dd935000c610bfbbe9dff6336be98707",
       "filePath": "packages/authoring-kit/src/vault/remote.ts",
       "origin": "handwritten",
       "packageName": "@oa-sdk/authoring-kit",

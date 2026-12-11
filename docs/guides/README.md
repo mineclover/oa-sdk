@@ -291,8 +291,8 @@ TypeSpec(`.tsp`)을 단일 정본(SSOT)으로 삼아 디스크 I/O 없이 인메
   - `defineContract`/`method`/`event` 타입 선언 규약, `createRpcApi`·`HandlerRegistry` RPC 생성 유틸리티 규격, 오류 코드·와이어 규격, `createMemoryBrowser` 테스트 더블.
 
 ### 2.9 Authoring Kit · TypeSpec 스펙 컴파일러 · 로컬 검증 스캐너 · Spec Vault · 독립 `@oa-sdk/auth-gateway`
-- **[AOP 횡단 관심사 · 매트릭스/좌표 비트맵 권한 & 조합형 게이트웨이 가이드](./orchestration-auth-and-gateway.md)** (`@oa-sdk/auth-gateway`, 저장소 전용, 10 서브패스):
-  - `@oa-sdk/authoring-kit`과 분리된 순수 Web Standard AOP 커널(`./aop`), `qa-sdk` 원리 좌표 압축·WebCrypto 비트맵(`./coord-index`), 서명 Permission Matrix(`./matrix`), 2-Pass 단방향 3-State FSM & `#20` 비순환 관측 평면(`./fsm`), Edge 보안 가드(`./edge-guard`), 범용 멀티서피스 인증 엔진(`./auth`), AOP 9계층 조합형 게이트웨이(`./gateway`, `./edge`, `./node`).
+- **[AOP 인증 · 좌표 비트맵 · 서명 매트릭스 · 2-Pass FSM & 게이트웨이 설계 원리](../concepts/auth-gateway-principles.md)** & **[운영 가이드](./orchestration-auth-and-gateway.md)** (`@oa-sdk/auth-gateway`, 저장소 전용, 10 서브패스):
+  - `@oa-sdk/authoring-kit`과 분리된 순수 Web Standard AOP 커널(`./aop`, `OBSERVE 12` vs `AUDIT 60`), `qa-sdk` 원리 좌표 압축·합타입·Structural-Zero WebCrypto 비트맵(`./coord-index`), 서명 Permission Matrix(`./matrix`), 2-Pass 단방향 3-State FSM & `#20` 비순환 관측 평면(`./fsm`), Edge 보안 가드(`./edge-guard`), 범용 멀티서피스 인증 엔진(`./auth`), AOP 9계층 조합형 게이트웨이(`./gateway`, `./edge`, `./node`), 그리고 `compat/auth-gateway` 격리 경계.
 - **[Authoring Kit 표준 가이드](./authoring-kit-standard.md)** (`@oa-sdk/authoring-kit`, 저장소 전용):
   - `md-meta-authoring-guide/v1` 작성 가이드 스펙/비파괴 동기화, `hash-spec/v1`(RapidHash V3 + BLAKE3), 업스트림 핀 검증, 4대 실행 트랜스포트, 절차 청사진 DAG, GPT-6 3티어 라우터, `@oa-sdk/auth-gateway` 호환 re-export(`./aop`, `./auth`, `./auth-edge`), 15대 서브패스 엔트리포인트 및 `oa-authoring` CLI.
 - **[TypeSpec Authoring Compiler](./typespec-authoring-compiler.md)**:
